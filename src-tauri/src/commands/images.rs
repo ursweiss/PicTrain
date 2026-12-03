@@ -1,0 +1,91 @@
+//! Image-related Tauri commands.
+//!
+//! Each command is a thin wrapper over the pure logic in `image_list`:
+//! resolve paths, expand folders into image items, and grant the asset
+//! protocol scope for the paths so the frontend can render them with
+//! `convertFileSrc`.
+
+use std::path::PathBuf;
+
+use tauri::Manager;
+
+use crate::image_list::{image_item, items_for_paths, scan_folder as scan_images, ImageItem};
+
+/// Grants asset-protocol access to `paths` so they can be rendered through
+/// `convertFileSrc`. Files are allowed individually; folders (and their
+/// non-recursive or recursive contents) are allowed as directories.
+fn grant_asset_scope(
+    app: &tauri::AppHandle,
+    paths: &[PathBuf],
+    recursive: bool,
+) -> Result<(), String> {
+    let scope = app.asset_protocol_scope();
+    for path in paths {
+        if path.is_dir() {
+            let canonical = std::fs::canonicalize(path)
+                .map_err(|e| format!("cannot access folder {}: {e}", path.display()))?;
+            scope
+                .allow_directory(canonical, recursive)
+                .map_err(|e| format!("cannot grant asset access to {}: {e}", path.display()))?;
+        } else if path.exists() {
+            let canonical = std::fs::canonicalize(path)
+                .map_err(|e| format!("cannot access {}: {e}", path.display()))?;
+            scope
+                .allow_file(canonical)
+                .map_err(|e| format!("cannot grant asset access to {}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads the folder-recursion setting so folder scans respect it. Falls back
+/// to `false` (non-recursive) when the settings cannot be read.
+fn folder_recursive() -> bool {
+    let Some(data_dir) = dirs::data_dir() else {
+        return false;
+    };
+    crate::settings::load_settings(&crate::settings::settings_path(&data_dir))
+        .folder_handling
+        .recursive
+}
+
+/// Opens files and folders into a flat list of images.
+///
+/// - Supported image files are used as-is.
+/// - Folders are scanned (non-recursively unless the settings enable
+///   subfolder support).
+///
+/// Folders are scanned with the current recursion setting; the result is
+/// sorted naturally by file name.
+#[tauri::command]
+pub fn open_images(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<ImageItem>, String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    let recursive = folder_recursive();
+    grant_asset_scope(&app, &paths, recursive)?;
+    let items = items_for_paths(&paths, recursive)?;
+    if items.is_empty() {
+        return Err("no supported images found in the selected paths".to_string());
+    }
+    Ok(items)
+}
+
+/// Scans a single folder and returns its supported images, sorted naturally
+/// by file name.
+#[tauri::command]
+pub fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Vec<ImageItem>, String> {
+    let path = PathBuf::from(path);
+    let recursive = folder_recursive();
+    grant_asset_scope(&app, std::slice::from_ref(&path), recursive)?;
+    let images = scan_images(&path, recursive)?;
+    if images.is_empty() {
+        return Err(format!("no supported images found in {}", path.display()));
+    }
+    images.iter().map(|p| image_item(p)).collect()
+}
+
+/// Returns the CLI arguments passed to the application at launch, i.e. the
+/// file-or-folder paths passed after the executable name.
+#[tauri::command]
+pub fn get_startup_paths() -> Vec<String> {
+    crate::parse_startup_paths(std::env::args().skip(1))
+}

@@ -1,0 +1,31 @@
+[package]
+name = "pictrain"
+version = "0.1.0"
+description = "PicTrain — a cross-platform image and slideshow viewer"
+authors = ["PicTrain contributors"]
+edition = "2021"
+rust-version = "1.77.2"
+publish = false
+
+[lib]
+name = "pictrain_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", features = [] }
+
+[features]
+# Embedded WebDriver server for GUI E2E testing (debug builds only — the
+# release build never includes it). See tests/e2e/ and AGENTS.md.
+wdio = ["dep:tauri-plugin-wdio-webdriver"]
+
+[dependencies]
+# Pinned to 2.13.0 (see plans/20261201T223738Z_PLAN.md §1).
+tauri = { version = "=2.13.0", features = ["protocol-asset"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "7"
+image = "0.25"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-wdio-webdriver = { version = "2.0.0-next.1", optional = true }

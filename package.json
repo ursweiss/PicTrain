@@ -1,0 +1,39 @@
+{
+  "name": "pictrain",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PicTrain \u2014 a cross-platform image and slideshow viewer",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "test": "vitest run",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:e2e": "node tests/e2e/build.mjs && wdio run wdio.conf.js && wdio run wdio.landing.conf.js",
+    "test:e2e:viewer": "node tests/e2e/build.mjs && wdio run wdio.conf.js",
+    "test:e2e:landing": "node tests/e2e/build.mjs && wdio run wdio.landing.conf.js",
+    "test:e2e:foreground": "E2E_FOREGROUND=1 npm run test:e2e",
+    "coverage": "vitest run --coverage && cargo llvm-cov --manifest-path src-tauri/Cargo.toml"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-fs": "2.8.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "@wdio/cli": "10.2.0",
+    "@wdio/local-runner": "10.2.0",
+    "@wdio/mocha-framework": "10.2.0",
+    "@wdio/spec-reporter": "10.2.0",
+    "@wdio/tauri-service": "2.0.0-next.1",
+    "jsdom": "31.0.1",
+    "mocha": "12.0.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2",
+    "webdriverio": "10.2.0"
+  }
+}

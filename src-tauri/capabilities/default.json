@@ -1,0 +1,47 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability set for the main window",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-size",
+    "core:window:allow-set-position",
+    "dialog:allow-open",
+    {
+      "identifier": "fs:allow-read-file",
+      "allow": [
+        {
+          "path": "**/*.jpg"
+        },
+        {
+          "path": "**/*.jpeg"
+        },
+        {
+          "path": "**/*.png"
+        },
+        {
+          "path": "**/*.tif"
+        },
+        {
+          "path": "**/*.tiff"
+        },
+        {
+          "path": "**/*.gif"
+        },
+        {
+          "path": "**/*.webp"
+        },
+        {
+          "path": "**/*.bmp"
+        },
+        {
+          "path": "**/*.ico"
+        }
+      ]
+    }
+  ]
+}

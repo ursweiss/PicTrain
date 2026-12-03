@@ -1,0 +1,39 @@
+# Plan documents (local reference only — never committed or pushed)
+plans/
+
+# Design reference screenshots (local only — never committed or pushed)
+tmp/
+
+# Rust
+target/
+src-tauri/target/
+
+# Node
+node_modules/
+dist/
+.vite/
+*.log
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temp / cache / build
+*.tmp
+.cache/
+coverage/
+dist/
+
+# NOTE: Cargo.lock is intentionally NOT ignored — this is a binary
+# application, and the lockfile must be committed for reproducible builds.
+
+# E2E fixtures (generated at test time)
+tests/e2e/.fixtures/
