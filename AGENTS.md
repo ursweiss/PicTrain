@@ -30,12 +30,22 @@ npm run test
 # Backend tests (cargo test)
 npm run test:rust
 
+# Fast tier: full frontend suite + Rust suite (~3s) — the Tier-2 default
+npm run test:fast
+
+# Related tier: only tests related to the file you changed (~1–2s)
+npm run test:related -- src/thumbnails.js
+npm run test:rust:related -- thumbnails
+
 # Coverage: vitest (works now) + cargo-llvm-cov (requires cargo-llvm-cov installed)
 npm run coverage
 
 # Lint / format (Rust toolchain, available offline)
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+# Pre-commit hygiene (same checks the .githooks/pre-commit hook runs)
+npm run check
 
 # GUI E2E tests (embedded WebDriver — hidden window by default, see "GUI testing" below)
 npm run test:e2e             # viewer path + landing screen (background)
@@ -237,13 +247,59 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
   No silent failures — errors are logged and surfaced.
 - **Module layout**: one concern per module; pure logic (sorting, slideshow
   order/repeat, settings) stays free of Tauri/I/O so it is unit-testable.
-- **Testing**: every code change ships with tests. Tests must pass
-  (`npm run test` + `npm run test:rust`) before a phase is declared done.
+- **Testing**: every code change ships with tests. Which tests to run is
+  **tiered by change size** (see below) — the full suite is not required for
+  every tweak. Tests must pass before a phase is declared done.
 - **Quality gate**: no phase starts without explicit user approval. After
   each phase, the user runs the app and approves; only then does the next
   phase begin. Tests passing is necessary but not sufficient.
 - **Scope**: do not add frameworks, TypeScript, or build tooling beyond this
   stack without explicit approval.
+
+## Pre-commit hygiene
+
+A git hook (`.githooks/pre-commit`, enabled via `git config core.hooksPath
+.githooks`) keeps every commit clean. It runs automatically on `git commit`
+(and can be run any time with `npm run check`, which checks the whole
+working tree):
+
+- **Auto-fixes** (and re-stages): `cargo fmt` for Rust files, trailing
+  whitespace and missing EOF newlines for text files.
+- **Blocks** (fails the commit): `debugger` statements anywhere;
+  `console.log` in app source (`src/`, excluding test files) — use
+  `console.error`/`console.warn` instead.
+
+If you clone the repo fresh, re-enable the hook once:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+`npm run check` prints the same output and exits non-zero on failure. It
+does not run the tests — formatting/hygiene only; the testing tiers below
+still apply.
+
+## Testing tiers
+
+| Tier | When | What to run |
+| --- | --- | --- |
+| 0 — trivial | comments, copy, formatting, one-line CSS | none (or `npm run test:related -- <file>` if the file has tests) |
+| 1 — small/local | one module, bug fix, small feature | `npm run test:related -- <file>` + `npm run test:rust:related -- <module>` |
+| 2 — feature-level | new logic, new modules, cross-cutting | `npm run test:fast` (full vitest + cargo, ~3s) |
+| 3 — chrome/layout/behavior | chrome, overlay, thumbnails, viewer/landing behavior | Tier 2 **+ `npm run test:e2e:viewer`** (+ `test:e2e:landing` if the landing screen changed) |
+| 4 — phase complete / gate | before the user approves a phase | `npm run test:fast` + `npm run test:e2e` (both suites) |
+
+Rules of thumb:
+
+- **Never** run the E2E suites for Tier 0/1 changes — they build the release
+  binary (~25–40s) and take ~4.5 min (viewer) / ~2 min (landing).
+- `npm run test:related` is file-level: a change to a deeply shared module
+  (e.g. `state.js`, `shortcuts.js`) pulls in most of the suite anyway — that
+  is correct, don't fight it.
+- The E2E suites are the only test that exercises the real window, the idle
+  timer, the native pointer-leave events and the real rendering. Everything
+  else is jsdom/cargo — do not substitute the E2E with unit tests, and do
+  not add E2E tests for logic that unit tests already cover.
 
 ## Forbidden patterns
 

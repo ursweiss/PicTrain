@@ -42,6 +42,10 @@
           "path": "**/*.ico"
         }
       ]
-    }
+    },
+    "core:window:allow-outer-size",
+    "core:window:allow-outer-position",
+    "core:window:allow-close",
+    "core:window:allow-destroy"
   ]
 }

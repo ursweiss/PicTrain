@@ -11,6 +11,7 @@ import {
   prev,
   toggleSlideshow,
   setSlideshow,
+  appendToList,
 } from "./state.js";
 
 const items = [
@@ -160,5 +161,38 @@ describe("state transitions", () => {
     expect(prev(undefined).items).toEqual([]);
     expect(toggleSlideshow(null).slideshow).toBe(false); // empty state, not toggled
     expect(setSlideshow(null, true).items).toEqual([]);
+  });
+});
+
+describe("appendToList", () => {
+  it("appends new items and preserves the current index", () => {
+    const state = createState(items);
+    const next = appendToList(state, [
+      { path: "/a/4.jpg", name: "4.jpg" },
+      { path: "/a/5.jpg", name: "5.jpg" },
+    ]);
+    expect(next.items.length).toBe(5);
+    expect(next.items[0].name).toBe("1.jpg");
+    expect(next.index).toBe(state.index);
+  });
+
+  it("skips items whose path is already in the list", () => {
+    const state = createState(items);
+    const next = appendToList(state, [
+      { path: "/a/2.jpg", name: "2.jpg" },
+      { path: "/a/4.jpg", name: "4.jpg" },
+    ]);
+    expect(next.items.length).toBe(4);
+    expect(next.items.map((i) => i.name)).toContain("4.jpg");
+  });
+
+  it("keeps the slideshow state", () => {
+    const state = { ...createState(items), slideshow: true };
+    const next = appendToList(state, [{ path: "/a/4.jpg", name: "4.jpg" }]);
+    expect(next.slideshow).toBe(true);
+  });
+
+  it("returns a fresh state for an invalid source", () => {
+    expect(appendToList(null, [{ path: "/a/1.jpg", name: "1.jpg" }]).items.length).toBe(1);
   });
 });

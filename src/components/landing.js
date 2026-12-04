@@ -28,6 +28,7 @@ const DROP_ICON = `
 export function landingMarkup() {
   return `
     <main class="landing">
+      <button class="landing-settings" type="button" aria-label="Settings" title="Settings (Ctrl/Cmd+,)">&#9881;</button>
       <div class="landing-icon">${LANDING_ICON}</div>
       <button class="landing-open" type="button">Open</button>
       <div class="landing-divider" aria-hidden="true"><span>OR</span></div>
@@ -43,8 +44,9 @@ export function landingMarkup() {
  * Options:
  * - `onOpen`: called when the primary Open button is clicked.
  * - `onOpenFolder`: called when the "Open folder…" button is clicked.
+ * - `onSettings`: called when the settings button is clicked.
  */
-export function renderLanding(root, { onOpen, onOpenFolder } = {}) {
+export function renderLanding(root, { onOpen, onOpenFolder, onSettings } = {}) {
   if (!root) {
     throw new Error("Missing #app root element");
   }
@@ -56,5 +58,9 @@ export function renderLanding(root, { onOpen, onOpenFolder } = {}) {
   const folderBtn = root.querySelector(".landing-open-folder");
   if (folderBtn && onOpenFolder) {
     folderBtn.addEventListener("click", onOpenFolder);
+  }
+  const settingsBtn = root.querySelector(".landing-settings");
+  if (settingsBtn && onSettings) {
+    settingsBtn.addEventListener("click", onSettings);
   }
 }

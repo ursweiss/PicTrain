@@ -5,6 +5,7 @@
 //! a (possibly partial or corrupt) file with the defaults, and
 //! [`save_settings`] writes it back out.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,11 @@ pub struct Settings {
     pub slideshow: SlideshowSettings,
     /// Folder handling defaults.
     pub folder_handling: FolderHandlingSettings,
+    /// Keyboard shortcuts: command id -> list of normalized binding strings
+    /// (e.g. `"ctrl+shift+f"`). Unknown command ids are kept for forward
+    /// compatibility; the frontend is the authority on known commands and
+    /// default bindings.
+    pub shortcuts: HashMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -129,6 +135,7 @@ impl Default for Settings {
             restore_window_size_position: true,
             slideshow: SlideshowSettings::default(),
             folder_handling: FolderHandlingSettings::default(),
+            shortcuts: HashMap::new(),
         }
     }
 }
@@ -285,6 +292,71 @@ mod tests {
         let settings = Settings::default();
         save_settings(&path, &settings).expect("settings should save");
         assert!(path.exists());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn shortcuts_default_to_empty_map() {
+        let s = Settings::default();
+        assert!(s.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn shortcuts_round_trip_preserves_bindings() {
+        let dir = make_temp_dir("shortcuts-roundtrip");
+        let path = dir.join("settings.json");
+
+        let mut settings = Settings::default();
+        settings.shortcuts.insert(
+            "zoomIn".to_string(),
+            vec!["ctrl+=".to_string(), "ctrl+shift+=".to_string()],
+        );
+        settings.shortcuts.insert(
+            "toggleFullscreen".to_string(),
+            vec!["ctrl+shift+f".to_string()],
+        );
+
+        save_settings(&path, &settings).expect("settings should save");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.shortcuts, settings.shortcuts);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn shortcuts_partial_merge_keeps_defaults_for_missing() {
+        let dir = make_temp_dir("shortcuts-partial");
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"theme":"dark","shortcuts":{"zoomIn":["ctrl+plus"]}}"#,
+        )
+        .expect("write");
+
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert_eq!(
+            loaded.shortcuts.get("zoomIn"),
+            Some(&vec!["ctrl+plus".to_string()])
+        );
+        // Untouched commands are not in the map (frontend supplies defaults).
+        assert!(!loaded.shortcuts.contains_key("prev"));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn shortcuts_unbound_command_round_trips_as_empty_array() {
+        let dir = make_temp_dir("shortcuts-unbound");
+        let path = dir.join("settings.json");
+
+        let mut settings = Settings::default();
+        settings.shortcuts.insert("prev".to_string(), Vec::new());
+
+        save_settings(&path, &settings).expect("settings should save");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.shortcuts.get("prev"), Some(&Vec::new()));
 
         fs::remove_dir_all(&dir).ok();
     }

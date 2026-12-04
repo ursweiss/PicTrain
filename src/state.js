@@ -29,6 +29,22 @@ export function setList(items, index = 0) {
 }
 
 /**
+ * Appends items to an existing list, skipping duplicates by path. The current
+ * index and slideshow state are preserved.
+ */
+export function appendToList(state, items) {
+  if (!state || !Array.isArray(state.items)) return setList(items);
+  const existing = new Set(state.items.map((i) => i && i.path).filter(Boolean));
+  const merged = state.items.map((i) => ({ ...i }));
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || !item.path || existing.has(item.path)) continue;
+    existing.add(item.path);
+    merged.push({ path: item.path, name: item.name ?? item.path.split("/").pop() ?? "" });
+  }
+  return { ...state, items: merged };
+}
+
+/**
  * Clamps `index` into `[0, len - 1]`. Empty lists yield 0.
  * Non-finite or non-integer values are treated as 0.
  */

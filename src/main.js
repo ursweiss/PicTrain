@@ -1,22 +1,32 @@
 // PicTrain bootstrap: wires settings/theme, the landing screen, the viewer,
-// keyboard controls, drag & drop and CLI arguments.
+// the hover overlay (activity bar + thumbnail strip), the configurable
+// shortcuts engine, wheel-driven zoom/navigation, settings modal, window
+// restore and drag & drop.
 //
 // Everything DOM/Tauri-touching lives here and in the small modules it uses;
-// the pure logic (state, settings, viewer helpers, landing markup) lives in
-// dedicated, unit-tested modules.
+// the pure logic (state, settings, viewer helpers, shortcuts engine,
+// thumbnail strip logic, overlay markup, landing markup) lives in dedicated,
+// unit-tested modules.
 
 import "./style.css";
 import {
   createState,
   setList,
+  appendToList,
   currentItem,
   next,
   prev,
+  goTo,
   toggleSlideshow,
 } from "./state.js";
-import { DEFAULT_SETTINGS, loadSettings, applyTheme } from "./settings.js";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyTheme, mergeSettings } from "./settings.js";
 import { createViewer, toggleFullscreen } from "./viewer.js";
 import { renderLanding } from "./components/landing.js";
+import { createThumbnailStrip } from "./thumbnails.js";
+import { createOverlay } from "./components/overlay.js";
+import { renderSettingsModal } from "./components/settings-modal.js";
+import { findCommand, mergeShortcuts } from "./shortcuts.js";
+import { convertFileSrc } from "@tauri-apps/api/core";
 
 const IMAGE_EXTENSIONS = [
   "jpg",
@@ -30,12 +40,37 @@ const IMAGE_EXTENSIONS = [
   "ico",
 ];
 
+// Commands that only make sense with a list of images loaded.
+const VIEWER_ONLY_COMMANDS = new Set([
+  "prev",
+  "next",
+  "first",
+  "last",
+  "zoomIn",
+  "zoomOut",
+  "zoomFit",
+  "toggleSlideshow",
+  "toggleThumbnails",
+]);
+
+// Wheel thresholds (ms) for the two wheel functions.
+const WHEEL_ZOOM_THROTTLE_MS = 90;
+const WHEEL_STEP_THROTTLE_MS = 220;
+
 let state = createState([]);
+let settings = mergeSettings(DEFAULT_SETTINGS);
 let viewer = null;
+let strip = null;
+let overlay = null;
 let themeCleanup = null;
 let errorTimer = null;
 let keydownBound = false;
 let dragDropWired = false;
+let windowLeaveWired = false;
+let modal = null;
+let modalOpen = false;
+let wheelZoomLastAt = 0;
+let wheelStepLastAt = 0;
 
 const appRoot = () => document.getElementById("app");
 
@@ -56,9 +91,86 @@ function showError(message) {
   errorTimer = setTimeout(() => banner.remove(), 6000);
 }
 
+function showViewer() {
+  const root = appRoot();
+  if (!root) return;
+  destroyViewer();
+
+  viewer = createViewer(root, {
+    onPrev: () => navigate(-1),
+    onNext: () => navigate(1),
+    onToggleSlideshow: () => toggleSlideshowAction(),
+    onError: (name) => showError(`Couldn't load ${name}`),
+    onWheel: handleWheel,
+    onSettings: () => openSettingsModal(),
+  });
+
+  const viewerRoot = viewer.getRoot();
+  const slot = viewer.getThumbnailsSlot();
+  if (slot) {
+    strip = createThumbnailStrip(slot, {
+      resolveThumbUrl: resolveThumbUrl,
+      onSelect: (i) => goToIndex(i),
+    });
+    strip.setItems(state.items, state.index);
+  }
+
+  if (viewerRoot) {
+    overlay = createOverlay(viewerRoot, {
+      onPrev: () => navigate(-1),
+      onNext: () => navigate(1),
+      onTogglePlay: () => toggleSlideshowAction(),
+    });
+    overlay.setSlideshow(state.slideshow);
+  }
+
+  renderCurrent();
+}
+
+function destroyViewer() {
+  if (overlay) {
+    overlay.destroy();
+    overlay = null;
+  }
+  if (strip) {
+    strip.destroy();
+    strip = null;
+  }
+  if (viewer) {
+    viewer.destroy();
+    viewer = null;
+  }
+}
+
+function showLanding() {
+  const root = appRoot();
+  if (!root) return;
+  destroyViewer();
+  renderLanding(root, {
+    onOpen: () => openViaDialog(false),
+    onOpenFolder: () => openViaDialog(true),
+    onSettings: () => openSettingsModal(),
+  });
+}
+
+function renderCurrent() {
+  if (!viewer) return;
+  const item = currentItem(state);
+  viewer.setItem(item, { index: state.index, total: state.items.length });
+  viewer.setSlideshow(state.slideshow);
+  if (overlay) overlay.setSlideshow(state.slideshow);
+  if (strip) strip.setActive(state.index);
+}
+
 function navigate(delta) {
   if (state.items.length === 0) return;
   state = delta < 0 ? prev(state) : next(state);
+  renderCurrent();
+}
+
+function goToIndex(index) {
+  if (state.items.length === 0) return;
+  state = goTo(state, index);
   renderCurrent();
 }
 
@@ -68,47 +180,31 @@ function toggleSlideshowAction() {
   renderCurrent();
 }
 
-function renderCurrent() {
-  if (!viewer) return;
-  const item = currentItem(state);
-  viewer.setItem(item, { index: state.index, total: state.items.length });
-  viewer.setSlideshow(state.slideshow);
+function toggleThumbnails() {
+  if (!overlay) return false;
+  return overlay.toggleThumbnails();
 }
 
-function showViewer() {
-  const root = appRoot();
-  if (!root) return;
-  if (viewer) {
-    viewer.destroy();
-    viewer = null;
+async function resolveThumbUrl(item) {
+  if (!item || !item.path) return null;
+  try {
+    const cachePath = await invoke("ensure_thumbnail", { path: item.path });
+    return convertFileSrc(cachePath);
+  } catch {
+    return null;
   }
-  viewer = createViewer(root, {
-    onPrev: () => navigate(-1),
-    onNext: () => navigate(1),
-    onToggleSlideshow: () => toggleSlideshowAction(),
-    onError: (name) => showError(`Couldn't load ${name}`),
-  });
-  renderCurrent();
 }
 
-function showLanding() {
-  const root = appRoot();
-  if (!root) return;
-  if (viewer) {
-    viewer.destroy();
-    viewer = null;
-  }
-  renderLanding(root, {
-    onOpen: () => openViaDialog(false),
-    onOpenFolder: () => openViaDialog(true),
-  });
-}
-
-async function openPaths(paths) {
+async function openPaths(paths, { append = false } = {}) {
   if (!paths || paths.length === 0) return;
   try {
     const items = await invoke("open_images", { paths });
-    state = setList(items);
+    if (!items || items.length === 0) {
+      showError("no supported images found in the selected paths");
+      return;
+    }
+    const shouldAppend = append && settings.folderHandling.replace === false;
+    state = shouldAppend ? appendToList(state, items) : setList(items);
     showViewer();
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
@@ -128,62 +224,193 @@ async function openViaDialog(directory) {
     });
     const paths = Array.isArray(selected) ? selected : selected ? [selected] : [];
     if (paths.length > 0) {
-      await openPaths(paths);
+      await openPaths(paths, { append: settings.folderHandling.replace === false });
     }
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
   }
 }
 
+// --- Shortcuts ------------------------------------------------------------
+
+function dispatchCommand(commandId) {
+  switch (commandId) {
+    case "prev": navigate(-1); break;
+    case "next": navigate(1); break;
+    case "first": goToIndex(0); break;
+    case "last": goToIndex(state.items.length - 1); break;
+    case "zoomIn": if (viewer) viewer.zoomIn(); break;
+    case "zoomOut": if (viewer) viewer.zoomOut(); break;
+    case "zoomFit": if (viewer) viewer.zoomFit(); break;
+    case "toggleFullscreen":
+      toggleFullscreen().catch(() => {
+        // Fullscreen unavailable (e.g. outside the webview).
+      });
+      break;
+    case "toggleSlideshow": toggleSlideshowAction(); break;
+    case "toggleThumbnails": toggleThumbnails(); break;
+    case "openImport": openViaDialog(false); break;
+    case "settings": openSettingsModal(); break;
+    case "quit": quitApp(); break;
+  }
+}
+
+async function quitApp() {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().close();
+  } catch {
+    // Not inside the Tauri webview — nothing to do.
+  }
+}
+
 function onKeyDown(event) {
   if (event.defaultPrevented) return;
-  const key = event.key;
+  if (modalOpen) return; // the modal handles its own keys
 
-  // Fullscreen toggle works everywhere (landing or viewer).
-  if ((event.ctrlKey || event.metaKey) && event.shiftKey && (key === "F" || key === "f")) {
-    event.preventDefault();
-    toggleFullscreen().catch(() => {
-      // Fullscreen unavailable (e.g. outside the webview).
-    });
-    return;
-  }
-
-  if (key === " ") {
-    // Let focused buttons handle Space (native button behavior).
+  // Let focused buttons handle Space (native button behavior).
+  if (event.key === " ") {
     const target = event.target;
     if (target instanceof HTMLElement && target.matches("button, input, textarea, select, a")) {
       return;
     }
-    event.preventDefault();
-    toggleSlideshowAction();
+  }
+
+  const commandId = findCommand(settings.shortcuts, event);
+  if (!commandId) return;
+  if (VIEWER_ONLY_COMMANDS.has(commandId) && state.items.length === 0) return;
+
+  event.preventDefault();
+  dispatchCommand(commandId);
+}
+
+// --- Wheel ----------------------------------------------------------------
+
+function handleWheel(event) {
+  if (!viewer) return;
+  event.preventDefault();
+  const delta = event.deltaY;
+  if (!Number.isFinite(delta) || delta === 0) return;
+
+  const now = Date.now();
+  if (settings.mouseWheelFunction === "zoom") {
+    if (now - wheelZoomLastAt < WHEEL_ZOOM_THROTTLE_MS) return;
+    wheelZoomLastAt = now;
+    if (delta < 0) viewer.zoomIn();
+    else viewer.zoomOut();
     return;
   }
 
-  if (state.items.length === 0) return;
+  // next-previous: debounce to avoid fast-fire.
+  if (now - wheelStepLastAt < WHEEL_STEP_THROTTLE_MS) return;
+  wheelStepLastAt = now;
+  if (delta < 0) navigate(-1);
+  else navigate(1);
+}
 
-  if (key === "ArrowLeft") {
-    event.preventDefault();
-    navigate(-1);
-    return;
+// --- Settings modal ---------------------------------------------------------
+
+async function applyAndPersist(localSettings, localShortcuts) {
+  const merged = mergeSettings({ ...localSettings, shortcuts: localShortcuts });
+  try {
+    await saveSettings(merged);
+    settings = merged;
+    if (themeCleanup) themeCleanup();
+    themeCleanup = applyTheme(settings);
+    return true;
+  } catch (err) {
+    showError(err instanceof Error ? err.message : String(err));
+    return false;
   }
-  if (key === "ArrowRight") {
-    event.preventDefault();
-    navigate(1);
-    return;
+}
+
+function openSettingsModal() {
+  if (modalOpen) return;
+  const root = appRoot();
+  if (!root) return;
+  modalOpen = true;
+  // The modal renders into its own wrapper so destroying it never touches
+  // the viewer/landing markup inside #app.
+  const modalRoot = document.createElement("div");
+  modalRoot.id = "settings-modal";
+  root.appendChild(modalRoot);
+  modal = renderSettingsModal(modalRoot, {
+    settings,
+    shortcuts: settings.shortcuts,
+    onApply: async (localSettings, localShortcuts) => {
+      await applyAndPersist(localSettings, localShortcuts);
+    },
+    onOk: async (localSettings, localShortcuts) => {
+      modalOpen = false;
+      modal = null;
+      await applyAndPersist(localSettings, localShortcuts);
+    },
+    onCancel: () => {
+      modalOpen = false;
+      modal = null;
+    },
+  });
+}
+
+// --- Window restore ---------------------------------------------------------
+
+async function restoreWindow() {
+  try {
+    if (!settings.restoreWindowSizePosition) return;
+    const saved = await invoke("load_window_state");
+    if (!saved || !saved.width || !saved.height) return;
+    const { getCurrentWindow, PhysicalSize, PhysicalPosition } = await import("@tauri-apps/api/window");
+    const win = getCurrentWindow();
+    await win.setSize(new PhysicalSize(Math.round(saved.width), Math.round(saved.height)));
+    if (Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      await win.setPosition(new PhysicalPosition(Math.round(saved.x), Math.round(saved.y)));
+    }
+  } catch {
+    // Best effort — restore failure must never block startup.
   }
-  if ((event.ctrlKey || event.metaKey) && (key === "=" || key === "+")) {
-    event.preventDefault();
-    if (viewer) viewer.zoomIn();
-    return;
+}
+
+async function wireWindowStateSave() {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    const win = getCurrentWindow();
+    await win.onCloseRequested(async () => {
+      try {
+        if (!settings.restoreWindowSizePosition) return;
+        const size = await win.outerSize();
+        const pos = await win.outerPosition();
+        await invoke("save_window_state", {
+          state: { width: size.width, height: size.height, x: pos.x, y: pos.y },
+        });
+      } catch {
+        // Best effort — never block the close.
+      }
+    });
+  } catch {
+    // Not inside the Tauri webview — window state save is unavailable.
   }
-  if ((event.ctrlKey || event.metaKey) && key === "-") {
-    event.preventDefault();
-    if (viewer) viewer.zoomOut();
-    return;
-  }
-  if (key === "0") {
-    event.preventDefault();
-    if (viewer) viewer.zoomFit();
+}
+
+// --- Drag & drop ------------------------------------------------------------
+
+async function wireWindowLeave() {
+  if (windowLeaveWired) return;
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    // Emitted by the backend (Linux only) via the native GTK signals: the
+    // pointer left the window entirely. Hide the chrome instantly and ignore
+    // trailing pointermove events — the DOM cannot reliably detect this.
+    await listen("pointer-left-window", () => {
+      if (overlay) overlay.markLeft();
+    });
+    // Emitted when the pointer re-enters the window — clears the sticky
+    // hide and shows the chrome again.
+    await listen("pointer-entered-window", () => {
+      if (overlay) overlay.markEntered();
+    });
+    windowLeaveWired = true;
+  } catch {
+    // Not inside the Tauri webview — no native pointer-leave signal.
   }
 }
 
@@ -193,7 +420,7 @@ async function wireDragDrop() {
     const { getCurrentWebview } = await import("@tauri-apps/api/webview");
     await getCurrentWebview().onDragDropEvent((event) => {
       if (event.payload.type === "drop" && Array.isArray(event.payload.paths)) {
-        openPaths(event.payload.paths);
+        openPaths(event.payload.paths, { append: settings.folderHandling.replace === false });
       }
     });
     dragDropWired = true;
@@ -202,17 +429,22 @@ async function wireDragDrop() {
   }
 }
 
+// --- Bootstrap ----------------------------------------------------------------
+
 export async function bootstrap() {
-  let settings;
+  let loaded;
   try {
-    settings = await loadSettings();
+    loaded = await loadSettings();
   } catch {
     // Not inside the Tauri webview (or settings unavailable) — use defaults.
-    settings = DEFAULT_SETTINGS;
+    loaded = DEFAULT_SETTINGS;
   }
+  settings = mergeSettings(loaded);
+
   if (themeCleanup) themeCleanup();
   themeCleanup = applyTheme(settings);
 
+  await wireWindowLeave();
   await wireDragDrop();
 
   if (!keydownBound) {
@@ -220,6 +452,11 @@ export async function bootstrap() {
     document.addEventListener("keydown", onKeyDown);
   }
 
+  await wireWindowStateSave();
+  await restoreWindow();
+
+  // Close the settings modal via the modal's own destroy path; the global
+  // keydown handler stays wired but is ignored while the modal is open.
   let startupPaths = [];
   try {
     startupPaths = await invoke("get_startup_paths");
@@ -232,6 +469,11 @@ export async function bootstrap() {
     return;
   }
   showLanding();
+}
+
+// Test-only handle for vitest (not used by the app itself).
+export function __getViewer() {
+  return viewer;
 }
 
 if (typeof document !== "undefined" && document.getElementById("app")) {

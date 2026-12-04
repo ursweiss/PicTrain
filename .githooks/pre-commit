@@ -1,0 +1,92 @@
+#!/bin/bash
+# Pre-commit hook — keeps commits clean.
+#
+# Auto-fixes (and re-stages):
+#   - Rust formatting (cargo fmt)
+#   - Trailing whitespace (all text files)
+#   - Missing EOF newline (all text files)
+#
+# Blocks (fails the commit):
+#   - `debugger` statements (any file)
+#   - `console.log` in app source (`src/`, excluding test files)
+#
+# Usage: pre-commit [staged|all]   (default: staged — run by git)
+#   - `staged`: only the files being committed (the hook context)
+#   - `all`:    every tracked file (for `npm run check`)
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+mode="${1:-staged}"
+if [ "$mode" = "all" ]; then
+  files=$(git ls-files)
+else
+  files=$(git diff --cached --name-only --diff-filter=ACMR)
+fi
+
+if [ -z "$files" ]; then
+  exit 0
+fi
+
+# --- 1. Rust formatting (cargo fmt) -------------------------------------------
+rust_files=$(echo "$files" | grep -E '^src-tauri/.*\.rs$' || true)
+if [ -n "$rust_files" ]; then
+  echo "[pre-commit] cargo fmt…"
+  cargo fmt --manifest-path src-tauri/Cargo.toml || { echo "[pre-commit] ✗ cargo fmt failed"; exit 1; }
+  echo "$rust_files" | xargs git add
+fi
+
+# --- 2. Trailing whitespace + missing EOF newline (text files) ------------------
+for f in $files; do
+  [ -f "$f" ] || continue
+  mime=$(file --mime-type -b "$f" 2>/dev/null || echo "")
+  # Skip binaries — only text files get the auto-fixes.
+  case "$mime" in
+    text/*|application/json|application/xml|application/yaml|application/x-yaml|application/toml|application/javascript|application/x-javascript) ;;
+    *) continue ;;
+  esac
+  # Trailing whitespace.
+  sed -i -E 's/[ \t]+$//' "$f"
+  # Missing EOF newline.
+  if [ -n "$(tail -c 1 "$f")" ]; then
+    printf '\n' >> "$f"
+  fi
+  git add "$f"
+done
+
+# --- 3. Block bad code -----------------------------------------------------------
+errors=0
+
+# debugger — never (code files only, not prose/docs).
+for f in $files; do
+  [ -f "$f" ] || continue
+  case "$f" in
+    *.js|*.rs|*.mjs|*.cjs|*.ts) ;;
+    *) continue ;;
+  esac
+  if grep -n '\bdebugger\b' "$f" > /dev/null 2>&1; then
+    echo "[pre-commit] ✗ debugger statement: $f"
+    errors=1
+  fi
+done
+
+# console.log in app source (src/, excluding test files).
+for f in $files; do
+  [ -f "$f" ] || continue
+  case "$f" in
+    src/*.test.js|src/components/*.test.js|src/*.spec.js|src/components/*.spec.js) continue ;;
+  esac
+  if echo "$f" | grep -qE '^src/.*\.js$'; then
+    if grep -n 'console\.log' "$f" > /dev/null 2>&1; then
+      echo "[pre-commit] ✗ console.log in app source: $f (use console.error/console.warn)"
+      errors=1
+    fi
+  fi
+done
+
+if [ "$errors" -ne 0 ]; then
+  echo "[pre-commit] ✗ commit blocked — fix the issues above"
+  exit 1
+fi
+
+echo "[pre-commit] ✓ clean"
+exit 0

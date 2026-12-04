@@ -68,6 +68,39 @@ describe("mergeSettings", () => {
   });
 });
 
+describe("shortcuts", () => {
+  it("defaults to the documented default bindings", () => {
+    expect(DEFAULT_SETTINGS.shortcuts.prev).toEqual(["arrowleft"]);
+    expect(DEFAULT_SETTINGS.shortcuts.next).toEqual(["arrowright"]);
+    expect(DEFAULT_SETTINGS.shortcuts.zoomIn).toEqual(["ctrl+="]);
+    expect(DEFAULT_SETTINGS.shortcuts.toggleSlideshow).toEqual(["space"]);
+  });
+
+  it("merges stored shortcuts, normalizing and deduping them", () => {
+    const merged = mergeSettings({
+      shortcuts: { prev: ["CTRL+SHIFT+F", "ctrl+shift+f", "bogus+binding"] },
+    });
+    expect(merged.shortcuts.prev).toEqual(["ctrl+shift+f"]);
+    // Untouched commands keep defaults.
+    expect(merged.shortcuts.next).toEqual(["arrowright"]);
+  });
+
+  it("keeps an explicitly unbound command", () => {
+    const merged = mergeSettings({ shortcuts: { next: [] } });
+    expect(merged.shortcuts.next).toEqual([]);
+  });
+
+  it("round-trips through mergeSettings", () => {
+    const custom = {
+      prev: ["ctrl+p", "ctrl+shift+p"],
+      zoomIn: ["ctrl+plus"],
+    };
+    const merged = mergeSettings({ shortcuts: custom });
+    expect(merged.shortcuts.prev).toEqual(["ctrl+p", "ctrl+shift+p"]);
+    expect(merged.shortcuts.zoomIn).toEqual(["ctrl++"]);
+  });
+});
+
 describe("applyTheme", () => {
   let root;
 

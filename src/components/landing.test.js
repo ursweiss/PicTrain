@@ -21,10 +21,12 @@ describe("renderLanding", () => {
     const root = document.getElementById("app");
     let openCalls = 0;
     let folderCalls = 0;
+    let settingsCalls = 0;
 
     renderLanding(root, {
       onOpen: () => { openCalls += 1; },
       onOpenFolder: () => { folderCalls += 1; },
+      onSettings: () => { settingsCalls += 1; },
     });
 
     root.querySelector(".landing-open").click();
@@ -32,6 +34,13 @@ describe("renderLanding", () => {
 
     root.querySelector(".landing-open-folder").click();
     expect(folderCalls).toBe(1);
+
+    root.querySelector(".landing-settings").click();
+    expect(settingsCalls).toBe(1);
+  });
+
+  it("contains a settings button", () => {
+    expect(landingMarkup()).toContain("landing-settings");
   });
 
   it("throws when the root element is missing", () => {

@@ -4,16 +4,42 @@
 // as a CLI argument, so it opens the viewer with 3 tiny PNG images.
 // Assertions use browser.execute() for JS evaluation where the DOM isn't
 // directly assertable.
+//
+// The viewer chrome (activity bar, arrows, thumbnail strip, bottom bar) is
+// hidden by default and shows on mouse movement (5s idle hides it). The
+// helper below moves the pointer over the stage to bring the chrome up.
+
+async function chromeVisible() {
+  return browser.execute(() =>
+    document.querySelector(".viewer")?.classList.contains("overlay-visible") ?? false,
+  );
+}
+
+// The hidden test window makes document.elementFromPoint unreliable, so the
+// pointer move is dispatched directly on the viewer — this tests our own
+// listener wiring (pointermove -> overlay-visible), which is what we own.
+async function showChrome() {
+  await browser.execute(() => {
+    const viewer = document.querySelector(".viewer");
+    if (viewer) {
+      viewer.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    }
+  });
+}
 
 describe("PicTrain viewer (E2E)", () => {
   it("renders the viewer with the fixture folder", async () => {
+    // Move the pointer over the stage and assert the chrome shows — before
+    // any 5s idle timer can hide it again.
+    await showChrome();
+    expect(await chromeVisible()).toBe(true);
+
     const counter = await $(".viewer-counter");
     await counter.waitForExist({ timeout: 20000 });
-    await counter.waitForDisplayed({ timeout: 10000 });
     expect(await counter.getText()).toBe("1 / 3");
 
     const name = await $(".viewer-name");
-    await name.waitForDisplayed({ timeout: 10000 });
+    await name.waitForExist({ timeout: 10000 });
     expect(await name.getText()).toMatch(/\.png$/i);
 
     const img = await $(".viewer-image");
@@ -29,11 +55,19 @@ describe("PicTrain viewer (E2E)", () => {
     expect(naturalW).toBeGreaterThan(0);
   });
 
+  it("hides the chrome when the mouse stops moving for 2s", async () => {
+    await showChrome();
+    expect(await chromeVisible()).toBe(true);
+
+    // No pointer movement for longer than the 2s idle timeout.
+    await browser.pause(2600);
+    expect(await chromeVisible()).toBe(false);
+  });
+
   it("navigates with ArrowRight and wraps around (last → first)", async () => {
     const counter = await $(".viewer-counter");
 
     await browser.keys("ArrowRight");
-    await counter.waitForDisplayed();
     await browser.pause(300);
     expect(await counter.getText()).toBe("2 / 3");
 
@@ -62,7 +96,7 @@ describe("PicTrain viewer (E2E)", () => {
     const counter = await $(".viewer-counter");
 
     const nextBtn = await $(".viewer-arrow-next");
-    await nextBtn.waitForDisplayed();
+    await nextBtn.waitForExist();
     await nextBtn.click();
     await browser.pause(300);
     const after = await counter.getText();
@@ -100,7 +134,7 @@ describe("PicTrain viewer (E2E)", () => {
 
   it("zooms in with the zoom-in button", async () => {
     const zoomInBtn = await $(".viewer-zoom-in");
-    await zoomInBtn.waitForDisplayed();
+    await zoomInBtn.waitForExist();
     await zoomInBtn.click();
     await browser.pause(300);
 
@@ -111,6 +145,23 @@ describe("PicTrain viewer (E2E)", () => {
     // Zoom ≠ 1 sets an explicit pixel width on the image.
     expect(width).not.toBe("");
     expect(width).toMatch(/px$/);
+  });
+
+  it("renders the thumbnail strip and the activity bar", async () => {
+    const strip = await $(".viewer-thumbnails");
+    await strip.waitForExist({ timeout: 20000 });
+
+    // Thumbnails are generated lazily via ensure_thumbnail and rendered in the
+    // strip (the hidden window still lays out the strip).
+    const thumbs = await browser.execute(() =>
+      document.querySelectorAll(".thumb").length,
+    );
+    expect(thumbs).toBeGreaterThan(0);
+
+    // The activity bar (previous / play-pause / next) is present.
+    const bar = await $(".viewer-activity-bar");
+    await bar.waitForExist({ timeout: 10000 });
+    expect(await bar.getText()).toBeTruthy();
   });
 
   it("shows the zoom reset on double-click", async () => {

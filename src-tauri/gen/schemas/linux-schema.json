@@ -5941,12 +5941,6 @@
           "type": "string",
           "const": "fs:scope-video-recursive",
           "markdownDescription": "This scope permits recursive access to the complete `$VIDEO` folder, including sub directories and files."
-        },
-        {
-          "description": "Default permissions for the plugin",
-          "type": "string",
-          "const": "wdio-webdriver:default",
-          "markdownDescription": "Default permissions for the plugin"
         }
       ]
     },

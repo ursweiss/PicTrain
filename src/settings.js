@@ -2,6 +2,11 @@
 // application. The pure parts (defaults, merge, theme application) are
 // unit-tested; the Tauri invoke wrappers are thin and import-safe outside
 // the webview.
+//
+// Keyboard shortcuts are validated by the shortcuts engine (src/shortcuts.js);
+// this module merges them into the settings model.
+
+import { mergeShortcuts, defaultShortcuts } from "./shortcuts.js";
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: "system",
@@ -18,6 +23,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     recursive: false,
     replace: true,
   }),
+  shortcuts: Object.freeze(defaultShortcuts()),
 });
 
 const THEMES = ["system", "light", "dark"];
@@ -78,6 +84,7 @@ export function mergeSettings(partial = {}) {
       recursive: asBoolean(folderHandling.recursive, DEFAULT_SETTINGS.folderHandling.recursive),
       replace: asBoolean(folderHandling.replace, DEFAULT_SETTINGS.folderHandling.replace),
     },
+    shortcuts: mergeShortcuts(raw.shortcuts),
   };
 }
 

@@ -107,6 +107,19 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
+  it("wires the settings button to the onSettings callback", () => {
+    let settingsCalls = 0;
+    const viewer = createViewer(root, {
+      toUrl: (p) => `test://${p}`,
+      onSettings: () => { settingsCalls += 1; },
+    });
+    const btn = root.querySelector(".viewer-settings");
+    expect(btn).toBeTruthy();
+    btn.click();
+    expect(settingsCalls).toBe(1);
+    viewer.destroy();
+  });
+
   it("wires the arrow buttons to the onPrev/onNext callbacks", () => {
     let prevCalls = 0;
     let nextCalls = 0;

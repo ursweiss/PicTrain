@@ -29,3 +29,9 @@ image = "0.25"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-wdio-webdriver = { version = "2.0.0-next.1", optional = true }
+
+# Native window signals (Linux only): lets the backend detect when the pointer
+# leaves the window and tell the frontend to hide the chrome instantly.
+# Same version Tauri uses, so the crate is shared (no duplicate build).
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+gtk = { version = "0.19", features = ["v3_24"] }

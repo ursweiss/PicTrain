@@ -24,6 +24,9 @@ vi.mock("@tauri-apps/api/core", () => {
         return items;
       }
       if (name === "scan_folder") return items;
+      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "load_window_state") return null;
+      if (name === "save_window_state") return undefined;
       throw new Error(`unexpected command ${name}`);
     }),
   };
@@ -42,13 +45,27 @@ vi.mock("@tauri-apps/api/webview", () => {
   };
 });
 
+vi.mock("@tauri-apps/api/event", () => {
+  const handlers = {};
+  return {
+    listen: async (event, h) => {
+      handlers[event] = h;
+      return () => {};
+    },
+    __getPointerLeftHandler: () => handlers["pointer-left-window"] ?? null,
+    __getPointerEnteredHandler: () => handlers["pointer-entered-window"] ?? null,
+  };
+});
+
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(async () => ["/photos/a.jpg"]),
 }));
 
-const { bootstrap } = await import("./main.js");
+const { bootstrap, __getViewer } = await import("./main.js");
 const { __getDragDropHandler } = await import("@tauri-apps/api/webview");
+const { __getPointerLeftHandler, __getPointerEnteredHandler } = await import("@tauri-apps/api/event");
 const { open } = await import("@tauri-apps/plugin-dialog");
+const { invoke } = await import("@tauri-apps/api/core");
 
 function tick(ms = 30) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -108,6 +125,38 @@ describe("bootstrap", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("3 / 3");
   });
 
+  it("does not show the chrome on keyboard navigation", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewer = document.querySelector(".viewer");
+    // The chrome is hidden by default — keyboard navigation must not show it.
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+
+    key("ArrowRight");
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+
+    key("ArrowLeft");
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+
+    key(" ");
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("does not show the chrome on wheel interaction", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewer = document.querySelector(".viewer");
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+
+    const stage = document.querySelector(".viewer-stage");
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+  });
+
   it("navigates with the on-screen arrow buttons", async () => {
     await bootstrap();
     document.querySelector(".landing-open").click();
@@ -163,6 +212,47 @@ describe("bootstrap", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
   });
 
+  it("hides the chrome when the backend emits pointer-left-window", async () => {
+    await bootstrap();
+    const handler = __getPointerLeftHandler();
+    expect(handler).toBeTruthy();
+
+    // Open the viewer so the overlay exists, then make the chrome visible.
+    document.querySelector(".landing-open").click();
+    await tick();
+    const viewer = document.querySelector(".viewer");
+    viewer.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    expect(viewer.classList.contains("overlay-visible")).toBe(true);
+
+    // Simulate the backend's native pointer-left-window event.
+    handler();
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+
+    // A trailing pointermove must not re-show the chrome.
+    viewer.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("shows the chrome again when the backend emits pointer-entered-window", async () => {
+    await bootstrap();
+    const leftHandler = __getPointerLeftHandler();
+    const enteredHandler = __getPointerEnteredHandler();
+    expect(leftHandler).toBeTruthy();
+    expect(enteredHandler).toBeTruthy();
+
+    // Open the viewer so the overlay exists, then hide via the left event.
+    document.querySelector(".landing-open").click();
+    await tick();
+    const viewer = document.querySelector(".viewer");
+    viewer.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    leftHandler();
+    expect(viewer.classList.contains("overlay-visible")).toBe(false);
+
+    // The pointer re-enters — the chrome shows again.
+    enteredHandler();
+    expect(viewer.classList.contains("overlay-visible")).toBe(true);
+  });
+
   it("shows an error banner when the open fails", async () => {
     await bootstrap();
     const handler = __getDragDropHandler();
@@ -172,5 +262,188 @@ describe("bootstrap", () => {
     const banner = document.querySelector(".app-error");
     expect(banner).toBeTruthy();
     expect(banner.textContent).toContain("no supported images");
+  });
+});
+
+
+describe("Phase 2: append / wheel / settings / shortcuts", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+  });
+
+  function setSettingsMock(settings) {
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return settings;
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "load_window_state") return null;
+      if (name === "save_window_state") return undefined;
+      if (name === "open_images") {
+        if (args && args.paths && args.paths.includes("/missing")) {
+          throw new Error("no supported images found in the selected paths");
+        }
+        return [
+          { path: "/photos/a.jpg", name: "a.jpg" },
+          { path: "/photos/b.jpg", name: "b.jpg" },
+          { path: "/photos/c.jpg", name: "c.jpg" },
+        ];
+      }
+      if (name === "scan_folder") return [];
+      throw new Error(`unexpected command ${name}`);
+    });
+  }
+
+  it("drag & drop appends when the setting is add-to-list", async () => {
+    setSettingsMock({ folderHandling: { recursive: false, replace: false } });
+    await bootstrap();
+    const handler = __getDragDropHandler();
+    handler({ payload: { type: "drop", paths: ["/photos"] } });
+    await tick();
+
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+
+    // Drop a second time — the list is appended (deduped by path), not replaced.
+    handler({ payload: { type: "drop", paths: ["/photos"] } });
+    await tick();
+    // All items are duplicates of the existing list, so the counter stays 1 / 3.
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+  });
+
+  it("drag & drop replaces when the setting is replace", async () => {
+    setSettingsMock({ folderHandling: { recursive: false, replace: true } });
+    await bootstrap();
+    const handler = __getDragDropHandler();
+    handler({ payload: { type: "drop", paths: ["/photos"] } });
+    await tick();
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+  });
+
+  it("wheel zooms when the wheel function is zoom", async () => {
+    setSettingsMock({ mouseWheelFunction: "zoom" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    expect(viewerHandle.getZoom()).toBe(1); // fit mode
+
+    const stage = document.querySelector(".viewer-stage");
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));
+    expect(viewerHandle.getZoom()).toBeGreaterThan(1); // zoomed in
+  });
+
+  it("wheel steps to the next image when the wheel function is next-previous", async () => {
+    setSettingsMock({ mouseWheelFunction: "next-previous" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const stage = document.querySelector(".viewer-stage");
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+  });
+
+  it("opens the settings modal with the settings button in the viewer", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const settingsBtn = document.querySelector(".viewer-settings");
+    expect(settingsBtn).toBeTruthy();
+    settingsBtn.click();
+    await tick();
+
+    const modal = document.querySelector(".settings-modal");
+    expect(modal).toBeTruthy();
+    modal.querySelector('.settings-modal-footer [data-action="cancel"]').click();
+    await tick();
+  });
+
+  it("opens the settings modal with the settings button on the landing screen", async () => {
+    await bootstrap();
+
+    const settingsBtn = document.querySelector(".landing-settings");
+    expect(settingsBtn).toBeTruthy();
+    settingsBtn.click();
+    await tick();
+
+    const modal = document.querySelector(".settings-modal");
+    expect(modal).toBeTruthy();
+    modal.querySelector('.settings-modal-footer [data-action="cancel"]').click();
+    await tick();
+  });
+
+  it("opens the settings modal with the settings shortcut and closes with Cancel", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(",", { ctrlKey: true });
+    await tick();
+    const modal = document.querySelector(".settings-modal");
+    expect(modal).toBeTruthy();
+
+    modal.querySelector('.settings-modal-footer [data-action="cancel"]').click();
+    await tick();
+    expect(document.querySelector(".settings-modal")).toBeNull();
+  });
+
+  it("persists settings through Apply and keeps the modal open", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(",", { ctrlKey: true });
+    await tick();
+    const modal = document.querySelector(".settings-modal");
+    modal.querySelector('.settings-tab[data-tab="files"]').click();
+    modal.querySelector(".settings-recursive").click();
+    modal.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    await tick();
+
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved.length).toBeGreaterThan(0);
+    const savedSettings = saved[saved.length - 1][1].settings;
+    expect(savedSettings.folderHandling.recursive).toBe(true);
+    expect(savedSettings.shortcuts).toBeTruthy();
+
+    // Apply keeps the modal open.
+    expect(document.querySelector(".settings-modal")).toBeTruthy();
+
+    // Close it so later tests are not affected.
+    document.querySelector(".settings-modal").querySelector('.settings-modal-footer [data-action="cancel"]').click();
+    await tick();
+  });
+
+  it("toggles the thumbnails banner with the toggle-thumbnails shortcut", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewer = document.querySelector(".viewer");
+    expect(viewer.classList.contains("thumbnails-pinned")).toBe(false);
+    key("t");
+    expect(viewer.classList.contains("thumbnails-pinned")).toBe(true);
+    key("t");
+    expect(viewer.classList.contains("thumbnails-pinned")).toBe(false);
+  });
+
+  it("shows the thumbnail strip with thumbnails for the visible window", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const strip = document.querySelector(".viewer-thumbnails");
+    expect(strip).toBeTruthy();
+    const thumbs = strip.querySelectorAll(".thumb");
+    expect(thumbs.length).toBeGreaterThan(0);
   });
 });

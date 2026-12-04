@@ -61,7 +61,7 @@ export async function toggleFullscreen() {
  * - `onError`: called with the image path when the image fails to load.
  * - `toUrl`: converts a file path into a webview URL (default: convertFileSrc).
  */
-export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError, toUrl } = {}) {
+export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError, onWheel, onSettings, toUrl } = {}) {
   if (!root) throw new Error("Missing viewer root element");
 
   const converter = toUrl ?? defaultToUrl;
@@ -71,22 +71,26 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
       <div class="viewer-stage">
         <img class="viewer-image" alt="" draggable="false" />
       </div>
+      <div class="viewer-chrome-bottom">
+        <div class="viewer-thumbnails"></div>
+        <footer class="viewer-bar">
+          <div class="viewer-meta">
+            <span class="viewer-counter"></span>
+            <span class="viewer-name"></span>
+            <span class="viewer-slideshow-chip" hidden>&#9654; Slideshow</span>
+          </div>
+          <div class="viewer-controls">
+            <button class="viewer-btn viewer-zoom-out" type="button" aria-label="Zoom out" title="Zoom out (Ctrl/Cmd+-)">&minus;</button>
+            <button class="viewer-btn viewer-zoom-in" type="button" aria-label="Zoom in" title="Zoom in (Ctrl/Cmd++)">+</button>
+            <button class="viewer-btn viewer-fit" type="button" aria-label="Fit to window" title="Fit to window (0)">Fit</button>
+            <button class="viewer-btn viewer-slideshow" type="button" aria-label="Toggle slideshow" title="Toggle slideshow (Space)" aria-pressed="false">&#9654;</button>
+            <button class="viewer-btn viewer-fullscreen" type="button" aria-label="Toggle fullscreen" title="Toggle fullscreen (Ctrl/Cmd+Shift+F)">&#x26F6;</button>
+            <button class="viewer-btn viewer-settings" type="button" aria-label="Settings" title="Settings (Ctrl/Cmd+,)">&#9881;</button>
+          </div>
+        </footer>
+      </div>
       <button class="viewer-arrow viewer-arrow-prev" type="button" aria-label="Previous image" title="Previous (ArrowLeft)">&#8249;</button>
       <button class="viewer-arrow viewer-arrow-next" type="button" aria-label="Next image" title="Next (ArrowRight)">&#8250;</button>
-      <footer class="viewer-bar">
-        <div class="viewer-meta">
-          <span class="viewer-counter"></span>
-          <span class="viewer-name"></span>
-          <span class="viewer-slideshow-chip" hidden>&#9654; Slideshow</span>
-        </div>
-        <div class="viewer-controls">
-          <button class="viewer-btn viewer-zoom-out" type="button" aria-label="Zoom out" title="Zoom out (Ctrl/Cmd+-)">&minus;</button>
-          <button class="viewer-btn viewer-zoom-in" type="button" aria-label="Zoom in" title="Zoom in (Ctrl/Cmd++)">+</button>
-          <button class="viewer-btn viewer-fit" type="button" aria-label="Fit to window" title="Fit to window (0)">Fit</button>
-          <button class="viewer-btn viewer-slideshow" type="button" aria-label="Toggle slideshow" title="Toggle slideshow (Space)" aria-pressed="false">&#9654;</button>
-          <button class="viewer-btn viewer-fullscreen" type="button" aria-label="Toggle fullscreen" title="Toggle fullscreen (Ctrl/Cmd+Shift+F)">&#x26F6;</button>
-        </div>
-      </footer>
     </div>
   `;
 
@@ -102,6 +106,7 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
   const zoomOutBtn = root.querySelector(".viewer-zoom-out");
   const fitBtn = root.querySelector(".viewer-fit");
   const fullscreenBtn = root.querySelector(".viewer-fullscreen");
+  const settingsBtn = root.querySelector(".viewer-settings");
 
   let zoom = 1;
   let natural = { width: 0, height: 0 };
@@ -171,8 +176,12 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
   zoomOutBtn.addEventListener("click", () => setZoom(zoomOut(zoom)));
   fitBtn.addEventListener("click", () => reset());
   fullscreenBtn.addEventListener("click", () => toggleFullscreen());
+  settingsBtn.addEventListener("click", () => onSettings && onSettings());
   slideshowBtn.addEventListener("click", () => onToggleSlideshow && onToggleSlideshow());
   stage.addEventListener("dblclick", () => reset());
+  if (onWheel) {
+    stage.addEventListener("wheel", onWheel, { passive: false });
+  }
   window.addEventListener("resize", applyZoom);
 
   function destroy() {
@@ -189,5 +198,8 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
     toggleFullscreen,
     getZoom: () => zoom,
     destroy,
+    getRoot: () => root.querySelector(".viewer"),
+    getThumbnailsSlot: () => root.querySelector(".viewer-thumbnails"),
+    getStage: () => stage,
   };
 }

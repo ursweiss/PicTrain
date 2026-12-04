@@ -3,7 +3,8 @@
 //
 // Steps:
 //   1. Generate the fixture folder (pure Node, no binary assets).
-//   2. Build the release binary with the wdio feature.
+//   2. Build the frontend bundle (cargo build does NOT run beforeBuildCommand).
+//   3. Build the release binary with the wdio feature.
 //
 // Window visibility (test-only — production builds are unaffected):
 //   - Default (background): the main window is created HIDDEN (visible: false)
@@ -42,7 +43,17 @@ if (fixture.status !== 0) {
   process.exit(fixture.status ?? 1);
 }
 
-// 2. Build
+// 2. Build the frontend — cargo build does NOT run beforeBuildCommand, so
+// the embedded frontend would stay stale otherwise.
+const frontend = spawnSync("npm", ["run", "build"], {
+  cwd: repoRoot,
+  stdio: "inherit",
+});
+if (frontend.status !== 0) {
+  process.exit(frontend.status ?? 1);
+}
+
+// 3. Build
 const args = [
   "build",
   "--release",
