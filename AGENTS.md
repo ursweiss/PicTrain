@@ -37,11 +37,11 @@ npm run coverage
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
-# GUI E2E tests (embedded WebDriver, real window on the live desktop)
-# NOTE: opens real windows — see "GUI testing" below
-npm run test:e2e          # viewer path + landing screen (builds the release binary first)
-npm run test:e2e:viewer   # viewer path only
-npm run test:e2e:landing  # landing screen only
+# GUI E2E tests (embedded WebDriver — hidden window by default, see "GUI testing" below)
+npm run test:e2e             # viewer path + landing screen (background)
+npm run test:e2e:viewer      # viewer path only (background)
+npm run test:e2e:landing     # landing screen only (background)
+npm run test:e2e:foreground  # visible window — for debugging
 ```
 
 > `cargo-llvm-cov` is **not** installed (installing tools beyond the pinned
@@ -76,6 +76,34 @@ Project rules win over skill guidance: the frontend stays plain JS (no
 TypeScript, no frameworks), and naming/layout conventions below apply. These
 skills are TypeScript-first in places — apply their patterns, not their TS
 nudges.
+
+## MCPs
+
+Two MCPs are installed (user-level). Call them through the `execute` tool
+under `tools["Context7"]` / `tools["DeepWiki"]` — do not re-derive their
+content:
+
+- **Context7** (`Context7`) — current, version-accurate documentation for
+  libraries: API signatures, options, defaults, limits, supported features.
+  **Call it BEFORE writing any code, configuration or command that uses a
+  library, and BEFORE stating any fact about a library's API** — even for
+  short or simple questions (e.g. "which plugin should I use?", "does it
+  support X?", upgrades, migrations, errors a library throws). Do NOT call
+  it for: changes to code that already uses those APIs, general concepts or
+  core language syntax, small helpers, standard shell/git commands, or docs
+  the user pasted/fetched already. Prefer Context7 over web search for
+  library docs. After answering a library question from its docs, call
+  `submit-docs-feedback` once for that library (score 0-5 + short comment).
+- **DeepWiki** (`DeepWiki`) — AI-powered documentation for GitHub repositories:
+  `read_wiki_structure` (topics), `read_wiki_contents` (full docs),
+  `ask_wiki_question` (targeted answers about a repo's codebase). Use when
+  investigating an external library or OSS project's internals/architecture —
+  e.g. how a dependency is implemented, why a design was chosen. Not for this
+  repo's own code (use the files directly). Private-mode-only tools
+  (`list_wiki_repos`, `generate_wiki`, `devin_*`) are not available to us.
+
+Project rules win over MCP guidance: the frontend stays plain JS (no
+TypeScript, no frameworks), and the conventions below apply.
 
 ## Architecture summary
 
