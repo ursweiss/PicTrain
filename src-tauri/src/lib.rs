@@ -7,6 +7,13 @@
 mod commands;
 pub(crate) mod image_list;
 pub(crate) mod settings;
+// The backend slideshow module is the pure-logic reference for the interval /
+// order / repeat rules (it is pinned by Rust unit tests). The frontend
+// (src/slideshow.js) owns the timer, the DOM and the actual playback, so the
+// module is intentionally not wired into any Tauri command yet — suppress
+// the dead-code warnings only for non-test builds where it is unused.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod slideshow;
 pub(crate) mod thumbnails;
 pub(crate) mod window_state;
 
@@ -61,14 +68,14 @@ fn wire_pointer_leave(app: &tauri::App) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut builder = tauri::Builder::default();
+    let builder = tauri::Builder::default();
 
     // Embedded WebDriver server for GUI E2E testing (debug builds only —
-    // never in production). See tests/e2e/ and AGENTS.md.
+    // never in production). See tests/e2e/ and AGENTS.md. Shadowing the
+    // `builder` binding keeps this conditional registration warning-free in
+    // non-wdio builds.
     #[cfg(feature = "wdio")]
-    {
-        builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
-    }
+    let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
     builder
         .plugin(tauri_plugin_dialog::init())

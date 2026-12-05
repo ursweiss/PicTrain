@@ -447,3 +447,147 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     expect(thumbs.length).toBeGreaterThan(0);
   });
 });
+
+describe("Phase 3: slideshow mode", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+  });
+
+  function exitSlideshowViaPill() {
+    const exitBtn = document.querySelector(".viewer-slideshow-pill-exit");
+    if (exitBtn) exitBtn.click();
+  }
+
+  it("entering slideshow mode hides browsing chrome and shows the pill", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewer = document.querySelector(".viewer");
+    expect(viewer.classList.contains("slideshow-mode")).toBe(false);
+
+    key(" ");
+    expect(viewer.classList.contains("slideshow-mode")).toBe(true);
+    expect(document.querySelector(".viewer-slideshow-pill")).toBeTruthy();
+    // The browsing activity bar is hidden in slideshow mode (CSS-driven).
+    expect(viewer.classList.contains("slideshow-mode")).toBe(true);
+
+    exitSlideshowViaPill();
+    expect(viewer.classList.contains("slideshow-mode")).toBe(false);
+  });
+
+  it("exits slideshow mode with Escape", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(true);
+
+    key("Escape");
+    expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(false);
+    expect(document.querySelector(".viewer-slideshow-chip").hidden).toBe(true);
+  });
+
+  it("pauses and resumes the engine with the pill play button", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    const playBtn = document.querySelector(".viewer-slideshow-pill-play");
+    expect(playBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(playBtn.getAttribute("aria-label")).toBe("Pause slideshow");
+
+    playBtn.click();
+    expect(playBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(playBtn.getAttribute("aria-label")).toBe("Play slideshow");
+
+    playBtn.click();
+    expect(playBtn.getAttribute("aria-pressed")).toBe("true");
+
+    exitSlideshowViaPill();
+  });
+
+  it("toggles the order from the pill and persists it", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    const orderBtn = document.querySelector(".viewer-slideshow-pill-order");
+    expect(orderBtn.textContent).toBe("Sequential");
+
+    orderBtn.click();
+    await tick();
+
+    expect(orderBtn.textContent).toBe("Random");
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved[saved.length - 1][1].settings.slideshow.order).toBe("random");
+
+    exitSlideshowViaPill();
+  });
+
+  it("toggles the repeat from the pill and persists it", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    const repeatBtn = document.querySelector(".viewer-slideshow-pill-repeat");
+    expect(repeatBtn.textContent).toBe("Once");
+
+    repeatBtn.click();
+    await tick();
+
+    expect(repeatBtn.textContent).toBe("Endless");
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved[saved.length - 1][1].settings.slideshow.repeat).toBe("endless");
+
+    exitSlideshowViaPill();
+  });
+
+  it("pauses the engine when the list is re-opened", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    const viewer = document.querySelector(".viewer");
+    expect(viewer.classList.contains("slideshow-mode")).toBe(true);
+    expect(document.querySelector(".viewer-slideshow-pill-play").getAttribute("aria-pressed")).toBe("true");
+
+    // Drop a fresh list — the viewer is rebuilt and the engine stopped.
+    const handler = __getDragDropHandler();
+    handler({ payload: { type: "drop", paths: ["/photos"] } });
+    await tick();
+
+    // The mode is preserved, the pill is back in a paused state.
+    const newViewer = document.querySelector(".viewer");
+    expect(newViewer.classList.contains("slideshow-mode")).toBe(true);
+    expect(document.querySelector(".viewer-slideshow-pill-play").getAttribute("aria-pressed")).toBe("false");
+
+    exitSlideshowViaPill();
+  });
+
+  it("does not advance images when the pill is clicked", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    const pill = document.querySelector(".viewer-slideshow-pill");
+    pill.click();
+    pill.querySelector(".viewer-slideshow-pill-order").click();
+    await tick();
+    // The image did not advance — the engine (not the click) drives the index.
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+
+    exitSlideshowViaPill();
+  });
+});

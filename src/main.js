@@ -17,16 +17,18 @@ import {
   next,
   prev,
   goTo,
-  toggleSlideshow,
+  setSlideshow,
 } from "./state.js";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyTheme, mergeSettings } from "./settings.js";
 import { createViewer, toggleFullscreen } from "./viewer.js";
 import { renderLanding } from "./components/landing.js";
 import { createThumbnailStrip } from "./thumbnails.js";
 import { createOverlay } from "./components/overlay.js";
+import { createSlideshowPill } from "./components/slideshow-pill.js";
+import { createSlideshow, intervalSecondsToMs } from "./slideshow.js";
 import { renderSettingsModal } from "./components/settings-modal.js";
 import { findCommand, mergeShortcuts } from "./shortcuts.js";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
 
 const IMAGE_EXTENSIONS = [
   "jpg",
@@ -62,6 +64,8 @@ let settings = mergeSettings(DEFAULT_SETTINGS);
 let viewer = null;
 let strip = null;
 let overlay = null;
+let pill = null;
+let slideshow = null;
 let themeCleanup = null;
 let errorTimer = null;
 let keydownBound = false;
@@ -75,7 +79,6 @@ let wheelStepLastAt = 0;
 const appRoot = () => document.getElementById("app");
 
 async function invoke(name, args) {
-  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
   return tauriInvoke(name, args);
 }
 
@@ -122,6 +125,13 @@ function showViewer() {
       onTogglePlay: () => toggleSlideshowAction(),
     });
     overlay.setSlideshow(state.slideshow);
+
+    pill = createSlideshowPill(viewerRoot, {
+      onTogglePlay: () => toggleEnginePlay(),
+      onToggleOrder: () => toggleOrder(),
+      onToggleRepeat: () => toggleRepeat(),
+      onExit: () => exitSlideshow(),
+    });
   }
 
   renderCurrent();
@@ -132,6 +142,10 @@ function destroyViewer() {
     overlay.destroy();
     overlay = null;
   }
+  if (pill) {
+    pill.destroy();
+    pill = null;
+  }
   if (strip) {
     strip.destroy();
     strip = null;
@@ -140,11 +154,19 @@ function destroyViewer() {
     viewer.destroy();
     viewer = null;
   }
+  // The engine is tied to the viewer lifecycle: rebuilding the viewer
+  // (open / drop / landing) stops the engine, so a stale timer never
+  // survives a list change.
+  if (slideshow) {
+    slideshow.stop();
+    slideshow = null;
+  }
 }
 
 function showLanding() {
   const root = appRoot();
   if (!root) return;
+  state = setSlideshow(state, false);
   destroyViewer();
   renderLanding(root, {
     onOpen: () => openViaDialog(false),
@@ -159,6 +181,15 @@ function renderCurrent() {
   viewer.setItem(item, { index: state.index, total: state.items.length });
   viewer.setSlideshow(state.slideshow);
   if (overlay) overlay.setSlideshow(state.slideshow);
+  const viewerRoot = viewer.getRoot();
+  if (viewerRoot) viewerRoot.classList.toggle("slideshow-mode", state.slideshow);
+  if (pill) {
+    pill.setState({
+      playing: slideshow ? slideshow.isPlaying() : false,
+      order: settings.slideshow.order,
+      repeat: settings.slideshow.repeat,
+    });
+  }
   if (strip) strip.setActive(state.index);
 }
 
@@ -174,10 +205,89 @@ function goToIndex(index) {
   renderCurrent();
 }
 
+function getSlideshow() {
+  if (!slideshow) {
+    slideshow = createSlideshow({
+      intervalMs: intervalSecondsToMs(settings.slideshow.interval),
+      order: settings.slideshow.order,
+      repeat: settings.slideshow.repeat,
+      count: state.items.length,
+      getCurrentIndex: () => state.index,
+      onAdvance: (nextIndex) => {
+        state = goTo(state, nextIndex);
+        renderCurrent();
+      },
+      onStop: () => {
+        // The engine stopped at the end of the list — leave slideshow mode.
+        state = setSlideshow(state, false);
+        renderCurrent();
+      },
+    });
+  }
+  return slideshow;
+}
+
+function enterSlideshow() {
+  if (state.items.length === 0) return;
+  const engine = getSlideshow();
+  engine.setSettings({
+    intervalMs: intervalSecondsToMs(settings.slideshow.interval),
+    order: settings.slideshow.order,
+    repeat: settings.slideshow.repeat,
+  });
+  engine.setCount(state.items.length);
+  engine.play();
+  state = setSlideshow(state, true);
+  renderCurrent();
+}
+
+function exitSlideshow() {
+  if (slideshow) slideshow.stop();
+  state = setSlideshow(state, false);
+  renderCurrent();
+}
+
 function toggleSlideshowAction() {
   if (state.items.length === 0) return;
-  state = toggleSlideshow(state);
+  if (state.slideshow) exitSlideshow();
+  else enterSlideshow();
+}
+
+function toggleEnginePlay() {
+  if (state.items.length === 0) return;
+  const engine = getSlideshow();
+  if (engine.isPlaying()) engine.pause();
+  else engine.play();
   renderCurrent();
+}
+
+async function persistSlideshowSetting(key, value) {
+  const merged = mergeSettings({
+    ...settings,
+    slideshow: { ...settings.slideshow, [key]: value },
+  });
+  try {
+    settings = await saveSettings(merged);
+    if (slideshow) {
+      slideshow.setSettings({
+        order: settings.slideshow.order,
+        repeat: settings.slideshow.repeat,
+      });
+    }
+    renderCurrent();
+  } catch (err) {
+    showError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+function toggleOrder() {
+  const nextOrder = settings.slideshow.order === "random" ? "sequential" : "random";
+  persistSlideshowSetting("order", nextOrder);
+}
+
+function toggleRepeat() {
+  const nextRepeat = settings.slideshow.repeat === "endless" ? "once" : "endless";
+  persistSlideshowSetting("repeat", nextRepeat);
 }
 
 function toggleThumbnails() {
@@ -204,7 +314,12 @@ async function openPaths(paths, { append = false } = {}) {
       return;
     }
     const shouldAppend = append && settings.folderHandling.replace === false;
+    const wasSlideshow = state.slideshow;
     state = shouldAppend ? appendToList(state, items) : setList(items);
+    // Re-opening images or the list changing pauses the engine (it is stopped
+    // in destroyViewer) — but the mode itself is preserved so the user can
+    // resume with the play button.
+    if (wasSlideshow) state = setSlideshow(state, true);
     showViewer();
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
@@ -268,6 +383,13 @@ function onKeyDown(event) {
   if (event.defaultPrevented) return;
   if (modalOpen) return; // the modal handles its own keys
 
+  // Escape exits slideshow mode (returns to browsing UI).
+  if (event.key === "Escape" && state.slideshow) {
+    event.preventDefault();
+    exitSlideshow();
+    return;
+  }
+
   // Let focused buttons handle Space (native button behavior).
   if (event.key === " ") {
     const target = event.target;
@@ -315,6 +437,14 @@ async function applyAndPersist(localSettings, localShortcuts) {
   try {
     await saveSettings(merged);
     settings = merged;
+    if (slideshow) {
+      slideshow.setSettings({
+        intervalMs: intervalSecondsToMs(settings.slideshow.interval),
+        order: settings.slideshow.order,
+        repeat: settings.slideshow.repeat,
+      });
+      renderCurrent();
+    }
     if (themeCleanup) themeCleanup();
     themeCleanup = applyTheme(settings);
     return true;

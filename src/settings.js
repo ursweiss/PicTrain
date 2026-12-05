@@ -7,6 +7,7 @@
 // this module merges them into the settings model.
 
 import { mergeShortcuts, defaultShortcuts } from "./shortcuts.js";
+import { invoke } from "@tauri-apps/api/core";
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: "system",
@@ -93,7 +94,6 @@ export function mergeSettings(partial = {}) {
  * the Tauri webview — callers should fall back to the defaults.
  */
 export async function loadSettings() {
-  const { invoke } = await import("@tauri-apps/api/core");
   const raw = await invoke("get_settings");
   return mergeSettings(raw);
 }
@@ -103,7 +103,6 @@ export async function loadSettings() {
  * that were written. Throws when not running inside the Tauri webview.
  */
 export async function saveSettings(settings) {
-  const { invoke } = await import("@tauri-apps/api/core");
   const merged = mergeSettings(settings);
   await invoke("save_settings", { settings: merged });
   return merged;

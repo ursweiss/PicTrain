@@ -539,6 +539,94 @@ html[data-theme="light"] .viewer-thumbnails {
 }
 
 /* ------------------------------------------------------------------ */
+/* Slideshow mode                                                       */
+/* ------------------------------------------------------------------ */
+
+/* Entering slideshow hides every browsing chrome (thumbnail strip,
+   arrows, bottom bar, activity bar) — the floating pill is the only
+   interactive element. The cursor hides over the image (cinema mode)
+   and stays visible over the pill. */
+.viewer.slideshow-mode {
+  cursor: none;
+}
+
+.viewer.slideshow-mode .viewer-activity-bar,
+.viewer.slideshow-mode .viewer-chrome-bottom,
+.viewer.slideshow-mode .viewer-arrow {
+  display: none;
+}
+
+.viewer-slideshow-pill {
+  display: none;
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--control-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 10px 30px var(--shadow);
+  cursor: default;
+  user-select: none;
+}
+
+.viewer.slideshow-mode .viewer-slideshow-pill {
+  display: flex;
+}
+
+.viewer-slideshow-pill-btn {
+  height: 34px;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.viewer-slideshow-pill-btn:hover {
+  background: var(--bg-alt);
+  border-color: var(--border);
+}
+
+.viewer-slideshow-pill-btn.active {
+  background: var(--highlight);
+  border-color: var(--highlight);
+  color: #ffffff;
+}
+
+.viewer-slideshow-pill-play {
+  min-width: 40px;
+  padding: 0 0.6rem;
+  font-size: 1rem;
+}
+
+.viewer-slideshow-pill-exit {
+  min-width: 34px;
+  padding: 0;
+  font-size: 1.35rem;
+  font-weight: 400;
+}
+
+.viewer-slideshow-pill-divider {
+  width: 1px;
+  align-self: stretch;
+  background: var(--border);
+  margin: 2px 2px;
+}
+
+/* ------------------------------------------------------------------ */
 /* Settings modal                                                       */
 /* ------------------------------------------------------------------ */
 

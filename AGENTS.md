@@ -125,8 +125,10 @@ PicTrain/
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
 │   ├── state.js               # pure image-list/index state (wrap-around)
 │   ├── settings.js            # defaults + merge + theme/highlight application
+│   ├── slideshow.js           # slideshow engine (interval, order, repeat, timer)
 │   ├── viewer.js              # image load, fit/zoom, fullscreen, arrows, counter
 │   ├── components/landing.js  # landing screen markup + wiring
+│   ├── components/slideshow-pill.js  # slideshow-mode floating pill
 │   ├── style.css              # light/dark/system themes, --highlight variable
 │   └── *.test.js              # vitest suites
 ├── src-tauri/
@@ -140,6 +142,7 @@ PicTrain/
 │       ├── lib.rs             # app entry, CLI arg parsing, command surface
 │       ├── image_list.rs      # folder scan, natural sort, wrap-around (pure)
 │       ├── settings.rs        # settings model + JSON persistence (pure)
+│       ├── slideshow.rs       # slideshow engine (interval, order, repeat) (pure)
 │       └── commands/          # thin Tauri commands (images, settings)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)

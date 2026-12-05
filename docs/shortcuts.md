@@ -55,3 +55,15 @@ keypress, and bindings shared by two commands are flagged as conflicts.
   button activates it instead of toggling the slideshow.
 - The shortcuts engine replaces the fixed Phase 1 defaults; the keydown
   handler is `src/main.js` and the engine is `src/shortcuts.js`.
+
+## Slideshow mode
+
+`Space` toggles the slideshow: entering slideshow mode hides the browsing
+chrome (thumbnail strip, arrows, bottom bar and activity bar) and shows a
+floating pill with play/pause, order and repeat toggles. Only the engine
+advances the image — clicking the pill or the stage does nothing.
+
+- `Escape` exits slideshow mode (back to the browsing UI).
+- The pill's `×` button also exits slideshow mode.
+- While in slideshow mode, the `←` / `→` / `Home` / `End` keys still navigate
+  the list, and the pill's play/pause button pauses and resumes the engine.
