@@ -87,6 +87,8 @@ export function createThumbnailStrip(root, {
   let rendered = new Map(); // index -> element
   let urlCache = new Map(); // index -> url
   let pending = new Map(); // index -> Promise<url>
+  let destroyed = false;
+  let renderScheduled = false;
 
   function layout() {
     track.style.width = `${items.length * itemWidth}px`;
@@ -148,7 +150,7 @@ export function createThumbnailStrip(root, {
   }
 
   async function loadUrl(i, img) {
-    if (!resolveThumbUrl) return;
+    if (!resolveThumbUrl || destroyed) return;
     if (urlCache.has(i)) {
       img.src = urlCache.get(i);
       return;
@@ -162,11 +164,29 @@ export function createThumbnailStrip(root, {
     }
     const url = await pendingUrl;
     pending.delete(i);
+    if (destroyed) return;
     if (url) {
       urlCache.set(i, url);
       const el = rendered.get(i);
       if (el && el.contains(img)) img.src = url;
     }
+  }
+
+  /**
+   * Coalesces scroll events into one render per frame: the window only
+   * re-renders when the browser actually paints, so a fast fling through a
+   * 1k+ item list does not churn the DOM on every scroll event.
+   */
+  function scheduleRender() {
+    if (renderScheduled || destroyed) return;
+    renderScheduled = true;
+    const raf = typeof requestAnimationFrame === "function"
+      ? requestAnimationFrame
+      : (cb) => setTimeout(cb, 16);
+    raf(() => {
+      renderScheduled = false;
+      if (!destroyed) renderWindow();
+    });
   }
 
   function updateActiveClasses() {
@@ -190,7 +210,7 @@ export function createThumbnailStrip(root, {
   }
 
   strip.addEventListener("scroll", () => {
-    renderWindow();
+    scheduleRender();
     if (onScroll) onScroll(strip.scrollLeft);
   });
 
@@ -220,6 +240,7 @@ export function createThumbnailStrip(root, {
       scrollToActive();
     },
     destroy() {
+      destroyed = true;
       strip.removeEventListener("wheel", onWheel);
       strip.remove();
       window.removeEventListener("resize", renderWindow);

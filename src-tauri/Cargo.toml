@@ -26,8 +26,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "7"
 image = "0.25"
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
+# XDG Desktop Portal backend (native on KDE Plasma / Wayland) — the GTK3
+# backend logs GLib-GIO-CRITICAL warnings when the file chooser opens a
+# folder. Requires the XDG portal backend + zenity (both present here).
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-wdio-webdriver = { version = "2.0.0-next.1", optional = true }
 
 # Native window signals (Linux only): lets the backend detect when the pointer

@@ -33,7 +33,7 @@ pub fn file_mtime_secs(path: &Path) -> Result<u64, String> {
 
 /// Computes a stable 64-bit FNV-1a hash of the canonical path (falling back
 /// to the raw path when canonicalization fails).
-fn path_hash(path: &Path) -> u64 {
+pub(crate) fn path_hash(path: &Path) -> u64 {
     let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let text = key.to_string_lossy().into_owned();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -55,15 +55,14 @@ pub fn cache_path(cache_dir: &Path, path: &Path, mtime_secs: u64) -> PathBuf {
     thumbnails_dir(cache_dir).join(format!("{}.jpg", cache_key(path, mtime_secs)))
 }
 
-/// Removes stale cached thumbnails for `source` (same path, different mtime).
-/// The `keep` file is never removed. Best effort: errors are ignored.
-fn sweep_stale(source: &Path, cache_dir: &Path, keep: &Path) {
-    let dir = thumbnails_dir(cache_dir);
+/// Removes stale cached files for `source` in `dir` (same path, different
+/// mtime). The `keep` file is never removed. Best effort: errors are ignored.
+pub(crate) fn sweep_stale(source: &Path, dir: &Path, keep: &Path) {
     if !dir.is_dir() {
         return;
     }
     let prefix = format!("{:016x}-", path_hash(source));
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -109,7 +108,7 @@ pub fn ensure_thumbnail(source: &Path, cache_dir: &Path) -> Result<PathBuf, Stri
     if out.exists() {
         return Ok(out);
     }
-    sweep_stale(source, cache_dir, &out);
+    sweep_stale(source, &thumbnails_dir(cache_dir), &out);
     generate_thumbnail(source, &out)?;
     Ok(out)
 }

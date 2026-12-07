@@ -1,0 +1,178 @@
+# Architecture
+
+PicTrain is a Tauri v2 application: a thin **Rust backend** (image scanning,
+thumbnail/preview generation, settings persistence) and a **vanilla-JS
+frontend** (rendering, keyboard, slideshow, thumbnail strip). No frameworks,
+no TypeScript.
+
+## Frontend/backend split
+
+```
+src/ (frontend, Vanilla JS)          src-tauri/ (backend, Rust)
+────────────────────────────         ────────────────────────────────
+main.js          bootstrap + wiring   lib.rs         app entry, CLI args,
+                  (theme, drag & drop,                  command surface
+                   keyboard, CLI)
+state.js         pure list/index       image_list.rs  folder scan, natural sort
+                  state (wrap-around)                  (pure)
+settings.js      defaults + merge      settings.rs    settings model + JSON
+                  + theme application                  persistence (pure)
+shortcuts.js     keybinding engine      slideshow.rs   slideshow rules (pure,
+                  (pure)                                not wired to a command)
+slideshow.js     slideshow engine      thumbnails.rs   thumbnail gen + disk
+                  (interval/order/                        cache (pure)
+                  repeat/timer)        preview.rs      large-image preview gen
+viewer.js        image load, fit/zoom,                   window_state.rs  window state save/load
+                  fullscreen, arrows
+thumbnails.js    lazy thumbnail strip                   (pure)
+components/      DOM components:       commands/       thin #[tauri::command]
+  landing.js       landing screen                        wrappers over the pure
+  overlay.js      activity bar + chrome      logic — async + spawn_blocking
+  settings-modal.js  tabbed settings                     for heavy commands
+  slideshow-pill.js  floating pill
+style.css       themes, chrome, layout
+```
+
+**Pure logic stays free of Tauri/I/O** so it can be unit-tested without a
+webview: `state.js`, `settings.js`, `shortcuts.js`, `slideshow.js` (frontend);
+`image_list.rs`, `settings.rs`, `slideshow.rs`, `thumbnails.rs`,
+`preview.rs`, `window_state.rs` (backend). DOM/Tauri-touching code lives in
+`main.js` and the `components/` modules (frontend) and in `commands/` (backend).
+
+## State flow
+
+The frontend holds the single source of truth in `state.js` — a plain object
+`{ items: [{ path, name }], index, slideshow }`. `main.js` is the only module
+that mutates it; the viewer, strip and pill are driven by `renderCurrent()`.
+
+```
+user action (key, arrow, click, wheel, drop)
+      │
+      ▼
+main.js ──► state.js (next/prev/goTo/setList/appendToList/setSlideshow)
+      │
+      ▼
+renderCurrent()
+      ├── viewer.setItem(item, { index, total, direction })   ← lazy preview resolution
+      │     (slideshow mode only: "fade"/"slide" animate the swap on the img load event)
+      ├── viewer.setSlideshow(state.slideshow)
+      ├── overlay.setSlideshow(state.slideshow)    (chrome visibility)
+      ├── pill.setState({ playing, order, repeat, transition })
+      └── strip.setActive(state.index)             (lazy visible-range window)
+```
+
+Navigation wraps around at both ends (`state.js`: `nextIndex` / `prevIndex`).
+Unloading the images (`Ctrl/Cmd+Backspace` or the home button) clears the list
+(`createState([])`), stops the slideshow engine via `destroyViewer()` and
+renders the landing page — the same path as the initial launch.
+Appending a drop (or "Open" with append enabled) keeps the current index
+when possible; replacing the list resets to the first image.
+
+The slideshow pill (`components/slideshow-pill.js`) is the only chrome in
+slideshow mode: play/pause, order, repeat and an upward-opening transition
+menu (simple / fade / slide — a real `menu`, keyboard-navigable, click-outside
+closes). The menu keeps the pill visible via the `pill-menu-open` class while
+it is open.
+
+The slideshow engine (`src/slideshow.js`) is a pure state machine — idle /
+playing / paused / stopped — that reschedules its timer on every tick and on
+every settings change. The backend `slideshow.rs` holds the same pure rules
+(interval clamping, sequential/random ordering, once/endless repeat) for the
+Rust side; the frontend owns the actual timer and playback. The image-swap
+animation (`fade` / `slide`) is owned by the viewer (`viewer.js`): in
+slideshow mode, an item change stacks a leaving clone of the old image
+(`.viewer-image-exit`) behind the main image, snaps the new image to the
+entry side (no transition), and reveals it on the img load event — the new
+image fades/slides in while the leaving image fades/slides out over the
+configured duration. `simple` keeps the plain instant switch. The engine
+(`slideshow.js`) excludes the transition duration from the shown interval:
+the next tick fires `interval + transitionMs` after the previous one (the
+first tick fires after `interval`).
+
+## Settings persistence
+
+Settings live as JSON in the app data directory:
+`<data_dir>/pictrain/settings.json` (Linux `~/.local/share/pictrain/`,
+macOS `~/Library/Application Support/pictrain/`, Windows `%APPDATA%\pictrain\`).
+
+- Backend: `settings.rs` — `load_settings(path)` merges a (possibly partial or
+  corrupt) file with the defaults; unknown enum values fall back to catch-all
+  variants. `save_settings(path, &settings)` writes pretty-printed JSON.
+- Frontend: `settings.js` — `mergeSettings()` validates every field
+  (hex color, enums, positive interval, boolean flags) and merges over
+  `DEFAULT_SETTINGS`; `loadSettings()` / `saveSettings()` go through the
+  `get_settings` / `save_settings` commands. Unknown keys are dropped by the
+  backend model (forward compatibility is handled by the frontend's merge).
+- Theme/highlight are applied by `applyTheme()` in `settings.js`: sets
+  `data-theme` on `<html>` (`light` / `dark` / `system`, resolving system via
+  `prefers-color-scheme`) and the `--highlight` CSS variable.
+
+Window size, position and fullscreen state are stored separately at
+`<data_dir>/pictrain/window.json` (`window_state.rs`). They are saved by
+the backend on close (`on_window_event` → `CloseRequested`) and restored
+before the window is shown: the window is created hidden (`create: false`
+in `tauri.conf.json`), restored, and only then shown. Fullscreen state is
+restored as fullscreen only — the OS manages the size and position in
+fullscreen mode. The restore is best effort and skipped when
+`restoreWindowSizePosition` is off. Note: on Wayland the window manager
+places the window, so the position restore is a no-op there — the size
+still is (the saved position is `(0, 0)` on Wayland).
+
+## IPC surface
+
+All commands return `Result<_, String>` and are thin wrappers over the pure
+modules. Heavy work runs via `tauri::async_runtime::spawn_blocking` so the
+main thread is never blocked:
+
+| Command | Payload | Heavy work |
+| --- | --- | --- |
+| `open_images` | `{ paths }` → `Vec<{ path, name }>` | folder scan + natural sort |
+| `scan_folder` | `{ path }` → `Vec<{ path, name }>` | folder scan + natural sort |
+| `get_startup_paths` | `[]` → `string[]` | — |
+| `get_settings` / `save_settings` | `{ settings }` | — |
+| `ensure_thumbnail` | `{ path }` → `string` (cache path) | image decode + resize + disk write |
+| `ensure_preview` | `{ path }` → `{ path, width, height } \| null` | image decode + resize + disk write |
+
+The frontend calls these through `@tauri-apps/api`'s `invoke`, wrapped in
+`try/catch` with a user-visible fallback (`showError()` in `main.js`).
+
+### Thumbnails and previews
+
+Both are generated and cached on disk in the app cache directory
+(`<cache_dir>/pictrain/thumbnails/` and `<cache_dir>/pictrain/previews/`),
+keyed by the source path hash + modification time (+ target size for
+previews). Stale variants are swept on regeneration.
+
+- **Thumbnails** (`thumbnails.rs`): generated at a target height of 160px
+  (never upscaled); the frontend renders only the visible window of the
+  strip and loads URLs lazily.
+- **Previews** (`preview.rs`): images whose long edge exceeds 2560px are
+  downscaled to a JPEG at that size and cached; the viewer loads the preview
+  whenever it is not zoomed in (fit and below-fit), so a zoom out never
+  reloads the full-size image. Images at or below 2560px are served as-is
+  (`ensure_preview` returns `null`). The
+  command returns the preview's cache path plus the ORIGINAL image's
+  dimensions — the preview is downscaled, so the original size cannot be
+  read off the loaded preview; the viewer uses it for fit/100%/zoom-percent
+  math.
+
+The asset protocol (`convertFileSrc`) is used for all image rendering — the
+frontend never reads files directly.
+
+## Native pointer-leave (Linux)
+
+On Linux, the backend connects to the main window's GTK
+`leave-notify-event` / `enter-notify-event` signals and emits
+`pointer-left-window` / `pointer-entered-window` events. The frontend listens
+for these to hide the chrome instantly when the pointer leaves the window
+(the DOM cannot reliably detect this). On other platforms the frontend falls
+back to DOM-level events.
+
+## Security posture
+
+- The frontend never writes files; persistence goes through the backend.
+- The asset protocol scope is granted at runtime only for the opened paths
+  (`open_images` / `scan_folder`) and the thumbnail/preview cache directories.
+- Capabilities (`src-tauri/capabilities/default.json`) are minimal: window
+  operations, dialog open, default Tauri permissions. No `fs` read permission
+  — images are rendered via the asset protocol, not the fs plugin.

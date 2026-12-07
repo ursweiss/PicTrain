@@ -9,6 +9,8 @@
 # Blocks (fails the commit):
 #   - `debugger` statements (any file)
 #   - `console.log` in app source (`src/`, excluding test files)
+#   - font glyphs for icons in src/ (use ICONS from src/icons.js instead —
+#     see "Icons" in AGENTS.md)
 #
 # Usage: pre-commit [staged|all]   (default: staged — run by git)
 #   - `staged`: only the files being committed (the hook context)
@@ -18,12 +20,20 @@ cd "$(git rev-parse --show-toplevel)"
 
 mode="${1:-staged}"
 if [ "$mode" = "all" ]; then
+  # Auto-fixes only touch tracked files; blocking checks also cover new
+  # untracked (non-ignored) files so fresh files are held to the same bar.
   files=$(git ls-files)
+  blocking_files=$(git ls-files)
+  untracked=$(git ls-files --others --exclude-standard || true)
+  if [ -n "$untracked" ]; then
+    blocking_files="$blocking_files"$'\n'"$untracked"
+  fi
 else
   files=$(git diff --cached --name-only --diff-filter=ACMR)
+  blocking_files=$files
 fi
 
-if [ -z "$files" ]; then
+if [ -z "$files" ] && [ -z "$blocking_files" ]; then
   exit 0
 fi
 
@@ -57,7 +67,7 @@ done
 errors=0
 
 # debugger — never (code files only, not prose/docs).
-for f in $files; do
+for f in $blocking_files; do
   [ -f "$f" ] || continue
   case "$f" in
     *.js|*.rs|*.mjs|*.cjs|*.ts) ;;
@@ -70,7 +80,7 @@ for f in $files; do
 done
 
 # console.log in app source (src/, excluding test files).
-for f in $files; do
+for f in $blocking_files; do
   [ -f "$f" ] || continue
   case "$f" in
     src/*.test.js|src/components/*.test.js|src/*.spec.js|src/components/*.spec.js) continue ;;
@@ -80,6 +90,23 @@ for f in $files; do
       echo "[pre-commit] ✗ console.log in app source: $f (use console.error/console.warn)"
       errors=1
     fi
+  fi
+done
+
+# Font glyphs for icons — icons live as SVG files in src/assets/icons/ and
+# are referenced via src/icons.js. Never render an icon as a font glyph
+# (inconsistent vertical metrics across platforms). Applies to src/ JS only;
+# text punctuation (em-dash, ellipsis) is not affected.
+glyph_pattern='▶|⏸|❚|⚙|‹|›|⛶|☀|☾|◐|&#9654;|&#8249;|&#8250;|&#9881;|&#x26F6;|&#10074;|\\u25B6|\\u23F8|\\u275A|\\u2699|\\u2039|\\u203A|\\u26F6|\\u2600|\\u263E|\\u25D0'
+for f in $blocking_files; do
+  [ -f "$f" ] || continue
+  case "$f" in
+    src/*.js|src/components/*.js) ;;
+    *) continue ;;
+  esac
+  if grep -n -E "$glyph_pattern" "$f" > /dev/null 2>&1; then
+    echo "[pre-commit] ✗ font glyph for an icon in: $f (use ICONS from src/icons.js — see AGENTS.md)"
+    errors=1
   fi
 done
 

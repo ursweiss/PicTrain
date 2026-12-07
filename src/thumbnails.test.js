@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   THUMB_ITEM_WIDTH,
   RENDER_MARGIN,
@@ -166,5 +166,51 @@ describe("createThumbnailStrip", () => {
     strip.setItems(items(3), 99);
     expect(strip.getIndex()).toBe(2);
     strip.destroy();
+  });
+
+  it("coalesces rapid scroll events into one render per frame", async () => {
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame");
+    const strip = createThumbnailStrip(root, { resolveThumbUrl: async () => null });
+    strip.setItems(items(1000), 0);
+    const el = root.querySelector(".thumb-strip");
+    const before = rafSpy.mock.calls.length;
+
+    // A flurry of scroll events in the same frame (e.g. a fast fling)
+    // must not schedule a render per event.
+    el.dispatchEvent(new Event("scroll"));
+    el.dispatchEvent(new Event("scroll"));
+    el.dispatchEvent(new Event("scroll"));
+    expect(rafSpy.mock.calls.length - before).toBeLessThanOrEqual(1);
+
+    await new Promise((r) => setTimeout(r, 30));
+    rafSpy.mockRestore();
+    strip.destroy();
+  });
+
+  it("keeps the rendered window bounded for a 1k+ list after scrolling", async () => {
+    const strip = createThumbnailStrip(root, { resolveThumbUrl: async () => null });
+    strip.setItems(items(1200), 0);
+    const el = root.querySelector(".thumb-strip");
+    el.scrollLeft = 50000;
+    el.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 30));
+    // jsdom has no layout (clientWidth is 0), so the window stays tiny.
+    expect(strip.getRenderedCount()).toBeLessThan(100);
+    strip.destroy();
+  });
+
+  it("does not apply URLs after the strip is destroyed", async () => {
+    let resolveThumb;
+    const strip = createThumbnailStrip(root, {
+      resolveThumbUrl: () => new Promise((r) => { resolveThumb = () => r("test://late"); }),
+    });
+    strip.setItems(items(5), 0);
+    // Let loadUrl start (it is async) so resolveThumb is captured.
+    await new Promise((r) => setTimeout(r, 10));
+    strip.destroy();
+    // Resolves after destroy — must not throw or touch the DOM.
+    resolveThumb();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(document.querySelector(".thumb-strip")).toBeNull();
   });
 });

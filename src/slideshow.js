@@ -31,6 +31,16 @@ export function clampIntervalMs(ms) {
 }
 
 /**
+ * Clamps a configured transition duration (ms) — no minimum bound (a 0 ms
+ * transition is a plain switch); negative/NaN values yield 0.
+ */
+function clampTransitionMs(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n);
+}
+
+/**
  * The next sequential index, wrapping from the last to the first image.
  * `index` is clamped into range first. Empty lists yield 0.
  */
@@ -119,7 +129,12 @@ export function createRandomOrder({ count = 0, rng = Math.random } = {}) {
  * Creates the slideshow engine.
  *
  * Options:
- * - `intervalMs`: time between slides (clamped to the minimum bound).
+ * - `intervalMs`: time the image is shown after the transition is done
+ *   (clamped to the minimum bound).
+ * - `transitionMs`: the transition duration — excluded from the interval: the
+ *   next tick fires `interval + transitionMs` after the previous one, so the
+ *   transition is not counted into the shown time. Ignored on the first tick
+ *   (the first image shows for `intervalMs`).
  * - `order`: "sequential" (default) or "random".
  * - `repeat`: "once" (default) or "endless".
  * - `count`: number of images in the current list.
@@ -133,6 +148,7 @@ export function createRandomOrder({ count = 0, rng = Math.random } = {}) {
  */
 export function createSlideshow({
   intervalMs = 5000,
+  transitionMs = 0,
   order = "sequential",
   repeat = "once",
   count = 0,
@@ -144,6 +160,10 @@ export function createSlideshow({
   let state = "idle"; // idle | playing | paused | stopped
   let timer = null;
   let interval = clampIntervalMs(intervalMs);
+  let transition = clampTransitionMs(transitionMs);
+  // Whether any tick has fired yet — the transition is excluded from the
+  // interval only after the first advance.
+  let hasTicked = false;
   let orderMode = order === "random" ? "random" : "sequential";
   let repeatMode = repeat === "endless" ? "endless" : "once";
   let n = Math.max(0, Math.floor(Number(count) || 0));
@@ -159,7 +179,7 @@ export function createSlideshow({
   function schedule() {
     clearTimer();
     if (state !== "playing") return;
-    timer = setTimeout(tick, interval);
+    timer = setTimeout(tick, interval + (hasTicked ? transition : 0));
   }
 
   function nextIndex(current) {
@@ -181,6 +201,7 @@ export function createSlideshow({
 
   function tick() {
     if (state !== "playing") return;
+    hasTicked = true;
     const current = Math.min(Math.max(Math.floor(Number(getCurrentIndex()) || 0), 0), Math.max(n - 1, 0));
     const next = nextIndex(current);
     if (next === null) {
@@ -196,6 +217,7 @@ export function createSlideshow({
     if (n <= 0) return;
     // Starting after a stop begins a fresh cycle.
     if (state === "stopped") random.reset();
+    hasTicked = false;
     state = "playing";
     schedule();
   }
@@ -222,8 +244,9 @@ export function createSlideshow({
     else play();
   }
 
-  function setSettings({ intervalMs, order, repeat } = {}) {
+  function setSettings({ intervalMs, transitionMs, order, repeat } = {}) {
     if (intervalMs !== undefined) interval = clampIntervalMs(intervalMs);
+    if (transitionMs !== undefined) transition = clampTransitionMs(transitionMs);
     if (order !== undefined) {
       const o = order === "random" ? "random" : "sequential";
       if (o !== orderMode) {

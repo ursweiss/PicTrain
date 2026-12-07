@@ -10,6 +10,10 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "check": "bash .githooks/pre-commit all",
+    "check:clean": "node scripts/check-clean.mjs",
+    "coverage:frontend": "vitest run --coverage",
+    "coverage:backend": "cargo llvm-cov --manifest-path src-tauri/Cargo.toml --fail-under-lines 70",
+    "coverage": "npm run coverage:frontend && npm run coverage:backend",
     "test": "vitest run",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:fast": "vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
@@ -18,13 +22,11 @@
     "test:e2e": "node tests/e2e/build.mjs && wdio run wdio.conf.js && wdio run wdio.landing.conf.js",
     "test:e2e:viewer": "node tests/e2e/build.mjs && wdio run wdio.conf.js",
     "test:e2e:landing": "node tests/e2e/build.mjs && wdio run wdio.landing.conf.js",
-    "test:e2e:foreground": "E2E_FOREGROUND=1 npm run test:e2e",
-    "coverage": "vitest run --coverage && cargo llvm-cov --manifest-path src-tauri/Cargo.toml"
+    "test:e2e:foreground": "E2E_FOREGROUND=1 npm run test:e2e"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
-    "@tauri-apps/plugin-dialog": "2.9.0",
-    "@tauri-apps/plugin-fs": "2.8.0"
+    "@tauri-apps/plugin-dialog": "2.9.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

@@ -59,14 +59,19 @@ pub enum SlideshowRepeat {
     Once,
 }
 
-/// Slideshow settings (MVP: stored only, no engine yet).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Slideshow settings (stored only — the frontend owns the engine).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SlideshowSettings {
-    /// Time between slides, in seconds.
+    /// Time the image is shown after the transition is done, in seconds.
     pub interval: u64,
-    /// Transition placeholder — only "simple" is supported for now.
+    /// Transition for the slideshow image swap: "simple" (default), "fade"
+    /// or "slide". Stored as a string; the frontend (`mergeSettings`)
+    /// validates the value against the known list.
     pub transition: String,
+    /// Transition duration in seconds (the transition is excluded from the
+    /// interval). Stored as a float; the frontend validates the range.
+    pub transition_duration: f64,
     /// Order in which images are shown.
     pub order: SlideshowOrder,
     /// Whether the slideshow repeats.
@@ -78,6 +83,7 @@ impl Default for SlideshowSettings {
         Self {
             interval: 5,
             transition: "simple".to_string(),
+            transition_duration: 0.5,
             order: SlideshowOrder::Sequential,
             repeat: SlideshowRepeat::Once,
         }
@@ -104,7 +110,7 @@ impl Default for FolderHandlingSettings {
 }
 
 /// Application settings.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     /// UI theme.
@@ -113,7 +119,8 @@ pub struct Settings {
     pub highlight_color: String,
     /// What the mouse wheel does while viewing an image.
     pub mouse_wheel_function: MouseWheelFunction,
-    /// Restore window size and position on launch (stored only for now).
+    /// Restore window size, position and fullscreen state on launch
+    /// (the backend applies this before the window is shown).
     pub restore_window_size_position: bool,
     /// Slideshow defaults (stored only for now).
     pub slideshow: SlideshowSettings,
@@ -196,6 +203,7 @@ mod tests {
         assert!(s.restore_window_size_position);
         assert_eq!(s.slideshow.interval, 5);
         assert_eq!(s.slideshow.transition, "simple");
+        assert!((s.slideshow.transition_duration - 0.5).abs() < f64::EPSILON);
         assert_eq!(s.slideshow.order, SlideshowOrder::Sequential);
         assert_eq!(s.slideshow.repeat, SlideshowRepeat::Once);
         assert!(!s.folder_handling.recursive);
@@ -215,6 +223,7 @@ mod tests {
             ..Default::default()
         };
         settings.slideshow.interval = 12;
+        settings.slideshow.transition_duration = 1.25;
         settings.slideshow.order = SlideshowOrder::Random;
         settings.slideshow.repeat = SlideshowRepeat::Endless;
         settings.folder_handling.recursive = true;

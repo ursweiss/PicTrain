@@ -12,6 +12,8 @@
 // inside `renderSettingsModal`.
 
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
+import { icon } from "../icons.js";
+import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX } from "../settings.js";
 
 const TABS = [
   { id: "general", label: "General" },
@@ -20,12 +22,7 @@ const TABS = [
   { id: "shortcuts", label: "Shortcuts" },
 ];
 
-const TRANSITIONS = [
-  { value: "simple", label: "Simple" },
-  { value: "fade", label: "Fade (not yet implemented)" },
-  { value: "slide", label: "Slide (not yet implemented)" },
-  { value: "none", label: "None" },
-];
+const TRANSITIONS = SLIDESHOW_TRANSITIONS;
 
 function cloneSettings(settings) {
   return {
@@ -43,13 +40,14 @@ function modalMarkup(state) {
   const order = s.slideshow.order === "random" ? "random" : "sequential";
   const repeat = s.slideshow.repeat === "endless" ? "endless" : "once";
   const transition = s.slideshow.transition || "simple";
+  const theme = ["light", "dark", "system"].includes(s.theme) ? s.theme : "system";
 
   return `
   <div class="settings-modal-backdrop" data-role="backdrop">
     <div class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <header class="settings-modal-header">
         <h2 id="settings-title">Settings</h2>
-        <button type="button" class="settings-modal-close" aria-label="Close settings" title="Close">&times;</button>
+        <button type="button" class="settings-modal-close" aria-label="Close settings" title="Close">${icon("close")}</button>
       </header>
       <div class="settings-body">
         <nav class="settings-sidebar" role="tablist" aria-label="Settings sections">
@@ -57,6 +55,12 @@ function modalMarkup(state) {
         </nav>
         <div class="settings-content">
         <section class="settings-pane active" data-pane="general" role="tabpanel">
+          <fieldset class="settings-field">
+            <legend class="settings-label">Theme</legend>
+            <label class="settings-radio"><input type="radio" name="theme" value="system" ${theme === "system" ? "checked" : ""} /> System</label>
+            <label class="settings-radio"><input type="radio" name="theme" value="light" ${theme === "light" ? "checked" : ""} /> Light</label>
+            <label class="settings-radio"><input type="radio" name="theme" value="dark" ${theme === "dark" ? "checked" : ""} /> Dark</label>
+          </fieldset>
           <label class="settings-field">
             <span class="settings-label">Highlight color</span>
             <span class="settings-color-row">
@@ -78,16 +82,27 @@ function modalMarkup(state) {
           <label class="settings-field">
             <span class="settings-label">Slide interval (seconds)</span>
             <span class="settings-stepper">
-              <button type="button" class="settings-step" data-step="-1" aria-label="Decrease interval">&minus;</button>
+              <button type="button" class="settings-step settings-step-interval" data-step="-1" aria-label="Decrease interval">${icon("minus")}</button>
               <input type="number" class="settings-interval" min="1" max="3600" step="1" value="${s.slideshow.interval}" aria-label="Slide interval in seconds" />
-              <button type="button" class="settings-step" data-step="1" aria-label="Increase interval">+</button>
+              <button type="button" class="settings-step settings-step-interval" data-step="1" aria-label="Increase interval">${icon("plus")}</button>
             </span>
           </label>
           <label class="settings-field">
             <span class="settings-label">Transition</span>
-            <select class="settings-transition" aria-label="Transition">
-              ${TRANSITIONS.map((t) => `<option value="${t.value}" ${transition === t.value ? "selected" : ""}>${t.label}</option>`).join("")}
-            </select>
+            <span class="settings-select-wrap">
+              <select class="settings-transition" aria-label="Transition">
+                ${TRANSITIONS.map((t) => `<option value="${t.value}" ${transition === t.value ? "selected" : ""}>${t.label}</option>`).join("")}
+              </select>
+              <span class="settings-select-chevron" aria-hidden="true">${icon("chevron-down")}</span>
+            </span>
+          </label>
+          <label class="settings-field">
+            <span class="settings-label">Transition duration (seconds)</span>
+            <span class="settings-stepper">
+              <button type="button" class="settings-step settings-step-duration" data-step="-0.1" aria-label="Decrease transition duration">${icon("minus")}</button>
+              <input type="number" class="settings-transition-duration" min="${TRANSITION_DURATION_MIN}" max="${TRANSITION_DURATION_MAX}" step="0.1" value="${s.slideshow.transitionDuration ?? 0.5}" aria-label="Transition duration in seconds" />
+              <button type="button" class="settings-step settings-step-duration" data-step="0.1" aria-label="Increase transition duration">${icon("plus")}</button>
+            </span>
           </label>
           <fieldset class="settings-field">
             <legend class="settings-label">Default order</legend>
@@ -134,6 +149,15 @@ function modalMarkup(state) {
         </div>
       </div>
     </div>
+    <div class="settings-confirm settings-conflicts-confirm" role="alertdialog" aria-modal="true" aria-label="Shortcut conflicts" hidden>
+      <div class="settings-confirm-dialog">
+        <p class="settings-confirm-title">Shortcut conflicts</p>
+        <p class="settings-confirm-text"></p>
+        <div class="settings-confirm-actions">
+          <button type="button" class="btn-secondary" data-action="close">Close</button>
+        </div>
+      </div>
+    </div>
   </div>`;
 }
 
@@ -146,7 +170,7 @@ function shortcutsMarkup(state) {
     const chips = list.map((b) => {
       const n = normalizeBinding(b);
       if (!n) return "";
-      return `<span class="shortcut-chip" data-binding="${n}"><kbd>${formatBindingForDisplay(n)}</kbd><button type="button" class="shortcut-chip-remove" aria-label="Remove binding ${formatBindingForDisplay(n)}" title="Remove binding">&times;</button></span>`;
+      return `<span class="shortcut-chip" data-binding="${n}"><kbd>${formatBindingForDisplay(n)}</kbd><button type="button" class="shortcut-chip-remove" aria-label="Remove binding ${formatBindingForDisplay(n)}" title="Remove binding">${icon("close")}</button></span>`;
     }).join("");
     return `
       <div class="shortcut-row" data-command="${cmd.id}" role="listitem">
@@ -195,9 +219,12 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   const panes = [...root.querySelectorAll(".settings-pane")];
   const conflictsBox = root.querySelector(".settings-conflicts");
   const footer = root.querySelector(".settings-modal-footer");
-  const confirmBox = root.querySelector(".settings-confirm");
-  const confirmKeepBtn = root.querySelector('.settings-confirm-actions [data-action="keep"]');
-  const confirmDiscardBtn = root.querySelector('.settings-confirm-actions [data-action="discard"]');
+  const confirmBox = root.querySelector(".settings-confirm:not(.settings-conflicts-confirm)");
+  const confirmKeepBtn = confirmBox.querySelector('.settings-confirm-actions [data-action="keep"]');
+  const confirmDiscardBtn = confirmBox.querySelector('.settings-confirm-actions [data-action="discard"]');
+  const conflictsConfirmBox = root.querySelector(".settings-conflicts-confirm");
+  const conflictsConfirmText = conflictsConfirmBox.querySelector(".settings-confirm-text");
+  const conflictsConfirmCloseBtn = conflictsConfirmBox.querySelector('.settings-confirm-actions [data-action="close"]');
 
   let capturing = null; // command id currently capturing keys
 
@@ -271,6 +298,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   const colorText = root.querySelector(".settings-color-text");
   const wheelRadios = [...root.querySelectorAll('input[name="mouseWheelFunction"]')];
   const restoreCheckbox = root.querySelector(".settings-restore");
+  const themeRadios = [...root.querySelectorAll('input[name="theme"]')];
 
   colorInput.addEventListener("input", () => {
     state.settings.highlightColor = colorInput.value;
@@ -298,10 +326,16 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   restoreCheckbox.addEventListener("change", () => {
     state.settings.restoreWindowSizePosition = restoreCheckbox.checked;
   });
+  for (const radio of themeRadios) {
+    radio.addEventListener("change", () => {
+      state.settings.theme = radio.value;
+    });
+  }
 
   // --- Slideshow tab --------------------------------------------------------
   const intervalInput = root.querySelector(".settings-interval");
   const transitionSelect = root.querySelector(".settings-transition");
+  const durationInput = root.querySelector(".settings-transition-duration");
   const orderRadios = [...root.querySelectorAll('input[name="slideshow-order"]')];
   const repeatRadios = [...root.querySelectorAll('input[name="slideshow-repeat"]')];
 
@@ -311,6 +345,13 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     return Math.min(Math.max(Math.floor(n), 1), 3600);
   }
 
+  function clampDuration(value) {
+    const n = value === undefined ? Number(durationInput.value) : Number(value);
+    if (!Number.isFinite(n)) return 0.5;
+    // Round to 0.1 s so repeated stepper clicks never drift (0.7999999999…).
+    return Math.min(Math.max(Math.round(n * 10) / 10, TRANSITION_DURATION_MIN), TRANSITION_DURATION_MAX);
+  }
+
   intervalInput.addEventListener("input", () => {
     state.settings.slideshow.interval = clampInterval();
   });
@@ -318,11 +359,25 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     state.settings.slideshow.interval = clampInterval();
     intervalInput.value = String(state.settings.slideshow.interval);
   });
-  for (const btn of root.querySelectorAll(".settings-step")) {
+  for (const btn of root.querySelectorAll(".settings-step-interval")) {
     btn.addEventListener("click", () => {
       const delta = Number(btn.dataset.step) || 0;
       intervalInput.value = String(clampInterval(Number(intervalInput.value) + delta));
       state.settings.slideshow.interval = clampInterval();
+    });
+  }
+  durationInput.addEventListener("input", () => {
+    state.settings.slideshow.transitionDuration = clampDuration();
+  });
+  durationInput.addEventListener("change", () => {
+    state.settings.slideshow.transitionDuration = clampDuration();
+    durationInput.value = String(state.settings.slideshow.transitionDuration);
+  });
+  for (const btn of root.querySelectorAll(".settings-step-duration")) {
+    btn.addEventListener("click", () => {
+      const delta = Number(btn.dataset.step) || 0;
+      durationInput.value = String(clampDuration(Number(durationInput.value) + delta));
+      state.settings.slideshow.transitionDuration = clampDuration();
     });
   }
   transitionSelect.addEventListener("change", () => {
@@ -387,7 +442,9 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   shortcutsList.addEventListener("click", (event) => {
     const target = event.target;
-    if (!(target instanceof HTMLElement)) return;
+    // SVG elements (e.g. the ✕ icon inside the remove button) are Element,
+    // not HTMLElement — accept either so clicks on the glyph bubble through.
+    if (!(target instanceof Element)) return;
 
     const removeBtn = target.closest(".shortcut-chip-remove");
     if (removeBtn) {
@@ -472,6 +529,10 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      if (!conflictsConfirmBox.hidden) {
+        hideConflictsConfirm();
+        return;
+      }
       if (!confirmBox.hidden) {
         hideConfirm();
         return;
@@ -481,8 +542,14 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   }
   root.addEventListener("keydown", handleKeydown);
 
-  // --- Footer / backdrop / close ------------------------------------------------
+  // --- Confirm overlays ──────────────────────────────────────────────────────────
+  // Two separate overlays with different shapes: the unsaved-changes warning has
+  // Keep editing / Discard changes; the shortcut-conflicts warning has a single
+  // Close button — a conflict must be resolved before saving, so there is no
+  // "save anyway".
   function showConfirm() {
+    // Never leave a key capture half-armed behind the overlay.
+    if (capturing) stopCapture(false);
     confirmBox.hidden = false;
     if (confirmKeepBtn) confirmKeepBtn.focus();
   }
@@ -491,6 +558,35 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     confirmBox.hidden = true;
     // Return focus to the dialog so keyboard users can keep editing.
     if (closeBtn) closeBtn.focus();
+  }
+
+  function conflictText(conflicts) {
+    const lines = conflicts.map((c) => {
+      const labels = c.commands
+        .map((id) => COMMANDS.find((cmd) => cmd.id === id)?.label ?? id)
+        .map((label) => `"${label}"`)
+        .join(" and ");
+      return `"${formatBindingForDisplay(c.binding)}" is assigned to ${labels}.`;
+    });
+    return lines.join(" ") + " Resolve the conflict before saving.";
+  }
+
+  function showConflictsConfirm(conflicts) {
+    // Never leave a key capture half-armed behind the overlay.
+    if (capturing) stopCapture(false);
+    conflictsConfirmText.textContent = conflictText(conflicts);
+    conflictsConfirmBox.hidden = false;
+    if (conflictsConfirmCloseBtn) conflictsConfirmCloseBtn.focus();
+  }
+
+  function hideConflictsConfirm() {
+    conflictsConfirmBox.hidden = true;
+    // Return focus to the dialog so keyboard users can keep editing.
+    if (closeBtn) closeBtn.focus();
+  }
+
+  function currentConflicts() {
+    return findConflicts(state.shortcuts);
   }
 
   // Closes without saving — but only when there are no unsaved changes.
@@ -534,10 +630,22 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     btn.addEventListener("click", async () => {
       const action = btn.dataset.action;
       if (action === "apply") {
+        const conflicts = currentConflicts();
+        if (conflicts.length > 0) {
+          // A conflict must be resolved before saving — only Close is offered.
+          showConflictsConfirm(conflicts);
+          return;
+        }
         // The changes are being saved — the current state is the new baseline.
         resetSnapshot();
         if (onApply) await onApply(getSettings(), getShortcuts());
       } else if (action === "ok") {
+        const conflicts = currentConflicts();
+        if (conflicts.length > 0) {
+          // A conflict must be resolved before saving — only Close is offered.
+          showConflictsConfirm(conflicts);
+          return;
+        }
         close(true);
       } else if (action === "cancel") {
         requestClose();
@@ -545,7 +653,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     });
   }
 
-  // Confirm dialog: Keep editing keeps the modal open; Discard changes closes.
+  // Unsaved-changes dialog: Keep editing keeps the modal open; Discard changes closes.
   if (confirmKeepBtn) {
     confirmKeepBtn.addEventListener("click", () => hideConfirm());
   }
@@ -554,6 +662,12 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       hideConfirm();
       close(false);
     });
+  }
+
+  // Conflicts dialog: Close returns to the shortcuts pane — the conflict must
+  // be resolved before saving.
+  if (conflictsConfirmCloseBtn) {
+    conflictsConfirmCloseBtn.addEventListener("click", () => hideConflictsConfirm());
   }
 
   closeBtn.addEventListener("click", () => requestClose());

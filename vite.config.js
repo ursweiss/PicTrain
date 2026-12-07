@@ -24,6 +24,19 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "html"],
+      // Count every source file (not just those imported during the run) so
+      // an untested file shows up at 0% and fails the gate; test files are
+      // excluded so they cannot inflate the numbers.
+      include: ["src/**/*.js"],
+      exclude: ["**/*.test.js"],
+      // Documented floor: target 80–90%, hard floor 70% (see docs/testing.md).
+      // Branches stay at 70 — it is the weakest metric (~77% today).
+      thresholds: {
+        statements: 80,
+        branches: 70,
+        functions: 80,
+        lines: 80,
+      },
     },
   },
 });

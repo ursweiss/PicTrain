@@ -14,9 +14,12 @@
 //! - Repeat: `Once` stops at the last image (sequential) or when the shuffled
 //!   cycle is exhausted (random); `Endless` wraps and continues.
 //!
-//! Transitions are intentionally not modelled here: only the simple switch
-//! (no animation) is supported — the settings dropdown (`transition` in
-//! `settings.rs`) is the placeholder for future transitions.
+//! Transitions are intentionally not modelled here: the frontend (`viewer.js`)
+//! owns the image-swap animation (`simple` / `fade` / `slide`, stored in
+//! `settings.rs`); the engine itself only decides when the slideshow advances.
+//! The frontend additionally excludes the transition duration from the
+//! shown interval (the next tick fires `interval + transition` after the
+//! previous one).
 
 use crate::settings::{SlideshowOrder, SlideshowRepeat};
 

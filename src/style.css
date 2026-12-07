@@ -134,10 +134,17 @@ html[data-theme="light"] .app-error {
   padding: 2rem;
 }
 
-.landing-settings {
+.landing-topbar {
   position: absolute;
   top: 1.1rem;
   right: 1.1rem;
+  display: flex;
+  gap: 0.35rem;
+}
+
+.landing-fullscreen,
+.landing-theme,
+.landing-settings {
   width: 40px;
   height: 40px;
   border: none;
@@ -148,8 +155,12 @@ html[data-theme="light"] .app-error {
   border-radius: 8px;
   cursor: pointer;
   transition: color 0.15s ease, background 0.15s ease;
+  display: inline-grid;
+  place-items: center;
 }
 
+.landing-fullscreen:hover,
+.landing-theme:hover,
 .landing-settings:hover {
   color: var(--highlight);
   background: var(--bg-alt);
@@ -160,12 +171,21 @@ html[data-theme="light"] .app-error {
   opacity: 0.85;
 }
 
-.landing-open {
+.landing-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.landing-open,
+.landing-open-folder {
   background: var(--highlight);
   color: #ffffff;
   border: none;
   border-radius: 9px;
-  padding: 0.75rem 3.2rem;
+  padding: 0.75rem 2.2rem;
   font-size: 1.05rem;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -173,12 +193,14 @@ html[data-theme="light"] .app-error {
   transition: filter 0.15s ease, transform 0.15s ease;
 }
 
-.landing-open:hover {
+.landing-open:hover,
+.landing-open-folder:hover {
   filter: brightness(1.12);
   transform: translateY(-1px);
 }
 
-.landing-open:active {
+.landing-open:active,
+.landing-open-folder:active {
   transform: translateY(0);
 }
 
@@ -215,20 +237,6 @@ html[data-theme="light"] .app-error {
   flex-shrink: 0;
 }
 
-.landing-open-folder {
-  background: transparent;
-  border: none;
-  color: var(--muted);
-  font-size: 0.85rem;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  padding: 0.2rem 0.4rem;
-}
-
-.landing-open-folder:hover {
-  color: var(--highlight);
-}
-
 /* ------------------------------------------------------------------ */
 /* Viewer                                                               */
 /* ------------------------------------------------------------------ */
@@ -262,6 +270,39 @@ html[data-theme="light"] .app-error {
   user-select: none;
   -webkit-user-drag: none;
   box-shadow: 0 4px 24px var(--shadow);
+  /* Slideshow transition: the image fades/slides in on the load event (the
+     base transition runs from the snapped entry state back to base). The
+     duration comes from the --transition-duration CSS variable, set by the
+     viewer from the configured transition duration. */
+  transition: opacity var(--transition-duration, 0.5s) ease, transform var(--transition-duration, 0.5s) ease;
+}
+
+/* The leaving image — a stacked clone of the old image, created for the
+   duration of the animation. */
+.viewer-image-exit {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  box-shadow: 0 4px 24px var(--shadow);
+  pointer-events: none;
+  transition: opacity var(--transition-duration, 0.5s) ease, transform var(--transition-duration, 0.5s) ease;
+}
+
+.viewer-image-exit.is-leaving {
+  opacity: var(--exit-opacity, 0);
+  transform: translateX(var(--slide-exit, 0));
+}
+
+/* The snapped entry state (no transition) — revealed on the img load event. */
+.viewer-image.is-entering {
+  opacity: var(--enter-opacity, 0);
+  transform: translateX(var(--slide-enter, 0));
+  transition: none;
 }
 
 .viewer-arrow {
@@ -282,6 +323,11 @@ html[data-theme="light"] .app-error {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.viewer-arrow svg {
+  width: 22px;
+  height: 22px;
 }
 
 .viewer.overlay-visible .viewer-arrow {
@@ -365,6 +411,9 @@ html[data-theme="light"] .viewer-bar {
 }
 
 .viewer-slideshow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -375,11 +424,26 @@ html[data-theme="light"] .viewer-bar {
   white-space: nowrap;
 }
 
+.viewer-slideshow-chip svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
 .viewer-controls {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   flex-shrink: 0;
+}
+
+.viewer-zoom-percent {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  min-width: 3.2rem;
+  text-align: center;
 }
 
 .viewer-btn {
@@ -486,6 +550,50 @@ html[data-theme="light"] .viewer-thumbnails {
   box-shadow: 0 0 0 2px var(--highlight);
 }
 
+/* Topbar (top-right, floating) — the unload home button */
+.viewer-topbar {
+  position: absolute;
+  top: 1.1rem;
+  right: 1.1rem;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.viewer.overlay-visible .viewer-topbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.viewer-topbar .viewer-home {
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  line-height: 1;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.viewer-topbar .viewer-home:hover {
+  color: var(--highlight);
+  background: var(--bg-alt);
+}
+
+.viewer-topbar .viewer-home svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
 /* Activity bar (top, floating) */
 .viewer-activity-bar {
   position: absolute;
@@ -544,15 +652,14 @@ html[data-theme="light"] .viewer-thumbnails {
 
 /* Entering slideshow hides every browsing chrome (thumbnail strip,
    arrows, bottom bar, activity bar) — the floating pill is the only
-   interactive element. The cursor hides over the image (cinema mode)
-   and stays visible over the pill. */
-.viewer.slideshow-mode {
-  cursor: none;
-}
-
+   interactive chrome. Like the rest of the chrome, the pill shows on
+   mouse movement and hides after the idle timeout or when the pointer
+   leaves the window, and the cursor follows the same rules (it hides
+   when the chrome is hidden — cinema mode). */
 .viewer.slideshow-mode .viewer-activity-bar,
 .viewer.slideshow-mode .viewer-chrome-bottom,
-.viewer.slideshow-mode .viewer-arrow {
+.viewer.slideshow-mode .viewer-arrow,
+.viewer.slideshow-mode .viewer-topbar {
   display: none;
 }
 
@@ -561,7 +668,7 @@ html[data-theme="light"] .viewer-thumbnails {
   position: absolute;
   bottom: 20px;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(10px);
   z-index: 12;
   align-items: center;
   gap: 6px;
@@ -572,10 +679,27 @@ html[data-theme="light"] .viewer-thumbnails {
   box-shadow: 0 10px 30px var(--shadow);
   cursor: default;
   user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
 .viewer.slideshow-mode .viewer-slideshow-pill {
   display: flex;
+}
+
+.viewer.slideshow-mode.overlay-visible .viewer-slideshow-pill {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Keep the pill (and its transition menu) visible while the menu is open,
+   even if the idle timer hides the rest of the chrome. */
+.viewer.pill-menu-open .viewer-slideshow-pill {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
 }
 
 .viewer-slideshow-pill-btn {
@@ -617,6 +741,92 @@ html[data-theme="light"] .viewer-thumbnails {
   padding: 0;
   font-size: 1.35rem;
   font-weight: 400;
+}
+
+.viewer-slideshow-pill-transition-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.viewer-slideshow-pill-order,
+.viewer-slideshow-pill-repeat,
+.viewer-slideshow-pill-transition {
+  min-width: 5.75rem;
+  justify-content: center;
+}
+
+.viewer-slideshow-pill-repeat {
+  min-width: 4.75rem;
+}
+
+.viewer-slideshow-pill-transition {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 0.5rem 0 0.7rem;
+}
+
+.viewer-slideshow-pill-transition-chevron {
+  display: inline-flex;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.viewer-slideshow-pill-transition-chevron svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+/* The transition menu opens upward (the pill sits at the bottom of the
+   screen) — it must not overflow off the bottom edge. */
+.viewer-slideshow-pill-transition-menu[hidden] {
+  display: none;
+}
+
+.viewer-slideshow-pill-transition-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--control-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 -8px 24px var(--shadow);
+  z-index: 13;
+}
+
+.viewer-slideshow-pill-transition-item {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.viewer-slideshow-pill-transition-item:hover,
+.viewer-slideshow-pill-transition-item:focus-visible {
+  background: var(--bg-alt);
+  border-color: var(--border);
+  outline: none;
+}
+
+.viewer-slideshow-pill-transition-item[aria-checked="true"] {
+  color: var(--highlight);
+  background: var(--bg-alt);
 }
 
 .viewer-slideshow-pill-divider {
@@ -841,20 +1051,29 @@ html[data-theme="light"] .viewer-thumbnails {
 }
 
 .settings-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 40px;
   border: none;
   background: var(--control-bg);
   color: var(--fg);
-  font-size: 1.1rem;
   cursor: pointer;
   transition: background 0.15s ease;
+}
+
+.settings-step svg {
+  width: 15px;
+  height: 15px;
+  display: block;
 }
 
 .settings-step:hover {
   background: var(--bg-alt);
 }
 
-.settings-interval {
+.settings-interval,
+.settings-transition-duration {
   width: 72px;
   border: none;
   background: var(--control-bg);
@@ -865,20 +1084,55 @@ html[data-theme="light"] .viewer-thumbnails {
   padding: 0.4rem 0.2rem;
 }
 
-.settings-interval:focus {
+.settings-interval:focus,
+.settings-transition-duration:focus {
   outline: 2px solid var(--highlight);
   outline-offset: -2px;
 }
 
+/* A native-styled select ignores the background/border in WebKit — the
+   wrapper holds a custom chevron so the field can be styled like the other
+   controls. */
+.settings-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+}
+
 .settings-transition {
-  padding: 0.5rem 0.6rem;
-  border-radius: 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0.4rem 1.9rem 0.4rem 0.6rem;
+  border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--control-bg);
   color: var(--fg);
-  font-size: 0.92rem;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
   width: fit-content;
-  min-width: 220px;
+  min-width: 72px;
+  cursor: pointer;
+}
+
+.settings-transition:focus {
+  outline: 2px solid var(--highlight);
+  outline-offset: 2px;
+}
+
+.settings-select-chevron {
+  position: absolute;
+  right: 0.55rem;
+  display: inline-flex;
+  line-height: 1;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.settings-select-chevron svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 
 .settings-conflicts {
@@ -1088,10 +1342,17 @@ html[data-theme="light"] .shortcut-chip.conflict {
   border: none;
   background: transparent;
   color: var(--muted);
-  font-size: 0.9rem;
   line-height: 1;
   cursor: pointer;
   padding: 0 0.1rem;
+  display: inline-grid;
+  place-items: center;
+}
+
+.shortcut-chip-remove svg {
+  width: 12px;
+  height: 12px;
+  display: block;
 }
 
 .shortcut-chip-remove:hover {

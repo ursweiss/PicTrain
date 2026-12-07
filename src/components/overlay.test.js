@@ -190,9 +190,18 @@ describe("createOverlay", () => {
     overlay.setSlideshow(true);
     expect(btn.getAttribute("aria-pressed")).toBe("true");
     expect(btn.classList.contains("active")).toBe(true);
+    expect(btn.innerHTML).toContain('data-icon="pause"');
     overlay.setSlideshow(false);
     expect(btn.getAttribute("aria-pressed")).toBe("false");
     expect(btn.classList.contains("active")).toBe(false);
+    expect(btn.innerHTML).toContain('data-icon="play"');
+  });
+
+  it("renders the activity bar buttons as SVG icons", () => {
+    createOverlay(root);
+    expect(root.querySelector(".viewer-activity-prev").innerHTML).toContain('data-icon="prev"');
+    expect(root.querySelector(".viewer-activity-play").innerHTML).toContain('data-icon="play"');
+    expect(root.querySelector(".viewer-activity-next").innerHTML).toContain('data-icon="next"');
   });
 
   it("toggles thumbnail pinning", () => {

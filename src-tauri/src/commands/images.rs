@@ -4,6 +4,9 @@
 //! resolve paths, expand folders into image items, and grant the asset
 //! protocol scope for the paths so the frontend can render them with
 //! `convertFileSrc`.
+//!
+//! Heavy commands (folder scans) are `async` and run their blocking work via
+//! `spawn_blocking`, so a 1k+ image folder never freezes the main thread.
 
 use std::path::PathBuf;
 
@@ -58,29 +61,40 @@ fn folder_recursive() -> bool {
 /// Folders are scanned with the current recursion setting; the result is
 /// sorted naturally by file name.
 #[tauri::command]
-pub fn open_images(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<ImageItem>, String> {
+pub async fn open_images(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> Result<Vec<ImageItem>, String> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    let recursive = folder_recursive();
-    grant_asset_scope(&app, &paths, recursive)?;
-    let items = items_for_paths(&paths, recursive)?;
-    if items.is_empty() {
-        return Err("no supported images found in the selected paths".to_string());
-    }
-    Ok(items)
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<ImageItem>, String> {
+        let recursive = folder_recursive();
+        grant_asset_scope(&app, &paths, recursive)?;
+        let items = items_for_paths(&paths, recursive)?;
+        if items.is_empty() {
+            return Err("no supported images found in the selected paths".to_string());
+        }
+        Ok(items)
+    })
+    .await
+    .map_err(|e| format!("open_images task failed: {e}"))?
 }
 
 /// Scans a single folder and returns its supported images, sorted naturally
 /// by file name.
 #[tauri::command]
-pub fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Vec<ImageItem>, String> {
+pub async fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Vec<ImageItem>, String> {
     let path = PathBuf::from(path);
-    let recursive = folder_recursive();
-    grant_asset_scope(&app, std::slice::from_ref(&path), recursive)?;
-    let images = scan_images(&path, recursive)?;
-    if images.is_empty() {
-        return Err(format!("no supported images found in {}", path.display()));
-    }
-    images.iter().map(|p| image_item(p)).collect()
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<ImageItem>, String> {
+        let recursive = folder_recursive();
+        grant_asset_scope(&app, std::slice::from_ref(&path), recursive)?;
+        let images = scan_images(&path, recursive)?;
+        if images.is_empty() {
+            return Err(format!("no supported images found in {}", path.display()));
+        }
+        images.iter().map(|p| image_item(p)).collect()
+    })
+    .await
+    .map_err(|e| format!("scan_folder task failed: {e}"))?
 }
 
 /// Returns the CLI arguments passed to the application at launch, i.e. the

@@ -7,6 +7,7 @@
 // this module merges them into the settings model.
 
 import { mergeShortcuts, defaultShortcuts } from "./shortcuts.js";
+import { icon } from "./icons.js";
 import { invoke } from "@tauri-apps/api/core";
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -17,6 +18,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   slideshow: Object.freeze({
     interval: 5,
     transition: "simple",
+    transitionDuration: 0.5,
     order: "sequential",
     repeat: "once",
   }),
@@ -32,12 +34,42 @@ const MOUSE_WHEEL_FUNCTIONS = ["next-previous", "zoom"];
 const SLIDESHOW_ORDERS = ["sequential", "random"];
 const SLIDESHOW_REPEATS = ["once", "endless"];
 
+/**
+ * The selectable slideshow transitions, in dropdown order (the settings
+ * dropdown and the pill menu iterate this list). `simple` is the default:
+ * the plain switch (no animation).
+ */
+export const SLIDESHOW_TRANSITIONS = Object.freeze([
+  Object.freeze({ value: "simple", label: "Simple" }),
+  Object.freeze({ value: "fade", label: "Fade" }),
+  Object.freeze({ value: "slide", label: "Slide" }),
+]);
+
+const SLIDESHOW_TRANSITION_VALUES = SLIDESHOW_TRANSITIONS.map((t) => t.value);
+
+/** Bounds for the transition duration (seconds). */
+export const TRANSITION_DURATION_MIN = 0.1;
+export const TRANSITION_DURATION_MAX = 5;
+
+/** Human-readable label for a transition value (unknown → Simple). */
+export function transitionLabel(value) {
+  const match = SLIDESHOW_TRANSITIONS.find((t) => t.value === value);
+  return match ? match.label : SLIDESHOW_TRANSITIONS[0].label;
+}
+
 function asBoolean(value, fallback) {
   return typeof value === "boolean" ? value : fallback;
 }
 
 function asEnum(value, allowed, fallback) {
   return typeof value === "string" && allowed.includes(value) ? value : fallback;
+}
+
+function asTransitionDuration(value, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  // Round to 0.1 s so stepper-style arithmetic never yields 0.7999999999999999.
+  return Math.min(Math.max(Math.round(n * 10) / 10, TRANSITION_DURATION_MIN), TRANSITION_DURATION_MAX);
 }
 
 function asPositiveNumber(value, fallback) {
@@ -48,6 +80,47 @@ function asPositiveNumber(value, fallback) {
 
 function asHexColor(value, fallback) {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
+}
+
+/**
+ * Order in which the theme quick-cycle button cycles: system → light → dark
+ * → system. Exported for the landing/footer buttons.
+ */
+export const THEME_CYCLE = Object.freeze(["system", "light", "dark"]);
+
+/**
+ * Returns the next theme in the quick-cycle order. Unknown or missing values
+ * fall back to "system".
+ */
+export function cycleTheme(current) {
+  // Unknown values index to -1, which wraps to the first entry (system).
+  const idx = THEME_CYCLE.indexOf(current);
+  return THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+}
+
+const THEME_NAMES = Object.freeze({ light: "Light", dark: "Dark", system: "System" });
+
+/**
+ * Inline-SVG icon markup shown on the theme quick-cycle button for a theme.
+ * The icons come from the shared icons module (src/icons.js) — never font
+ * glyphs. Unknown values fall back to the system icon.
+ */
+export function themeIcon(theme) {
+  return icon(theme) || icon("system");
+}
+
+/** Human-readable name for a theme. */
+export function themeName(theme) {
+  return THEME_NAMES[theme] ?? THEME_NAMES.system;
+}
+
+/**
+ * Tooltip/aria-label text for the theme quick-cycle button: the current
+ * theme plus the theme it will switch to.
+ */
+export function themeButtonLabel(theme) {
+  const next = cycleTheme(theme);
+  return `Theme: ${themeName(theme)} — click to switch to ${themeName(next)}`;
 }
 
 /**
@@ -74,10 +147,15 @@ export function mergeSettings(partial = {}) {
     ),
     slideshow: {
       interval: asPositiveNumber(slideshow.interval, DEFAULT_SETTINGS.slideshow.interval),
-      transition:
-        typeof slideshow.transition === "string" && slideshow.transition.length > 0
-          ? slideshow.transition
-          : DEFAULT_SETTINGS.slideshow.transition,
+      transition: asEnum(
+        slideshow.transition,
+        SLIDESHOW_TRANSITION_VALUES,
+        DEFAULT_SETTINGS.slideshow.transition,
+      ),
+      transitionDuration: asTransitionDuration(
+        slideshow.transitionDuration,
+        DEFAULT_SETTINGS.slideshow.transitionDuration,
+      ),
       order: asEnum(slideshow.order, SLIDESHOW_ORDERS, DEFAULT_SETTINGS.slideshow.order),
       repeat: asEnum(slideshow.repeat, SLIDESHOW_REPEATS, DEFAULT_SETTINGS.slideshow.repeat),
     },

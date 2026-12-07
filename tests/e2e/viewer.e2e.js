@@ -147,6 +147,18 @@ describe("PicTrain viewer (E2E)", () => {
     expect(width).toMatch(/px$/);
   });
 
+  it("renders the home button in the top-right corner", async () => {
+    const homeBtn = await $(".viewer-home");
+    await homeBtn.waitForExist({ timeout: 10000 });
+    expect(await homeBtn.getAttribute("aria-label")).toBe("Unload images");
+
+    const icon = await browser.execute(() => {
+      const el = document.querySelector(".viewer-home");
+      return el ? el.innerHTML.match(/data-icon="([^"]+)"/)?.[1] : null;
+    });
+    expect(icon).toBe("home");
+  });
+
   it("renders the thumbnail strip and the activity bar", async () => {
     const strip = await $(".viewer-thumbnails");
     await strip.waitForExist({ timeout: 20000 });
@@ -181,5 +193,155 @@ describe("PicTrain viewer (E2E)", () => {
       return el ? el.style.width : "";
     });
     expect(width).toBe(""); // back to fit mode
+  });
+
+  it("shows the slideshow pill and cursor on mouse move, hides them when idle", async () => {
+    // Enter slideshow mode — Space is consumed by focused buttons, so blur
+    // first, as a user would after clicking into the image area.
+    await browser.execute(() => {
+      if (document.activeElement && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
+    });
+    await browser.keys(" ");
+    await browser.pause(300);
+
+    const isSlideshowMode = await browser.execute(() =>
+      document.querySelector(".viewer")?.classList.contains("slideshow-mode") ?? false,
+    );
+    expect(isSlideshowMode).toBe(true);
+
+    // The pill is gated on the same `overlay-visible` class as the rest of
+    // the chrome, so asserting the class asserts the pill's visibility.
+    // (Computed opacity cannot be asserted: the hidden test window never
+    // advances CSS transitions.) The pill itself must be display:flex.
+    const chromeVisible = () =>
+      browser.execute(() =>
+        document.querySelector(".viewer")?.classList.contains("overlay-visible") ?? false,
+      );
+    const pillDisplay = () =>
+      browser.execute(() => {
+        const el = document.querySelector(".viewer-slideshow-pill");
+        return el ? getComputedStyle(el).display : null;
+      });
+    const viewerCursor = () =>
+      browser.execute(() => {
+        const el = document.querySelector(".viewer");
+        return el ? getComputedStyle(el).cursor : null;
+      });
+
+    // The pill itself is always display:flex in slideshow mode.
+    expect(await pillDisplay()).toBe("flex");
+
+    // The pill carries the transition menu trigger (the user's real settings
+    // are loaded) plus a menu with the three selectable transitions — a
+    // render assertion, like the home button; clicking a menu item would
+    // persist the user's real settings. (One execute, not $/getText — each
+    // WDIO command stalls ~5s in the tauri-service focus hook, which would
+    // outlast the engine's 2s interval and let it stop mid-test.)
+    const transitionMenu = await browser.execute(() => {
+      const btn = document.querySelector(".viewer-slideshow-pill-transition");
+      const menu = document.querySelector(".viewer-slideshow-pill-transition-menu");
+      return {
+        label: btn?.querySelector(".viewer-slideshow-pill-transition-label")?.textContent ?? null,
+        haspopup: btn?.getAttribute("aria-haspopup") ?? null,
+        items: menu ? [...menu.querySelectorAll(".viewer-slideshow-pill-transition-item")].map((i) => i.dataset.value) : null,
+        hidden: menu ? menu.hidden : null,
+      };
+    });
+    expect(transitionMenu.label).toBeTruthy();
+    expect(["Simple", "Fade", "Slide"]).toContain(transitionMenu.label);
+    expect(transitionMenu.haspopup).toBe("menu");
+    expect(transitionMenu.items).toEqual(["simple", "fade", "slide"]);
+    expect(transitionMenu.hidden).toBe(true);
+
+    // The menu toggles: it opens on trigger click and closes again on a
+    // second click (a render-only check — clicking a menu item would persist
+    // the user's real settings).
+    const toggled = await browser.execute(() => {
+      const trigger = document.querySelector(".viewer-slideshow-pill-transition");
+      const menu = () => document.querySelector(".viewer-slideshow-pill-transition-menu");
+      const wasHidden = menu()?.hidden;
+      trigger.click();
+      const opened = menu()?.hidden === false;
+      trigger.click();
+      const closed = menu()?.hidden === true;
+      return { wasHidden, opened, closed };
+    });
+    expect(toggled.wasHidden).toBe(true);
+    expect(toggled.opened).toBe(true);
+    expect(toggled.closed).toBe(true);
+
+    // Moving the pointer shows the chrome, the pill and the cursor.
+    // pointerenter mirrors the real user (pointer entering the window) and
+    // clears the overlay's sticky pointer-left flag, which an earlier
+    // real-click step may have set.
+    await browser.execute(() => {
+      const viewer = document.querySelector(".viewer");
+      if (viewer) {
+        viewer.dispatchEvent(new PointerEvent("pointerenter", { bubbles: true }));
+        viewer.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+      }
+    });
+    await browser.pause(400);
+    expect(await chromeVisible()).toBe(true);
+    expect(await viewerCursor()).not.toBe("none");
+
+    // After the idle timeout the chrome (and the pill, cursor with it)
+    // hides again.
+    await browser.pause(2600);
+    expect(await chromeVisible()).toBe(false);
+    expect(await viewerCursor()).toBe("none");
+
+    // Exit slideshow mode (Space) so the following tests start from the
+    // browsing UI.
+    await browser.execute(() => {
+      if (document.activeElement && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
+    });
+    await browser.keys(" ");
+    await browser.pause(300);
+    const exited = await browser.execute(() =>
+      document.querySelector(".viewer")?.classList.contains("slideshow-mode") ?? true,
+    );
+    expect(exited).toBe(false);
+  });
+});
+
+describe("REPRO zoom keys", () => {
+  it("presses plus/minus and reports img state", async () => {
+    // Wait for the image to load
+    await browser.execute(() => {
+      if (document.activeElement && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
+    });
+    await browser.keys(" "); // noop-ish: ensures focus on body? no — let's not
+    await browser.pause(200);
+
+    const dump = () => browser.execute(() => {
+      const el = document.querySelector(".viewer-image");
+      return {
+        src: el?.getAttribute("src") ?? null,
+        width: el?.style.width ?? "",
+        maxWidth: el?.style.maxWidth ?? "",
+        naturalWidth: el?.naturalWidth ?? 0,
+        naturalHeight: el?.naturalHeight ?? 0,
+      };
+    });
+
+    const before = await dump();
+    console.log("BEFORE:", JSON.stringify(before));
+
+    await browser.keys("-");
+    await browser.pause(500);
+    const afterMinus = await dump();
+    console.log("AFTER MINUS:", JSON.stringify(afterMinus));
+
+    await browser.keys("+");
+    await browser.pause(500);
+    const afterPlus = await dump();
+    console.log("AFTER PLUS:", JSON.stringify(afterPlus));
   });
 });

@@ -1,5 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { DEFAULT_SETTINGS, mergeSettings, applyTheme } from "./settings.js";
+import {
+  DEFAULT_SETTINGS,
+  mergeSettings,
+  applyTheme,
+  THEME_CYCLE,
+  cycleTheme,
+  themeIcon,
+  themeName,
+  themeButtonLabel,
+  SLIDESHOW_TRANSITIONS,
+  transitionLabel,
+} from "./settings.js";
 
 describe("DEFAULT_SETTINGS", () => {
   it("documents the MVP defaults", () => {
@@ -10,6 +21,7 @@ describe("DEFAULT_SETTINGS", () => {
     expect(DEFAULT_SETTINGS.slideshow).toEqual({
       interval: 5,
       transition: "simple",
+      transitionDuration: 0.5,
       order: "sequential",
       repeat: "once",
     });
@@ -56,6 +68,29 @@ describe("mergeSettings", () => {
     expect(merged.slideshow.interval).toBe(5);
   });
 
+  it("validates the transition duration against the bounds", () => {
+    expect(mergeSettings({ slideshow: { transitionDuration: 0.2 } }).slideshow.transitionDuration).toBe(0.2);
+    expect(mergeSettings({ slideshow: { transitionDuration: 1.5 } }).slideshow.transitionDuration).toBe(1.5);
+    // Out of range values are clamped.
+    expect(mergeSettings({ slideshow: { transitionDuration: 0.01 } }).slideshow.transitionDuration).toBe(0.1);
+    expect(mergeSettings({ slideshow: { transitionDuration: 99 } }).slideshow.transitionDuration).toBe(5);
+    // Garbage values fall back to the default.
+    expect(mergeSettings({ slideshow: { transitionDuration: "banana" } }).slideshow.transitionDuration).toBe(0.5);
+    // Float drift is rounded to 0.1 s (0.7999999999999999 → 0.8).
+    expect(mergeSettings({ slideshow: { transitionDuration: 0.7999999999999999 } }).slideshow.transitionDuration).toBe(0.8);
+    expect(mergeSettings({ slideshow: { transitionDuration: -1 } }).slideshow.transitionDuration).toBe(0.5);
+    expect(mergeSettings({ slideshow: { transitionDuration: 0 } }).slideshow.transitionDuration).toBe(0.5);
+  });
+
+  it("validates the transition against the known list", () => {
+    expect(mergeSettings({ slideshow: { transition: "fade" } }).slideshow.transition).toBe("fade");
+    expect(mergeSettings({ slideshow: { transition: "slide" } }).slideshow.transition).toBe("slide");
+    expect(mergeSettings({ slideshow: { transition: "none" } }).slideshow.transition).toBe("simple"); // removed → default
+    expect(mergeSettings({ slideshow: { transition: "bogus" } }).slideshow.transition).toBe("simple");
+    expect(mergeSettings({ slideshow: { transition: "" } }).slideshow.transition).toBe("simple");
+    expect(mergeSettings({ slideshow: { transition: 42 } }).slideshow.transition).toBe("simple");
+  });
+
   it("coerces a string interval that is a positive number", () => {
     const merged = mergeSettings({ slideshow: { interval: "12" } });
     expect(merged.slideshow.interval).toBe(12);
@@ -68,12 +103,28 @@ describe("mergeSettings", () => {
   });
 });
 
+describe("slideshow transitions", () => {
+  it("exposes the three selectable transitions in dropdown order", () => {
+    expect(SLIDESHOW_TRANSITIONS.map((t) => t.value)).toEqual(["simple", "fade", "slide"]);
+    expect(SLIDESHOW_TRANSITIONS.map((t) => t.label)).toEqual(["Simple", "Fade", "Slide"]);
+  });
+
+  it("labels the known transitions", () => {
+    expect(transitionLabel("simple")).toBe("Simple");
+    expect(transitionLabel("fade")).toBe("Fade");
+    expect(transitionLabel("slide")).toBe("Slide");
+    expect(transitionLabel("bogus")).toBe("Simple");
+    expect(transitionLabel(undefined)).toBe("Simple");
+  });
+});
+
 describe("shortcuts", () => {
   it("defaults to the documented default bindings", () => {
-    expect(DEFAULT_SETTINGS.shortcuts.prev).toEqual(["arrowleft"]);
-    expect(DEFAULT_SETTINGS.shortcuts.next).toEqual(["arrowright"]);
-    expect(DEFAULT_SETTINGS.shortcuts.zoomIn).toEqual(["ctrl+="]);
-    expect(DEFAULT_SETTINGS.shortcuts.toggleSlideshow).toEqual(["space"]);
+    expect(DEFAULT_SETTINGS.shortcuts.prev).toEqual(["arrowleft", "arrowup"]);
+    expect(DEFAULT_SETTINGS.shortcuts.next).toEqual(["arrowright", "arrowdown"]);
+    expect(DEFAULT_SETTINGS.shortcuts.zoomIn).toEqual(["+", "ctrl+="]);
+    expect(DEFAULT_SETTINGS.shortcuts.zoomOriginal).toEqual(["9"]);
+    expect(DEFAULT_SETTINGS.shortcuts.toggleSlideshow).toEqual(["s", "ctrl+s", "space"]);
   });
 
   it("merges stored shortcuts, normalizing and deduping them", () => {
@@ -82,7 +133,7 @@ describe("shortcuts", () => {
     });
     expect(merged.shortcuts.prev).toEqual(["ctrl+shift+f"]);
     // Untouched commands keep defaults.
-    expect(merged.shortcuts.next).toEqual(["arrowright"]);
+    expect(merged.shortcuts.next).toEqual(["arrowright", "arrowdown"]);
   });
 
   it("keeps an explicitly unbound command", () => {
@@ -165,5 +216,53 @@ describe("applyTheme", () => {
       { root, matchMedia: () => null },
     );
     expect(root.getAttribute("data-theme")).toBe("system");
+  });
+});
+
+describe("cycleTheme", () => {
+  it("cycles system → light → dark → system", () => {
+    expect(cycleTheme("system")).toBe("light");
+    expect(cycleTheme("light")).toBe("dark");
+    expect(cycleTheme("dark")).toBe("system");
+  });
+
+  it("falls back to system for unknown values", () => {
+    expect(cycleTheme("banana")).toBe("system");
+    expect(cycleTheme(undefined)).toBe("system");
+    expect(cycleTheme("")).toBe("system");
+  });
+
+  it("the cycle order contains exactly the three themes", () => {
+    expect([...THEME_CYCLE]).toEqual(["system", "light", "dark"]);
+  });
+});
+
+describe("themeIcon / themeName / themeButtonLabel", () => {
+  it("returns an SVG icon per theme", () => {
+    expect(themeIcon("light")).toContain('data-icon="light"');
+    expect(themeIcon("dark")).toContain('data-icon="dark"');
+    expect(themeIcon("system")).toContain('data-icon="system"');
+    expect(themeIcon("banana")).toContain('data-icon="system"');
+  });
+
+  it("icons are inline SVGs with aria-hidden markup", () => {
+    for (const theme of ["light", "dark", "system"]) {
+      const icon = themeIcon(theme);
+      expect(icon).toContain("<svg");
+      expect(icon).toContain('aria-hidden="true"');
+    }
+  });
+
+  it("returns a readable name per theme", () => {
+    expect(themeName("light")).toBe("Light");
+    expect(themeName("dark")).toBe("Dark");
+    expect(themeName("system")).toBe("System");
+    expect(themeName("banana")).toBe("System");
+  });
+
+  it("labels the button with the current theme and the next one", () => {
+    expect(themeButtonLabel("system")).toBe("Theme: System — click to switch to Light");
+    expect(themeButtonLabel("light")).toBe("Theme: Light — click to switch to Dark");
+    expect(themeButtonLabel("dark")).toBe("Theme: Dark — click to switch to System");
   });
 });

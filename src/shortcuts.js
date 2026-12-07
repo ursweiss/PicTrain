@@ -15,18 +15,22 @@
 // map gets its default bindings.
 
 export const COMMANDS = Object.freeze([
-  { id: "prev", label: "Previous image", defaultBindings: ["arrowleft"] },
-  { id: "next", label: "Next image", defaultBindings: ["arrowright"] },
+  { id: "prev", label: "Previous image", defaultBindings: ["arrowleft", "arrowup"] },
+  { id: "next", label: "Next image", defaultBindings: ["arrowright", "arrowdown"] },
   { id: "first", label: "First image", defaultBindings: ["home"] },
   { id: "last", label: "Last image", defaultBindings: ["end"] },
-  { id: "zoomIn", label: "Zoom in", defaultBindings: ["ctrl+="] },
-  { id: "zoomOut", label: "Zoom out", defaultBindings: ["ctrl+-"] },
+  { id: "zoomIn", label: "Zoom in", defaultBindings: ["+", "ctrl+="] },
+  { id: "zoomOut", label: "Zoom out", defaultBindings: ["-", "ctrl+-"] },
   { id: "zoomFit", label: "Zoom fit", defaultBindings: ["0"] },
-  { id: "toggleFullscreen", label: "Toggle fullscreen", defaultBindings: ["ctrl+shift+f"] },
-  { id: "toggleSlideshow", label: "Toggle slideshow", defaultBindings: ["space"] },
-  { id: "toggleThumbnails", label: "Toggle thumbnails", defaultBindings: ["t"] },
-  { id: "openImport", label: "Open / import", defaultBindings: ["ctrl+o"] },
+  { id: "zoomOriginal", label: "Zoom to 100%", defaultBindings: ["9"] },
+  { id: "toggleZoomLevel", label: "Toggle fit/original zoom", defaultBindings: ["."] },
+  { id: "toggleFullscreen", label: "Toggle fullscreen", defaultBindings: ["f", "ctrl+f"] },
+  { id: "toggleSlideshow", label: "Toggle slideshow", defaultBindings: ["s", "ctrl+s", "space"] },
+  { id: "toggleThumbnails", label: "Toggle thumbnails", defaultBindings: ["t", "ctrl+t"] },
+  { id: "openImport", label: "Open / import files", defaultBindings: ["ctrl+o"] },
+  { id: "openImportFolder", label: "Open / import folder", defaultBindings: ["ctrl+shift+o"] },
   { id: "settings", label: "Settings", defaultBindings: ["ctrl+comma"] },
+  { id: "unloadImages", label: "Unload images", defaultBindings: ["ctrl+backspace"] },
   { id: "quit", label: "Quit", defaultBindings: ["ctrl+q"] },
 ]);
 
@@ -211,13 +215,21 @@ export function bindingFromEvent(event) {
 /**
  * Returns true when `binding` matches `event`. The "ctrl" modifier matches
  * both Ctrl and Cmd (metaKey).
+ *
+ * A single-character symbol binding (e.g. "+", ",", ".") matches the event
+ * whose normalized key is that symbol, regardless of the shift state: the
+ * symbol is produced by a shifted keypress (e.g. "+" is Shift+=), so the
+ * shift state is implicit in the symbol itself. Letter/digit bindings keep
+ * the strict shift rule — the case of the produced character is what
+ * distinguishes "a" from "A".
  */
 export function matchesEvent(binding, event) {
   const b = typeof binding === "string" ? parseBinding(binding) : binding;
   if (!b || !event) return false;
   const ctrl = Boolean(event.ctrlKey || event.metaKey);
   if (b.ctrl !== ctrl) return false;
-  if (b.shift !== Boolean(event.shiftKey)) return false;
+  const symbol = b.key.length === 1 && !/[a-z0-9]/.test(b.key);
+  if (!symbol && b.shift !== Boolean(event.shiftKey)) return false;
   if (b.alt !== Boolean(event.altKey)) return false;
   const key = normalizeKey(event.key);
   if (!key) return false;

@@ -14,6 +14,8 @@
 //
 // The idle timeout is hardcoded for now; it will become configurable later.
 
+import { icon } from "../icons.js";
+
 export const DEFAULT_IDLE_MS = 2000;
 
 /**
@@ -45,9 +47,9 @@ export function createOverlay(viewerRoot, { onPrev, onNext, onTogglePlay, idleMs
   bar.setAttribute("role", "toolbar");
   bar.setAttribute("aria-label", "Viewer activity bar");
   bar.innerHTML = `
-    <button class="viewer-activity-btn viewer-activity-prev" type="button" aria-label="Previous image" title="Previous">&#8249;</button>
-    <button class="viewer-activity-btn viewer-activity-play" type="button" aria-label="Toggle slideshow" title="Toggle slideshow" aria-pressed="false">&#9654;</button>
-    <button class="viewer-activity-btn viewer-activity-next" type="button" aria-label="Next image" title="Next">&#8250;</button>
+    <button class="viewer-activity-btn viewer-activity-prev" type="button" aria-label="Previous image" title="Previous">${icon("prev")}</button>
+    <button class="viewer-activity-btn viewer-activity-play" type="button" aria-label="Toggle slideshow" title="Toggle slideshow" aria-pressed="false">${icon("play")}</button>
+    <button class="viewer-activity-btn viewer-activity-next" type="button" aria-label="Next image" title="Next">${icon("next")}</button>
   `;
   viewerRoot.appendChild(bar);
 
@@ -144,7 +146,7 @@ export function createOverlay(viewerRoot, { onPrev, onNext, onTogglePlay, idleMs
       const active = Boolean(on);
       playBtn.setAttribute("aria-pressed", String(active));
       playBtn.classList.toggle("active", active);
-      playBtn.textContent = active ? "\u23F8" : "\u25B6";
+      playBtn.innerHTML = active ? icon("pause") : icon("play");
     },
     /**
      * Toggles the pinned state of the thumbnail banner. Returns the new pin

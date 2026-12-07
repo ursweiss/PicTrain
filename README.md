@@ -1,0 +1,192 @@
+# PicTrain
+
+A cross-platform image and slideshow viewer for **Linux**, **macOS** and
+**Windows**. Performance-first and keyboard-driven — no editing, no bloat.
+
+PicTrain opens folders of images and shows them large and clean: a landing
+screen with drag & drop, a thumbnail strip, fit/zoom viewing, a slideshow
+mode, and a small settings window. It is built on Rust + Tauri v2 with a
+vanilla-JS frontend — no frameworks, no TypeScript.
+
+> **Raw formats are not supported yet.** Files such as Canon `.cr2`, Nikon
+> `.nef`, Sony `.arw` and Adobe `.dng` are **not** supported at this time —
+> raw decoding is planned (via the `rawloader` crate) but has been postponed.
+> See [Supported formats](#supported-formats).
+
+## Features
+
+- **Landing screen** — Open files / Open folder buttons, drag & drop of
+  files or folders, a fullscreen toggle, CLI arguments (launch PicTrain
+  with a folder or files and it opens them directly).
+- **Browsing** — natural-sorted image lists (`img2.jpg` < `img10.jpg`),
+  wrap-around navigation (`→` on the last image goes to the first),
+  thumbnail strip with lazy, disk-cached thumbnails that only render the
+  visible range.
+- **Viewing** — fit-to-window by default, zoom in / out / fit / 100% and a
+  one-key toggle between fit and original,
+  double-click to reset, fullscreen toggle (icon flips between enter/exit),
+  counter + file name + current zoom in percent. Fit never upscales: an image
+  smaller than the window is shown at 100%, and the footer percent always
+  matches what is rendered. Zooming out shrinks the image below fit; zooming
+  in above fit loads the full-size image.
+- **Large images** — images larger than 2560px on the long edge are downscaled
+  to a cached preview for fit/below-fit display; the full-resolution image is
+  loaded when you zoom in.
+- **Slideshow mode** — floating pill with play/pause, order (sequential /
+  random, no immediate repeats), repeat (once / endless) and a transition
+  menu (simple / fade / slide); adjustable interval and transition duration;
+  hides the browsing chrome and shows the pill, which follows the same
+  show/hide rules as the rest of the chrome (shows on mouse movement, hides
+  after the idle timeout or when the pointer leaves the window). The fade
+  and slide transitions animate the image swap in slideshow mode (a crossfade
+  or a slide, over the configured duration); the transition time is excluded
+  from the shown interval; browsing navigation stays an instant swap.
+- **Keyboard-driven** — every command is bound to one or more keys, fully
+  customizable in Settings → Shortcuts (multiple bindings per command,
+  conflict detection).
+- **Themes & accent** — light / dark / system theme (sun / moon /
+  half-filled-circle quick-cycle button in the landing screen and viewer
+  footer, plus the General tab), customizable highlight color.
+- **Settings** — tabbed preferences window (General / Slideshow /
+  File & Folder / Shortcuts), persisted as JSON in the app data directory.
+- **Window restore** — window size, position and fullscreen state are
+  remembered between launches (best effort, restored before the window is
+  shown). Note: on Wayland the window manager places the window, so the
+  position is not restored — the size still is.
+- **Unload images** — a home button in the viewer's top-right corner (and the
+  `Ctrl/Cmd+Backspace` shortcut) throws away the current list and falls back to the
+  landing page.
+- **No browser context menu** — right-clicks are consumed app-wide (landing,
+  viewer, settings) instead of opening the webview's default browser-style
+  menu.
+
+## Installation
+
+### Prerequisites
+
+- **Node.js** `^20.19.0` or `>=22.12.0` (Vite 8)
+- **Rust** (stable, ≥ 1.77.2) with Cargo
+- **Tauri CLI** `2.13.0` (pinned):
+  ```bash
+  cargo install tauri-cli --version 2.13.0 --locked
+  ```
+- Platform webview/build dependencies (GTK/WebKit on Linux, WebView2 on
+  Windows, WKWebView on macOS) — see the
+  [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+### Build and install
+
+```bash
+npm install
+npm run tauri build
+```
+
+The build produces installable bundles:
+
+- **Linux** — `.deb` and `.AppImage` (see `src-tauri/target/release/bundle/`)
+- **macOS** — `.dmg` / `.app` (see `src-tauri/target/release/bundle/`)
+- **Windows** — `.msi` / `.exe` (see `src-tauri/target/release/bundle/`)
+
+The raw release binary is at `src-tauri/target/release/pictrain`
+(`pictrain.exe` on Windows).
+
+### Run
+
+```bash
+npm run tauri dev    # dev mode — Vite dev server + hot reload
+```
+
+or launch the release binary directly. Passing a folder or image files as
+arguments opens them immediately:
+
+```bash
+./src-tauri/target/release/pictrain /path/to/photos
+./src-tauri/target/release/pictrain /path/to/photo.jpg /path/to/photo2.png
+```
+
+## Keyboard shortcuts
+
+All defaults (fully customizable in Settings → Shortcuts):
+
+| Action | Default binding |
+| --- | --- |
+| Previous image | `←`, `↑` |
+| Next image | `→`, `↓` |
+| First image | `Home` |
+| Last image | `End` |
+| Zoom in | `+`, `Ctrl/Cmd+=` |
+| Zoom out | `-`, `Ctrl/Cmd+-` |
+| Zoom fit | `0` |
+| Zoom to 100% | `9` |
+| Toggle fullscreen | `F`, `Ctrl/Cmd+F` |
+| Toggle slideshow | `S`, `Ctrl/Cmd+S`, `Space` |
+| Toggle thumbnails | `T`, `Ctrl/Cmd+T` |
+| Open / import files | `Ctrl/Cmd+O` |
+| Open / import folder | `Ctrl/Cmd+Shift+O` |
+| Settings | `Ctrl/Cmd+,` |
+| Unload images | `Ctrl/Cmd+Backspace` |
+| Quit | `Ctrl/Cmd+Q` |
+
+`Ctrl` means the primary modifier — Ctrl on Linux/Windows, Cmd on macOS.
+Full details (binding format, caveats, slideshow-mode behavior):
+[docs/shortcuts.md](docs/shortcuts.md).
+
+## Supported formats
+
+Images decoded via the [`image`](https://crates.io/crates/image) crate:
+
+- JPEG (`.jpg`, `.jpeg`)
+- PNG (`.png`)
+- TIFF (`.tif`, `.tiff`)
+- GIF (`.gif`)
+- WebP (`.webp`)
+- BMP (`.bmp`)
+- ICO (`.ico`)
+
+**Raw formats (Canon `.cr2`, Nikon `.nef`, Sony `.arw`, Adobe `.dng`) are NOT
+supported yet** — raw decoding is planned but postponed (see below).
+Unsupported files are skipped with a warning.
+
+## Settings overview
+
+Settings are persisted to `<app data dir>/pictrain/settings.json`
+(`~/.local/share/pictrain/` on Linux, `~/Library/Application Support/pictrain/`
+on macOS, `%APPDATA%\pictrain\` on Windows). See
+[docs/settings.md](docs/settings.md) for the full reference.
+
+| Group | Options |
+| --- | --- |
+| General | highlight color, mouse wheel function (next/previous or zoom), restore window size & position |
+| Slideshow | interval (seconds, min 0.5), transition (simple / fade / slide) + transition duration (0.1–5 s), order (sequential / random), repeat (once / endless) |
+| File & Folder | include subfolders (recursive scan), replace list on drop (or append) |
+| Shortcuts | per-command bindings (multiple keys per command, customizable) |
+
+## Development
+
+```bash
+npm install            # install dependencies
+npm run dev            # Vite dev server (:1420)
+npm run tauri dev      # run the app (dev mode, hot reload)
+npm run test:fast      # frontend + backend unit tests (~3s)
+npm run test:e2e       # embedded-WebDriver E2E (hidden window, ~5 min)
+npm run check:clean    # clippy -D warnings + vite build warning scan
+```
+
+See [docs/testing.md](docs/testing.md) for the full test matrix and
+[AGENTS.md](AGENTS.md) for conventions, architecture and quality gates.
+
+## Project layout
+
+```
+src/          frontend (Vanilla JS + Vite, no framework)
+src-tauri/    backend (Rust + Tauri v2)
+docs/         architecture, settings, shortcuts, testing, performance
+tests/e2e/    embedded-WebDriver E2E specs + fixture generator
+```
+
+See [docs/architecture.md](docs/architecture.md) for the frontend/backend
+split and state flow.
+
+## License
+
+No license file yet — all rights reserved by the PicTrain contributors.

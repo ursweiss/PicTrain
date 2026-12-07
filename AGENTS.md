@@ -5,10 +5,10 @@ Performance-first, keyboard-driven. No editing.
 
 ## Stack
 
-- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.0"`), `tauri-plugin-dialog`, `tauri-plugin-fs`, `serde`/`serde_json`, `dirs`, `image`
+- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.0"`), `tauri-plugin-dialog`, `serde`/`serde_json`, `dirs`, `image`
 - **Frontend**: Vanilla JS (plain ES modules) + Vite 8 — **no framework, no TypeScript**
 - **Frontend tests**: vitest + jsdom + v8 coverage (`vitest run --coverage`)
-- **Backend tests**: cargo test (unit + integration); coverage via `cargo-llvm-cov` (not yet installed — see below)
+- **Backend tests**: cargo test (unit + integration); coverage via `cargo-llvm-cov` (installed, pinned — see below)
 - **CLI**: `tauri-cli` 2.13.0 (pinned, via `cargo install tauri-cli --version 2.13.0 --locked`)
 - **GUI E2E tests**: `@wdio/tauri-service` (embedded WebDriver) + `tauri-plugin-wdio-webdriver` (debug/test only, `wdio` cargo feature) + `mocha` — see "GUI testing" below
 
@@ -37,8 +37,9 @@ npm run test:fast
 npm run test:related -- src/thumbnails.js
 npm run test:rust:related -- thumbnails
 
-# Coverage: vitest (works now) + cargo-llvm-cov (requires cargo-llvm-cov installed)
+# Coverage: vitest (frontend, thresholds enforced) + cargo-llvm-cov (backend, fail-under-lines 70)
 npm run coverage
+# Split halves: npm run coverage:frontend / npm run coverage:backend
 
 # Lint / format (Rust toolchain, available offline)
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
@@ -47,6 +48,9 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --check
 # Pre-commit hygiene (same checks the .githooks/pre-commit hook runs)
 npm run check
 
+# Clean build: Rust clippy (warnings = errors) + vite build output scan
+npm run check:clean
+
 # GUI E2E tests (embedded WebDriver — hidden window by default, see "GUI testing" below)
 npm run test:e2e             # viewer path + landing screen (background)
 npm run test:e2e:viewer      # viewer path only (background)
@@ -54,9 +58,14 @@ npm run test:e2e:landing     # landing screen only (background)
 npm run test:e2e:foreground  # visible window — for debugging
 ```
 
-> `cargo-llvm-cov` is **not** installed (installing tools beyond the pinned
-> tauri-cli is out of scope). The vitest half of `npm run coverage` works;
-> the Rust half requires `cargo install cargo-llvm-cov` first.
+> `cargo-llvm-cov` is installed as an explicit opt-in (pinned, `--locked`):
+> `cargo install cargo-llvm-cov --version 0.9.3 --locked`. It is a dev-only
+> tool — not needed to build or run the app — and is independent of the
+> pinned tauri-cli; the pin only fixes the one build CLI the project needs.
+> The backend half runs `cargo llvm-cov --fail-under-lines 70`, so a
+> regression below 70% line coverage fails the build. Note the `commands/`
+> wrappers have no unit tests, so they report ~0% — their coverage comes
+> from the E2E path (uninstrumented); llvm-cov makes that visible, not fixed.
 
 ## Skills
 
@@ -120,30 +129,43 @@ TypeScript, no frameworks), and the conventions below apply.
 ```
 PicTrain/
 ├── AGENTS.md                  # this file
+├── README.md                  # user-facing docs
 ├── package.json / vite.config.js / index.html
+├── docs/                      # architecture, settings, shortcuts, testing, performance
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
 │   ├── state.js               # pure image-list/index state (wrap-around)
 │   ├── settings.js            # defaults + merge + theme/highlight application
+│   ├── shortcuts.js           # keybinding engine (multiple keys per command)
 │   ├── slideshow.js           # slideshow engine (interval, order, repeat, timer)
-│   ├── viewer.js              # image load, fit/zoom, fullscreen, arrows, counter
+│   ├── viewer.js              # image load (lazy preview), fit/zoom, fullscreen, arrows, counter
+│   ├── icons.js               # single source of truth for SVG icons (?raw imports)
+│   ├── assets/icons/*.svg     # SVG icon files (one per icon)
+│   ├── thumbnails.js          # lazy visible-range thumbnail strip (rAF-coalesced)
 │   ├── components/landing.js  # landing screen markup + wiring
+│   ├── components/overlay.js  # activity bar + chrome visibility (idle timer)
+│   ├── components/settings-modal.js  # tabbed settings window
 │   ├── components/slideshow-pill.js  # slideshow-mode floating pill
 │   ├── style.css              # light/dark/system themes, --highlight variable
 │   └── *.test.js              # vitest suites
 ├── src-tauri/
-│   ├── Cargo.toml             # tauri =2.13.0 (pinned) + dialog/fs plugins
+│   ├── Cargo.toml             # tauri =2.13.0 (pinned) + dialog plugin
 │   │                          # + wdio feature (embedded WebDriver, test only)
 │   ├── tauri.conf.json        # productName "PicTrain", 1280x800, asset protocol
 │   ├── build.rs
-│   ├── capabilities/default.json  # minimal fs-read/dialog-open/window perms
+│   ├── capabilities/default.json  # minimal dialog-open/window perms
 │   └── src/
 │       ├── main.rs            # binary entry (calls pictrain_lib::run)
 │       ├── lib.rs             # app entry, CLI arg parsing, command surface
 │       ├── image_list.rs      # folder scan, natural sort, wrap-around (pure)
 │       ├── settings.rs        # settings model + JSON persistence (pure)
-│       ├── slideshow.rs       # slideshow engine (interval, order, repeat) (pure)
-│       └── commands/          # thin Tauri commands (images, settings)
+│       ├── slideshow.rs       # slideshow rules (interval, order, repeat) (pure)
+│       ├── thumbnails.rs      # thumbnail gen + disk cache (pure)
+│       ├── preview.rs         # large-image preview gen + disk cache (pure)
+│       ├── window_state.rs    # window size/position persistence (pure)
+│       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
+│       └── commands/          # thin Tauri commands (images, settings, thumbnails, preview)
+├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
 ├── plans/                     # gitignored — local plan docs
@@ -152,10 +174,15 @@ PicTrain/
 
 The frontend is plain JS loaded by Vite; `main.js` wires settings/theme,
 the landing screen, the viewer, keyboard controls, drag & drop and CLI
-arguments. Rust exposes the image-list and settings commands via
-`#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
-`image_list` / `settings` / `state` / `viewer` / `landing` modules and is
-unit-tested without a webview.
+arguments. The backend also creates, restores and saves the main window
+(`create: false` in `tauri.conf.json` — the window is created hidden,
+restored, then shown). Rust exposes the image/settings/thumbnail/preview
+commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
+`image_list` / `settings` / `slideshow` / `thumbnails` / `preview` /
+`window_state` (Rust) and `state` / `settings` / `shortcuts` / `slideshow` /
+`viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
+unit-tested without a webview. Heavy commands are `async` and run their
+blocking work via `tauri::async_runtime::spawn_blocking`.
 
 ## GUI testing (Wayland / KDE Plasma 6.8, no X11)
 
@@ -259,6 +286,22 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
 - **Scope**: do not add frameworks, TypeScript, or build tooling beyond this
   stack without explicit approval.
 
+## Icons
+
+Every UI icon is an **SVG file** in `src/assets/icons/*.svg`, imported as raw
+markup (Vite `?raw`) and referenced via the single shared module
+`src/icons.js` (`ICONS` / `icon(name)`). Every icon carries a stable
+`data-icon="<name>"` marker on the root `<svg>` — tests and consumers assert
+on that marker, never on glyph codepoints.
+
+- **Never render an icon as a font glyph.** Glyphs render with inconsistent
+  vertical metrics across platforms (the half-filled-circle bug) and cannot
+  be aligned reliably. If a new icon is needed: add the SVG file (with the
+  `data-icon` marker) and register it in `ICONS`. The pre-commit hook blocks
+  the migrated icon glyphs (▶ ⏸ ❚ ⚙ ‹ › ⛶ ☀ ☾ ◐ and their entities).
+- Plain text stays plain text (e.g. "Fit", "Sequential", "Once") — only icons
+  are SVGs.
+
 ## Pre-commit hygiene
 
 A git hook (`.githooks/pre-commit`, enabled via `git config core.hooksPath
@@ -282,6 +325,25 @@ git config core.hooksPath .githooks
 does not run the tests — formatting/hygiene only; the testing tiers below
 still apply.
 
+## Clean build
+
+Warnings and info messages are findings, not noise. `npm run check:clean`
+(`scripts/check-clean.mjs`) enforces this:
+
+- **Rust** — `cargo clippy --all-targets -- -D warnings`: any warning
+  (unused mut, dead code, unused variables, …) fails the check.
+- **Frontend** — `npm run build` output is scanned for warning/info-level
+  patterns (e.g. `[INEFFECTIVE_DYNAMIC_IMPORT]`, `warning`, `deprecated`):
+  any match fails the check. Vite has no "fail on warnings" option, so the
+  scan is intentionally simple — a new vite version that emits a new info
+  message class will trip it. Look at the line, fix the cause, and update
+  the patterns only if the message is genuinely benign.
+
+Run it at Tier 2+ (feature-level changes) and before every phase gate. It
+is deliberately **not** part of the pre-commit hook — it takes ~10–30s,
+which is too slow to run on every commit. It does not run the E2E harness;
+see "GUI testing" for the (unfixable-for-now) E2E WARN lines.
+
 ## Testing tiers
 
 | Tier | When | What to run |
@@ -296,6 +358,8 @@ Rules of thumb:
 
 - **Never** run the E2E suites for Tier 0/1 changes — they build the release
   binary (~25–40s) and take ~4.5 min (viewer) / ~2 min (landing).
+- Run `npm run check:clean` at Tier 2+ and before phase gates — warnings are
+  findings, not noise.
 - `npm run test:related` is file-level: a change to a deeply shared module
   (e.g. `state.js`, `shortcuts.js`) pulls in most of the suite anyway — that
   is correct, don't fight it.
@@ -307,7 +371,7 @@ Rules of thumb:
 ## Forbidden patterns
 
 - No React/Svelte/Vue/Angular or any JS framework; no TypeScript.
-- No new Tauri plugins without plan approval (fs/dialog are the only production plugins; `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds).
+- No new Tauri plugins without plan approval (dialog is the only production plugin; `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds).
 - No `unwrap()`/`expect()` in command paths — return `Result` instead.
 - No untracked commits — the user commits; do not push or add remotes.
 - No editing of `plans/` or `tmp/` (gitignored, local only).

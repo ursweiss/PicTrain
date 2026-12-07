@@ -25,8 +25,7 @@ vi.mock("@tauri-apps/api/core", () => {
       }
       if (name === "scan_folder") return items;
       if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
-      if (name === "load_window_state") return null;
-      if (name === "save_window_state") return undefined;
+      if (name === "ensure_preview") return null; // small images: serve as-is
       throw new Error(`unexpected command ${name}`);
     }),
   };
@@ -61,11 +60,36 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(async () => ["/photos/a.jpg"]),
 }));
 
+// The window API is mocked with a fake that records calls, so tests can
+// assert what the fullscreen buttons and the quit shortcut do.
+vi.mock("@tauri-apps/api/window", () => {
+  const calls = {
+    setFullscreen: [],
+    close: false,
+    isFullscreen: false,
+  };
+  const fakeWindow = {
+    setFullscreen: vi.fn(async (value) => {
+      calls.setFullscreen.push(value);
+      calls.isFullscreen = Boolean(value);
+    }),
+    isFullscreen: vi.fn(async () => calls.isFullscreen),
+    close: vi.fn(async () => {
+      calls.close = true;
+    }),
+  };
+  return {
+    getCurrentWindow: () => fakeWindow,
+    __getWindowCalls: () => calls,
+  };
+});
+
 const { bootstrap, __getViewer } = await import("./main.js");
 const { __getDragDropHandler } = await import("@tauri-apps/api/webview");
 const { __getPointerLeftHandler, __getPointerEnteredHandler } = await import("@tauri-apps/api/event");
 const { open } = await import("@tauri-apps/plugin-dialog");
 const { invoke } = await import("@tauri-apps/api/core");
+const { __getWindowCalls } = await import("@tauri-apps/api/window");
 
 function tick(ms = 30) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -263,8 +287,234 @@ describe("bootstrap", () => {
     expect(banner).toBeTruthy();
     expect(banner.textContent).toContain("no supported images");
   });
+
+  it("prevents the default context menu on right-click", async () => {
+    await bootstrap();
+    // dispatchEvent returns false when the event was canceled (preventDefault).
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    expect(document.dispatchEvent(event)).toBe(false);
+
+    // The prevention is app-wide — landing, viewer and modal alike.
+    document.querySelector(".landing-open").click();
+    await tick();
+    const viewerEvent = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    expect(document.dispatchEvent(viewerEvent)).toBe(false);
+  });
 });
 
+
+describe("Fullscreen buttons", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+    // Reset the implementation.
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "open_images") {
+        return [
+          { path: "/photos/a.jpg", name: "a.jpg" },
+          { path: "/photos/b.jpg", name: "b.jpg" },
+          { path: "/photos/c.jpg", name: "c.jpg" },
+        ];
+      }
+      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_preview") return null;
+      throw new Error(`unexpected command ${name}`);
+    });
+    const calls = __getWindowCalls();
+    calls.setFullscreen.length = 0;
+    calls.isFullscreen = false;
+  });
+
+  it("toggles fullscreen from the landing topbar and reflects it on the button", async () => {
+    await bootstrap();
+    const calls = __getWindowCalls();
+    const btn = document.querySelector(".landing-fullscreen");
+    expect(btn).toBeTruthy();
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(btn.innerHTML).toContain('data-icon="fullscreen"');
+
+    btn.click();
+    await tick();
+    expect(calls.setFullscreen).toEqual([true]);
+    expect(btn.innerHTML).toContain('data-icon="exit-fullscreen"');
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+
+    btn.click();
+    await tick();
+    expect(calls.setFullscreen).toEqual([true, false]);
+    expect(btn.innerHTML).toContain('data-icon="fullscreen"');
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("toggles fullscreen from the viewer footer and reflects it", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    const calls = __getWindowCalls();
+    const btn = document.querySelector(".viewer-fullscreen");
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+
+    btn.click();
+    await tick();
+    expect(calls.setFullscreen).toEqual([true]);
+    expect(btn.innerHTML).toContain('data-icon="exit-fullscreen"');
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+
+    btn.click();
+    await tick();
+    expect(calls.setFullscreen).toEqual([true, false]);
+    expect(btn.innerHTML).toContain('data-icon="fullscreen"');
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("reflects fullscreen state on the viewer button via the keyboard shortcut", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    const calls = __getWindowCalls();
+    const btn = document.querySelector(".viewer-fullscreen");
+
+    key("f");
+    await tick();
+    expect(calls.setFullscreen).toEqual([true]);
+    expect(btn.innerHTML).toContain('data-icon="exit-fullscreen"');
+
+    key("f");
+    await tick();
+    expect(calls.setFullscreen).toEqual([true, false]);
+    expect(btn.innerHTML).toContain('data-icon="fullscreen"');
+  });
+
+  it("reflects fullscreen state on the landing button via the keyboard shortcut", async () => {
+    await bootstrap();
+    const calls = __getWindowCalls();
+    const btn = document.querySelector(".landing-fullscreen");
+
+    key("f");
+    await tick();
+    expect(calls.setFullscreen).toEqual([true]);
+    expect(btn.innerHTML).toContain('data-icon="exit-fullscreen"');
+
+    key("f");
+    await tick();
+    expect(calls.setFullscreen).toEqual([true, false]);
+    expect(btn.innerHTML).toContain('data-icon="fullscreen"');
+  });
+});
+
+describe("Unload images", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+    // Reset the implementation.
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "open_images") {
+        return [
+          { path: "/photos/a.jpg", name: "a.jpg" },
+          { path: "/photos/b.jpg", name: "b.jpg" },
+          { path: "/photos/c.jpg", name: "c.jpg" },
+        ];
+      }
+      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_preview") return null;
+      throw new Error(`unexpected command ${name}`);
+    });
+    const calls = __getWindowCalls();
+    calls.setFullscreen.length = 0;
+    calls.isFullscreen = false;
+  });
+
+  async function openViewer() {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    expect(document.querySelector(".viewer")).toBeTruthy();
+  }
+
+  it("unloads the images and shows the landing page via the home button", async () => {
+    await openViewer();
+    document.querySelector(".viewer-home").click();
+    await tick();
+
+    // The viewer is gone, the landing is back, the list is cleared.
+    expect(document.querySelector(".viewer")).toBeNull();
+    expect(document.querySelector(".landing")).toBeTruthy();
+    expect(document.querySelector(".landing-open")).toBeTruthy();
+  });
+
+  it("unloads the images and shows the landing page via the Ctrl/Cmd+Backspace shortcut", async () => {
+    await openViewer();
+    key("Backspace", { ctrlKey: true });
+    await tick();
+
+    expect(document.querySelector(".viewer")).toBeNull();
+    expect(document.querySelector(".landing")).toBeTruthy();
+  });
+
+  it("stops the slideshow engine when unloading from a running slideshow", async () => {
+    await openViewer();
+    key(" "); // start the slideshow
+    await tick();
+    expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(true);
+
+    // Escape exits slideshow mode (browsing mode) — Ctrl/Cmd+Backspace unloads there.
+    key("Escape");
+    await tick();
+    key("Backspace", { ctrlKey: true });
+    await tick();
+
+    expect(document.querySelector(".viewer")).toBeNull();
+    expect(document.querySelector(".landing")).toBeTruthy();
+  });
+
+  it("is inert in slideshow mode", async () => {
+    await openViewer();
+    key(" "); // start the slideshow
+    await tick();
+    expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(true);
+
+    key("Backspace", { ctrlKey: true });
+    await tick();
+
+    // The viewer stays, the slideshow keeps running, the landing is untouched.
+    expect(document.querySelector(".viewer")).toBeTruthy();
+    expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(true);
+    expect(document.querySelector(".landing")).toBeNull();
+    expect(document.querySelector(".viewer-slideshow-pill")).toBeTruthy();
+  });
+
+  it("is a no-op on the landing screen", async () => {
+    await bootstrap();
+    // Already on the landing — the shortcut must not throw or re-render.
+    key("Backspace", { ctrlKey: true });
+    await tick();
+    expect(document.querySelector(".landing")).toBeTruthy();
+    expect(document.querySelector(".viewer")).toBeNull();
+  });
+
+  it("re-opening images after unload works", async () => {
+    await openViewer();
+    document.querySelector(".viewer-home").click();
+    await tick();
+    expect(document.querySelector(".landing")).toBeTruthy();
+
+    // Re-open — the viewer renders fresh.
+    document.querySelector(".landing-open").click();
+    await tick();
+    expect(document.querySelector(".viewer")).toBeTruthy();
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+  });
+});
 
 describe("Phase 2: append / wheel / settings / shortcuts", () => {
   beforeEach(() => {
@@ -280,8 +530,7 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
       if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
-      if (name === "load_window_state") return null;
-      if (name === "save_window_state") return undefined;
+      if (name === "ensure_preview") return null; // small images: serve as-is
       if (name === "open_images") {
         if (args && args.paths && args.paths.includes("/missing")) {
           throw new Error("no supported images found in the selected paths");
@@ -344,6 +593,57 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
 
     const stage = document.querySelector(".viewer-stage");
     stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+  });
+
+  it("steps one image per click on a fast flick", async () => {
+    setSettingsMock({ mouseWheelFunction: "next-previous" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const stage = document.querySelector(".viewer-stage");
+    const click = async (deltaY = 100) => {
+      await tick(40); // let the previous step settle (the coalesce window is 30 ms)
+      stage.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+    };
+
+    await click();
+    await click();
+    expect(document.querySelector(".viewer-counter").textContent).toBe("3 / 3");
+    await click();
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3"); // wraps
+
+    await click(-100);
+    await click(-100);
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3"); // wraps backward
+  });
+
+  it("steps one image per event regardless of the delta scale", async () => {
+    setSettingsMock({ mouseWheelFunction: "next-previous" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const stage = document.querySelector(".viewer-stage");
+    // Two very different delta scales — a single click each, one image per event.
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 200, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+    await tick(40);
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 50, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("3 / 3");
+  });
+
+  it("coalesces browser-split events into one step", async () => {
+    setSettingsMock({ mouseWheelFunction: "next-previous" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const stage = document.querySelector(".viewer-stage");
+    // A browser splitting one notch into two events within 30 ms — one step.
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 60, bubbles: true, cancelable: true }));
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true }));
     expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
   });
 
@@ -445,6 +745,112 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     expect(strip).toBeTruthy();
     const thumbs = strip.querySelectorAll(".thumb");
     expect(thumbs.length).toBeGreaterThan(0);
+  });
+
+  it("zooms to 100% with the zoom-to-100% shortcut", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    const img = document.querySelector(".viewer-image");
+    const stage = document.querySelector(".viewer-stage");
+    Object.defineProperty(stage, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ width: 800, height: 600 }),
+    });
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+    img.dispatchEvent(new Event("load"));
+
+    key("9");
+    // Fit is 0.5 for a 1600x1200 image in an 800x600 stage; 100% → zoom 2.
+    expect(viewerHandle.getZoom()).toBeCloseTo(2);
+  });
+
+  it("zooms in and out with the keyboard shortcuts", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    expect(viewerHandle.getZoom()).toBe(1);
+
+    key("+");
+    expect(viewerHandle.getZoom()).toBeCloseTo(1.25);
+    key("+");
+    expect(viewerHandle.getZoom()).toBeCloseTo(1.5625);
+    key("-");
+    expect(viewerHandle.getZoom()).toBeCloseTo(1.25);
+    key("-");
+    expect(viewerHandle.getZoom()).toBeCloseTo(1);
+  });
+
+  it("toggles fit/original zoom with the toggle shortcut (.)", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    const img = document.querySelector(".viewer-image");
+    const stage = document.querySelector(".viewer-stage");
+    Object.defineProperty(stage, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ width: 800, height: 600 }),
+    });
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+    img.dispatchEvent(new Event("load"));
+
+    // Fit (zoom 1, rendered at fit) → toggle to original: fit is 0.5 for a
+    // 1600x1200 image in an 800x600 stage; 100% → zoom 2.
+    key(".");
+    expect(viewerHandle.getZoom()).toBeCloseTo(2);
+    // At original → toggle back to fit.
+    key(".");
+    expect(viewerHandle.getZoom()).toBe(1);
+    // Any other level (zoomed in) → switch to fit first.
+    key("+");
+    expect(viewerHandle.getZoom()).toBeCloseTo(1.25);
+    key(".");
+    expect(viewerHandle.getZoom()).toBe(1);
+  });
+
+  it("keeps the zoom when the slideshow engine re-renders the same image", async () => {
+    setSettingsMock({});
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    key("+");
+    key("+");
+    expect(viewerHandle.getZoom()).toBeCloseTo(1.5625);
+
+    // A render triggered without an item change (e.g. the slideshow engine
+    // re-rendering the current image) must not snap the zoom back to fit.
+    const item = document.querySelector(".viewer-name").textContent;
+    expect(item).toBeTruthy();
+    // Trigger a same-item re-render through the viewer's own setItem path —
+    // the engine calls renderCurrent on every play/pause toggle.
+    viewerHandle.setItem(
+      { path: "/photos/a.jpg", name: item },
+      { index: 0, total: 3 },
+    );
+    expect(viewerHandle.getZoom()).toBeCloseTo(1.5625);
+  });
+
+  it("opens the folder dialog with the open-folder shortcut", async () => {
+    setSettingsMock({});
+    await bootstrap();
+
+    key("o", { ctrlKey: true, shiftKey: true });
+    await tick();
+
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ directory: true }));
   });
 });
 
@@ -552,6 +958,84 @@ describe("Phase 3: slideshow mode", () => {
     exitSlideshowViaPill();
   });
 
+  it("selects the transition from the pill menu and persists it", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    const transitionBtn = document.querySelector(".viewer-slideshow-pill-transition");
+    expect(transitionBtn.textContent).toContain("Simple");
+
+    // Open the upward menu and pick "Fade".
+    transitionBtn.click();
+    await tick();
+    const menu = document.querySelector(".viewer-slideshow-pill-transition-menu");
+    expect(menu.hidden).toBe(false);
+    menu.querySelector('[data-value="fade"]').click();
+    await tick();
+
+    expect(transitionBtn.textContent).toContain("Fade");
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved[saved.length - 1][1].settings.slideshow.transition).toBe("fade");
+
+    // And "Slide".
+    transitionBtn.click();
+    await tick();
+    menu.querySelector('[data-value="slide"]').click();
+    await tick();
+    expect(transitionBtn.textContent).toContain("Slide");
+    const saved2 = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved2[saved2.length - 1][1].settings.slideshow.transition).toBe("slide");
+
+    exitSlideshowViaPill();
+  });
+
+  it("applies the transition to the viewer when changed from the pill menu", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    document.querySelector(".viewer-slideshow-pill-transition").click();
+    await tick();
+    document.querySelector(".viewer-slideshow-pill-transition-menu").querySelector('[data-value="fade"]').click();
+    await tick();
+
+    // The viewer now runs the fade transition — navigating hides the image
+    // before the swap (is-hidden), then reveals it on load.
+    key("ArrowRight");
+    await tick();
+    const img = document.querySelector(".viewer-image");
+    expect(img.classList.contains("is-entering")).toBe(true);
+
+    img.dispatchEvent(new Event("load"));
+    expect(img.classList.contains("is-entering")).toBe(false);
+
+    exitSlideshowViaPill();
+  });
+
+  it("closes the menu when selecting the already-active transition", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    document.querySelector(".viewer-slideshow-pill-transition").click();
+    await tick();
+    const menu = document.querySelector(".viewer-slideshow-pill-transition-menu");
+    expect(menu.hidden).toBe(false);
+    // Select the current value — no save, but the menu closes.
+    menu.querySelector('[data-value="simple"]').click();
+    await tick();
+    expect(menu.hidden).toBe(true);
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved.length).toBe(0);
+
+    exitSlideshowViaPill();
+  });
+
   it("pauses the engine when the list is re-opened", async () => {
     await bootstrap();
     document.querySelector(".landing-open").click();
@@ -589,5 +1073,93 @@ describe("Phase 3: slideshow mode", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
 
     exitSlideshowViaPill();
+  });
+});
+
+describe("Theme quick-cycle", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_preview") return null;
+      if (name === "open_images") return [
+        { path: "/photos/a.jpg", name: "a.jpg" },
+        { path: "/photos/b.jpg", name: "b.jpg" },
+        { path: "/photos/c.jpg", name: "c.jpg" },
+      ];
+      if (name === "scan_folder") return [];
+      throw new Error(`unexpected command ${name}`);
+    });
+    document.documentElement.removeAttribute("data-theme");
+  });
+
+  it("cycles the theme from the landing button, persists and applies it", async () => {
+    await bootstrap();
+    expect(document.querySelector(".landing")).toBeTruthy();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("system");
+
+    document.querySelector(".landing-theme").click();
+    await tick();
+
+    // system → light
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(document.querySelector(".landing-theme").innerHTML).toContain('data-icon="light"');
+    expect(document.querySelector(".landing-theme").getAttribute("title")).toBe("Theme: Light — click to switch to Dark");
+
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved[saved.length - 1][1].settings.theme).toBe("light");
+  });
+
+  it("cycles the theme from the viewer footer and updates the button", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    expect(document.querySelector(".viewer-theme").innerHTML).toContain('data-icon="system"');
+
+    document.querySelector(".viewer-theme").click();
+    await tick();
+
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(document.querySelector(".viewer-theme").innerHTML).toContain('data-icon="light"');
+
+    document.querySelector(".viewer-theme").click();
+    await tick();
+
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(document.querySelector(".viewer-theme").innerHTML).toContain('data-icon="dark"');
+
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved[saved.length - 1][1].settings.theme).toBe("dark");
+  });
+
+  it("reflects a theme change made through the settings modal on the footer button", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    document.querySelector(".viewer-settings").click();
+    await tick();
+    const modal = document.querySelector(".settings-modal");
+    modal.querySelector('input[name="theme"][value="dark"]').click();
+    modal.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    await tick();
+
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(document.querySelector(".viewer-theme").innerHTML).toContain('data-icon="dark"');
+
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved[saved.length - 1][1].settings.theme).toBe("dark");
+
+    // Close the modal so later tests are not affected.
+    document.querySelector(".settings-modal").querySelector('.settings-modal-footer [data-action="cancel"]').click();
+    await tick();
   });
 });

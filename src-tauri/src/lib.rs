@@ -2,7 +2,9 @@
 //!
 //! Contains the app entry point and the Tauri command surface. The frontend
 //! talks to this through the image/settings commands below; all of the
-//! logic lives in pure, unit-tested modules (`image_list`, `settings`).
+//! logic lives in pure, unit-tested modules (`image_list`, `settings`,
+//! `window_state`). The main window is created hidden, restored and shown in
+//! setup — see `create_main_window` / `restore_main_window`.
 
 mod commands;
 pub(crate) mod image_list;
@@ -12,6 +14,9 @@ pub(crate) mod settings;
 // (src/slideshow.js) owns the timer, the DOM and the actual playback, so the
 // module is intentionally not wired into any Tauri command yet — suppress
 // the dead-code warnings only for non-test builds where it is unused.
+#[cfg(test)]
+mod large_profile;
+pub(crate) mod preview;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod slideshow;
 pub(crate) mod thumbnails;
@@ -66,6 +71,102 @@ fn wire_pointer_leave(app: &tauri::App) {
     });
 }
 
+/// Restores the main window's size/position/fullscreen from the saved state.
+///
+/// Best effort — a restore failure must never block startup. The restore is
+/// skipped when the `restoreWindowSizePosition` setting is disabled or no
+/// usable state exists; the window is then shown at the configured default.
+///
+/// Note: on Wayland the window manager (not the client) places the window,
+/// so the position is a no-op there — the size restore still works.
+fn restore_main_window(window: &tauri::WebviewWindow) {
+    let Some(data_dir) = dirs::data_dir() else {
+        return;
+    };
+    let settings = crate::settings::load_settings(&crate::settings::settings_path(&data_dir));
+    let state =
+        crate::window_state::load_window_state(&crate::window_state::window_state_path(&data_dir));
+    let Some(plan) =
+        crate::window_state::restore_plan(settings.restore_window_size_position, state)
+    else {
+        return;
+    };
+    match plan {
+        crate::window_state::WindowRestore::Fullscreen => {
+            let _ = window.set_fullscreen(true);
+        }
+        crate::window_state::WindowRestore::Normal {
+            width,
+            height,
+            x,
+            y,
+        } => {
+            let _ = window.set_size(tauri::PhysicalSize::new(width, height));
+            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+/// Creates the main window hidden, restores it, and only then shows it.
+///
+/// The window is created hidden so the user never sees it flash in the
+/// default position and size before the restore is applied. The restore is
+/// applied only when the window is going to be shown — a hidden window does
+/// not need it (and must stay hidden, e.g. the E2E background mode).
+///
+/// When the window is created by Tauri (the `create` flag is on, e.g. the
+/// E2E background mode), this does nothing — the window is left as configured.
+fn create_main_window(app: &tauri::App) -> Result<(), String> {
+    let Some(config) = app.config().app.windows.first().cloned() else {
+        return Ok(());
+    };
+    if config.create {
+        return Ok(());
+    }
+    let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)
+        .map_err(|e| format!("cannot build main window: {e}"))?
+        .visible(false)
+        .build()
+        .map_err(|e| format!("cannot create main window: {e}"))?;
+    if config.visible {
+        restore_main_window(&window);
+        let _ = window.show();
+    }
+    Ok(())
+}
+
+/// Saves the window size/position/fullscreen state on close.
+///
+/// Best effort — the close must never be blocked. The save is skipped when
+/// the `restoreWindowSizePosition` setting is disabled.
+fn save_window_state_on_close(window: &tauri::Window) {
+    let Some(data_dir) = dirs::data_dir() else {
+        return;
+    };
+    let settings = crate::settings::load_settings(&crate::settings::settings_path(&data_dir));
+    if !settings.restore_window_size_position {
+        return;
+    }
+    let (Ok(size), Ok(pos), Ok(fullscreen)) = (
+        window.outer_size(),
+        window.outer_position(),
+        window.is_fullscreen(),
+    ) else {
+        return;
+    };
+    let state = crate::window_state::WindowState {
+        width: size.width,
+        height: size.height,
+        x: pos.x,
+        y: pos.y,
+        fullscreen,
+    };
+    let _ = crate::window_state::save_window_state(
+        &crate::window_state::window_state_path(&data_dir),
+        &state,
+    );
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -79,7 +180,6 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
         .setup(|app| {
             // Grant asset-protocol access to the thumbnail cache directory so
             // the frontend can render generated thumbnails. Best effort — the
@@ -87,6 +187,18 @@ pub fn run() {
             if let Some(cache_dir) = dirs::cache_dir() {
                 let thumbs_dir = crate::thumbnails::thumbnails_dir(&cache_dir);
                 let _ = app.asset_protocol_scope().allow_directory(thumbs_dir, true);
+                let previews_dir = crate::preview::previews_dir(&cache_dir);
+                let _ = app
+                    .asset_protocol_scope()
+                    .allow_directory(previews_dir, true);
+            }
+            // Create the main window hidden and restore it before it is
+            // shown — the user never sees it flash in the default position
+            // and size. The restore is best effort; a failure never blocks
+            // startup. When the window is created by Tauri (the `create`
+            // flag is on, e.g. the E2E background mode), this is a no-op.
+            if let Err(e) = create_main_window(app) {
+                eprintln!("window restore failed: {e}");
             }
             // Linux: connect to the main window's native leave-notify-event
             // signal. The webview does not reliably fire pointer-leave events
@@ -104,10 +216,14 @@ pub fn run() {
             commands::images::get_startup_paths,
             commands::settings::get_settings,
             commands::settings::save_settings,
+            commands::preview::ensure_preview,
             commands::thumbnails::ensure_thumbnail,
-            commands::window::load_window_state,
-            commands::window::save_window_state,
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                save_window_state_on_close(window);
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

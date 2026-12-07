@@ -23,19 +23,29 @@ Examples: `ctrl+shift+f`, `f11`, `space`, `ctrl+,`, `ctrl+-`.
 
 | Command | Default binding |
 | --- | --- |
-| Previous image | `←` (ArrowLeft) |
-| Next image | `→` (ArrowRight) |
+| Previous image | `←` (ArrowLeft), `↑` (ArrowUp) |
+| Next image | `→` (ArrowRight), `↓` (ArrowDown) |
 | First image | `Home` |
 | Last image | `End` |
-| Zoom in | `Ctrl/Cmd+=` |
-| Zoom out | `Ctrl/Cmd+-` |
+| Zoom in | `+`, `Ctrl/Cmd+=` |
+| Zoom out | `-`, `Ctrl/Cmd+-` |
 | Zoom fit | `0` |
-| Toggle fullscreen | `Ctrl/Cmd+Shift+F` |
-| Toggle slideshow | `Space` |
-| Toggle thumbnails | `T` |
-| Open / import | `Ctrl/Cmd+O` |
+| Zoom to 100% | `9` |
+| Toggle fit/original zoom | `.` |
+| Toggle fullscreen | `F`, `Ctrl/Cmd+F` |
+| Toggle slideshow | `S`, `Ctrl/Cmd+S`, `Space` |
+| Toggle thumbnails | `T`, `Ctrl/Cmd+T` |
+| Open / import files | `Ctrl/Cmd+O` |
+| Open / import folder | `Ctrl/Cmd+Shift+O` |
 | Settings | `Ctrl/Cmd+,` |
+| Unload images | `Ctrl/Cmd+Backspace` |
 | Quit | `Ctrl/Cmd+Q` |
+
+The toggle fit/original zoom shortcut switches between the two anchor zoom
+levels: at **fit** it goes to **original** (100%) and back; anywhere else
+(zoomed in or out) it switches to **fit** first. Both anchor levels are
+detectable by the rendered scale, so a manually stepped zoom that lands at
+100% also toggles back to fit.
 
 Defaults can be changed per command (or globally) in Settings → Shortcuts,
 where each command lists its bindings, a **Record** button captures the next
@@ -56,12 +66,25 @@ keypress, and bindings shared by two commands are flagged as conflicts.
 - The shortcuts engine replaces the fixed Phase 1 defaults; the keydown
   handler is `src/main.js` and the engine is `src/shortcuts.js`.
 
+## Unloading the images
+
+`Ctrl/Cmd+Backspace` unloads all images and falls back to the landing page —
+the home button in the viewer's top-right corner does the same. The command
+is inert on the landing page (nothing to unload) and inert in slideshow mode
+(the browsing chrome, and the home button, are hidden there — use `Escape`
+first to exit slideshow mode, then `Ctrl/Cmd+Backspace`). The thumbnail disk
+cache is kept — it is shared and intentional.
+
 ## Slideshow mode
 
-`Space` toggles the slideshow: entering slideshow mode hides the browsing
+`S`, `Ctrl/Cmd+S` or `Space` toggles the slideshow: entering slideshow mode hides the browsing
 chrome (thumbnail strip, arrows, bottom bar and activity bar) and shows a
-floating pill with play/pause, order and repeat toggles. Only the engine
-advances the image — clicking the pill or the stage does nothing.
+floating pill with play/pause, order and repeat toggles. Like the rest of the
+chrome, the pill shows on mouse movement and hides after the idle timeout or
+when the pointer leaves the window — and the cursor follows the same rules
+(it hides when the chrome is hidden, cinema mode). Only the engine advances
+the image — the stage itself is inert, and the pill's buttons only toggle the
+engine (play/pause, order, repeat) or exit slideshow mode.
 
 - `Escape` exits slideshow mode (back to the browsing UI).
 - The pill's `×` button also exits slideshow mode.

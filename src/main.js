@@ -1,7 +1,8 @@
 // PicTrain bootstrap: wires settings/theme, the landing screen, the viewer,
 // the hover overlay (activity bar + thumbnail strip), the configurable
-// shortcuts engine, wheel-driven zoom/navigation, settings modal, window
-// restore and drag & drop.
+// shortcuts engine, wheel-driven zoom/navigation, settings modal and drag
+// & drop. The window size/position/fullscreen restore is handled by the
+// backend before the window is shown.
 //
 // Everything DOM/Tauri-touching lives here and in the small modules it uses;
 // the pure logic (state, settings, viewer helpers, shortcuts engine,
@@ -19,7 +20,7 @@ import {
   goTo,
   setSlideshow,
 } from "./state.js";
-import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyTheme, mergeSettings } from "./settings.js";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyTheme, mergeSettings, cycleTheme as nextTheme } from "./settings.js";
 import { createViewer, toggleFullscreen } from "./viewer.js";
 import { renderLanding } from "./components/landing.js";
 import { createThumbnailStrip } from "./thumbnails.js";
@@ -51,24 +52,32 @@ const VIEWER_ONLY_COMMANDS = new Set([
   "zoomIn",
   "zoomOut",
   "zoomFit",
+  "zoomOriginal",
+  "toggleZoomLevel",
   "toggleSlideshow",
   "toggleThumbnails",
+  "unloadImages",
 ]);
 
-// Wheel thresholds (ms) for the two wheel functions.
+// Wheel throttle (ms) for the two wheel functions. The next-previous
+// function fires one step per wheel event — the throttle only coalesces a
+// browser-split notch (a burst of tiny events within one click) into a
+// single step; it never collapses a fast flick, so each click lands.
 const WHEEL_ZOOM_THROTTLE_MS = 90;
-const WHEEL_STEP_THROTTLE_MS = 220;
+const WHEEL_STEP_THROTTLE_MS = 30;
 
 let state = createState([]);
 let settings = mergeSettings(DEFAULT_SETTINGS);
 let viewer = null;
 let strip = null;
 let overlay = null;
+let landing = null;
 let pill = null;
 let slideshow = null;
 let themeCleanup = null;
 let errorTimer = null;
 let keydownBound = false;
+let contextMenuBound = false;
 let dragDropWired = false;
 let windowLeaveWired = false;
 let modal = null;
@@ -94,7 +103,7 @@ function showError(message) {
   errorTimer = setTimeout(() => banner.remove(), 6000);
 }
 
-function showViewer() {
+async function showViewer() {
   const root = appRoot();
   if (!root) return;
   destroyViewer();
@@ -106,6 +115,13 @@ function showViewer() {
     onError: (name) => showError(`Couldn't load ${name}`),
     onWheel: handleWheel,
     onSettings: () => openSettingsModal(),
+    onToggleTheme: () => cycleTheme(),
+    onUnload: () => unloadImages(),
+    theme: settings.theme,
+    fullscreen: await currentFullscreen(),
+    transition: settings.slideshow.transition,
+    transitionDurationMs: Math.round(settings.slideshow.transitionDuration * 1000),
+    resolveImageUrl,
   });
 
   const viewerRoot = viewer.getRoot();
@@ -130,6 +146,7 @@ function showViewer() {
       onTogglePlay: () => toggleEnginePlay(),
       onToggleOrder: () => toggleOrder(),
       onToggleRepeat: () => toggleRepeat(),
+      onSelectTransition: (value) => selectTransition(value),
       onExit: () => exitSlideshow(),
     });
   }
@@ -138,6 +155,9 @@ function showViewer() {
 }
 
 function destroyViewer() {
+  if (landing) {
+    landing = null;
+  }
   if (overlay) {
     overlay.destroy();
     overlay = null;
@@ -163,22 +183,61 @@ function destroyViewer() {
   }
 }
 
-function showLanding() {
+// Unloads all images: stops the slideshow engine (via destroyViewer),
+// clears the list and falls back to the landing page. A no-op when there is
+// nothing loaded.
+async function unloadImages() {
+  if (state.items.length === 0) return;
+  state = createState([]);
+  await showLanding();
+}
+
+// Returns the window's current fullscreen state (best effort — false when
+// the window API is unavailable).
+async function currentFullscreen() {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return await getCurrentWindow().isFullscreen();
+  } catch {
+    return false;
+  }
+}
+
+// Toggles fullscreen and reflects the new state on whichever chrome is
+// visible (the viewer's footer button or the landing topbar button).
+async function toggleFullscreenAction() {
+  try {
+    if (viewer) {
+      await viewer.toggleFullscreen();
+      return;
+    }
+    const next = await toggleFullscreen();
+    if (landing) landing.setFullscreen(next);
+  } catch {
+    // Fullscreen unavailable (e.g. outside the webview).
+  }
+}
+
+async function showLanding() {
   const root = appRoot();
   if (!root) return;
   state = setSlideshow(state, false);
   destroyViewer();
-  renderLanding(root, {
+  landing = renderLanding(root, {
     onOpen: () => openViaDialog(false),
     onOpenFolder: () => openViaDialog(true),
     onSettings: () => openSettingsModal(),
+    onToggleTheme: () => cycleTheme(),
+    onToggleFullscreen: () => toggleFullscreenAction(),
+    theme: settings.theme,
+    fullscreen: await currentFullscreen(),
   });
 }
 
-function renderCurrent() {
+function renderCurrent({ direction = null } = {}) {
   if (!viewer) return;
   const item = currentItem(state);
-  viewer.setItem(item, { index: state.index, total: state.items.length });
+  viewer.setItem(item, { index: state.index, total: state.items.length, direction });
   viewer.setSlideshow(state.slideshow);
   if (overlay) overlay.setSlideshow(state.slideshow);
   const viewerRoot = viewer.getRoot();
@@ -188,6 +247,7 @@ function renderCurrent() {
       playing: slideshow ? slideshow.isPlaying() : false,
       order: settings.slideshow.order,
       repeat: settings.slideshow.repeat,
+      transition: settings.slideshow.transition,
     });
   }
   if (strip) strip.setActive(state.index);
@@ -195,20 +255,23 @@ function renderCurrent() {
 
 function navigate(delta) {
   if (state.items.length === 0) return;
+  const direction = delta < 0 ? "prev" : "next";
   state = delta < 0 ? prev(state) : next(state);
-  renderCurrent();
+  renderCurrent({ direction });
 }
 
 function goToIndex(index) {
   if (state.items.length === 0) return;
+  const direction = index > state.index ? "next" : index < state.index ? "prev" : null;
   state = goTo(state, index);
-  renderCurrent();
+  renderCurrent({ direction });
 }
 
 function getSlideshow() {
   if (!slideshow) {
     slideshow = createSlideshow({
       intervalMs: intervalSecondsToMs(settings.slideshow.interval),
+      transitionMs: settings.slideshow.transition === "simple" ? 0 : Math.round(settings.slideshow.transitionDuration * 1000),
       order: settings.slideshow.order,
       repeat: settings.slideshow.repeat,
       count: state.items.length,
@@ -272,7 +335,15 @@ async function persistSlideshowSetting(key, value) {
       slideshow.setSettings({
         order: settings.slideshow.order,
         repeat: settings.slideshow.repeat,
+        transitionMs:
+          settings.slideshow.transition === "simple"
+            ? 0
+            : Math.round(settings.slideshow.transitionDuration * 1000),
       });
+    }
+    if (viewer) {
+      viewer.setTransition(settings.slideshow.transition);
+      viewer.setTransitionDuration(Math.round(settings.slideshow.transitionDuration * 1000));
     }
     renderCurrent();
   } catch (err) {
@@ -290,6 +361,11 @@ function toggleRepeat() {
   persistSlideshowSetting("repeat", nextRepeat);
 }
 
+function selectTransition(value) {
+  if (!value || value === settings.slideshow.transition) return;
+  persistSlideshowSetting("transition", value);
+}
+
 function toggleThumbnails() {
   if (!overlay) return false;
   return overlay.toggleThumbnails();
@@ -300,6 +376,27 @@ async function resolveThumbUrl(item) {
   try {
     const cachePath = await invoke("ensure_thumbnail", { path: item.path });
     return convertFileSrc(cachePath);
+  } catch {
+    return null;
+  }
+}
+
+// Resolves a downscaled preview for the main image (large images only).
+// Returns { url, width, height } — the preview's webview URL plus the
+// ORIGINAL image's natural size (the preview is downscaled, so the viewer
+// cannot read the original dimensions off the loaded preview) — or null for
+// small images or when the preview cannot be generated, in which case the
+// viewer loads the full-size image.
+async function resolveImageUrl(item) {
+  if (!item || !item.path) return null;
+  try {
+    const info = await invoke("ensure_preview", { path: item.path });
+    if (!info || !info.path) return null;
+    return {
+      url: convertFileSrc(info.path),
+      width: info.width,
+      height: info.height,
+    };
   } catch {
     return null;
   }
@@ -320,7 +417,7 @@ async function openPaths(paths, { append = false } = {}) {
     // in destroyViewer) — but the mode itself is preserved so the user can
     // resume with the play button.
     if (wasSlideshow) state = setSlideshow(state, true);
-    showViewer();
+    await showViewer();
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
   }
@@ -357,15 +454,27 @@ function dispatchCommand(commandId) {
     case "zoomIn": if (viewer) viewer.zoomIn(); break;
     case "zoomOut": if (viewer) viewer.zoomOut(); break;
     case "zoomFit": if (viewer) viewer.zoomFit(); break;
+    case "zoomOriginal": if (viewer) viewer.zoomOriginal(); break;
+    case "toggleZoomLevel": if (viewer) viewer.toggleZoomLevel(); break;
     case "toggleFullscreen":
-      toggleFullscreen().catch(() => {
+      toggleFullscreenAction().catch(() => {
         // Fullscreen unavailable (e.g. outside the webview).
       });
       break;
     case "toggleSlideshow": toggleSlideshowAction(); break;
     case "toggleThumbnails": toggleThumbnails(); break;
     case "openImport": openViaDialog(false); break;
+    case "openImportFolder": openViaDialog(true); break;
     case "settings": openSettingsModal(); break;
+    case "unloadImages":
+      // The home button is hidden in slideshow mode, so the shortcut is inert
+      // there too (the browsing chrome is hidden in the slideshow view).
+      if (!state.slideshow) {
+        unloadImages().catch(() => {
+          // Unload is best effort — never throw from a shortcut.
+        });
+      }
+      break;
     case "quit": quitApp(); break;
   }
 }
@@ -423,11 +532,37 @@ function handleWheel(event) {
     return;
   }
 
-  // next-previous: debounce to avoid fast-fire.
+  // next-previous: one image per wheel click — a fast flick of three clicks
+  // moves three images (only a burst of browser-split events is coalesced).
   if (now - wheelStepLastAt < WHEEL_STEP_THROTTLE_MS) return;
   wheelStepLastAt = now;
   if (delta < 0) navigate(-1);
   else navigate(1);
+}
+
+// --- Theme quick-cycle ---------------------------------------------------------
+
+/**
+ * Cycles the theme (system → light → dark → system), persists the choice and
+ * applies it immediately. The landing/footer buttons own the click; this
+ * function owns the state, persistence and the button reflections. On save
+ * failure the theme is left unchanged (the error banner explains why).
+ */
+async function cycleTheme() {
+  const next = nextTheme(settings.theme);
+  const merged = mergeSettings({ ...settings, theme: next });
+  try {
+    await saveSettings(merged);
+    settings = merged;
+    if (themeCleanup) themeCleanup();
+    themeCleanup = applyTheme(settings);
+    if (viewer) viewer.setTheme(next);
+    if (landing) landing.setTheme(next);
+    return true;
+  } catch (err) {
+    showError(err instanceof Error ? err.message : String(err));
+    return false;
+  }
 }
 
 // --- Settings modal ---------------------------------------------------------
@@ -447,6 +582,8 @@ async function applyAndPersist(localSettings, localShortcuts) {
     }
     if (themeCleanup) themeCleanup();
     themeCleanup = applyTheme(settings);
+    if (viewer) viewer.setTheme(settings.theme);
+    if (landing) landing.setTheme(settings.theme);
     return true;
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
@@ -480,45 +617,6 @@ function openSettingsModal() {
       modal = null;
     },
   });
-}
-
-// --- Window restore ---------------------------------------------------------
-
-async function restoreWindow() {
-  try {
-    if (!settings.restoreWindowSizePosition) return;
-    const saved = await invoke("load_window_state");
-    if (!saved || !saved.width || !saved.height) return;
-    const { getCurrentWindow, PhysicalSize, PhysicalPosition } = await import("@tauri-apps/api/window");
-    const win = getCurrentWindow();
-    await win.setSize(new PhysicalSize(Math.round(saved.width), Math.round(saved.height)));
-    if (Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
-      await win.setPosition(new PhysicalPosition(Math.round(saved.x), Math.round(saved.y)));
-    }
-  } catch {
-    // Best effort — restore failure must never block startup.
-  }
-}
-
-async function wireWindowStateSave() {
-  try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    const win = getCurrentWindow();
-    await win.onCloseRequested(async () => {
-      try {
-        if (!settings.restoreWindowSizePosition) return;
-        const size = await win.outerSize();
-        const pos = await win.outerPosition();
-        await invoke("save_window_state", {
-          state: { width: size.width, height: size.height, x: pos.x, y: pos.y },
-        });
-      } catch {
-        // Best effort — never block the close.
-      }
-    });
-  } catch {
-    // Not inside the Tauri webview — window state save is unavailable.
-  }
 }
 
 // --- Drag & drop ------------------------------------------------------------
@@ -582,8 +680,12 @@ export async function bootstrap() {
     document.addEventListener("keydown", onKeyDown);
   }
 
-  await wireWindowStateSave();
-  await restoreWindow();
+  // The webview's default browser-style context menu is never useful in this
+  // app — right-clicks are consumed app-wide (landing, viewer, settings).
+  if (!contextMenuBound) {
+    contextMenuBound = true;
+    document.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
 
   // Close the settings modal via the modal's own destroy path; the global
   // keydown handler stays wired but is ignored while the modal is open.
@@ -598,7 +700,7 @@ export async function bootstrap() {
     await openPaths(startupPaths);
     return;
   }
-  showLanding();
+  await showLanding();
 }
 
 // Test-only handle for vitest (not used by the app itself).

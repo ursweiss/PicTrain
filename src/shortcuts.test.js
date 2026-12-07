@@ -28,8 +28,9 @@ describe("COMMANDS", () => {
     const ids = COMMANDS.map((c) => c.id);
     for (const id of [
       "prev", "next", "first", "last", "zoomIn", "zoomOut", "zoomFit",
-      "toggleFullscreen", "toggleSlideshow", "toggleThumbnails",
-      "openImport", "settings", "quit",
+      "zoomOriginal", "toggleZoomLevel", "toggleFullscreen", "toggleSlideshow",
+      "toggleThumbnails", "openImport", "openImportFolder", "settings",
+      "unloadImages", "quit",
     ]) {
       expect(ids).toContain(id);
     }
@@ -161,6 +162,20 @@ describe("matchesEvent", () => {
   it("matches the + key", () => {
     expect(matchesEvent("ctrl++", evt("+", { ctrlKey: true }))).toBe(true);
   });
+
+  it("matches symbol keys regardless of the shift state", () => {
+    // "+", "." and "," are produced by shifted keypresses (Shift+=,
+    // Shift+;, Shift+,) — the symbol is the shifted state itself.
+    expect(matchesEvent("+", evt("+", { shiftKey: true }))).toBe(true);
+    expect(matchesEvent(".", evt(".", { shiftKey: true }))).toBe(true);
+    expect(matchesEvent(",", evt(",", { shiftKey: true }))).toBe(true);
+  });
+
+  it("keeps the strict shift rule for letters and digits", () => {
+    expect(matchesEvent("a", evt("a", { shiftKey: true }))).toBe(false);
+    expect(matchesEvent("0", evt("0", { shiftKey: true }))).toBe(false);
+    expect(matchesEvent("shift+a", evt("a", { shiftKey: true }))).toBe(true);
+  });
 });
 
 describe("bindingFromEvent", () => {
@@ -187,13 +202,20 @@ describe("defaultShortcuts / defaultBindingsFor", () => {
   });
 
   it("documents the sensible defaults", () => {
-    expect(defaultBindingsFor("prev")).toEqual(["arrowleft"]);
-    expect(defaultBindingsFor("next")).toEqual(["arrowright"]);
-    expect(defaultBindingsFor("zoomIn")).toEqual(["ctrl+="]);
-    expect(defaultBindingsFor("zoomOut")).toEqual(["ctrl+-"]);
-    expect(defaultBindingsFor("toggleFullscreen")).toEqual(["ctrl+shift+f"]);
-    expect(defaultBindingsFor("toggleSlideshow")).toEqual(["space"]);
+    expect(defaultBindingsFor("prev")).toEqual(["arrowleft", "arrowup"]);
+    expect(defaultBindingsFor("next")).toEqual(["arrowright", "arrowdown"]);
+    expect(defaultBindingsFor("zoomIn")).toEqual(["+", "ctrl+="]);
+    expect(defaultBindingsFor("zoomOut")).toEqual(["-", "ctrl+-"]);
+    expect(defaultBindingsFor("zoomFit")).toEqual(["0"]);
+    expect(defaultBindingsFor("zoomOriginal")).toEqual(["9"]);
+    expect(defaultBindingsFor("toggleZoomLevel")).toEqual(["."]);
+    expect(defaultBindingsFor("toggleFullscreen")).toEqual(["f", "ctrl+f"]);
+    expect(defaultBindingsFor("toggleSlideshow")).toEqual(["s", "ctrl+s", "space"]);
+    expect(defaultBindingsFor("toggleThumbnails")).toEqual(["t", "ctrl+t"]);
+    expect(defaultBindingsFor("openImport")).toEqual(["ctrl+o"]);
+    expect(defaultBindingsFor("openImportFolder")).toEqual(["ctrl+shift+o"]);
     expect(defaultBindingsFor("settings")).toEqual(["ctrl+comma"]);
+    expect(defaultBindingsFor("unloadImages")).toEqual(["ctrl+backspace"]);
     expect(defaultBindingsFor("quit")).toEqual(["ctrl+q"]);
   });
 });
@@ -233,7 +255,7 @@ describe("mergeShortcuts", () => {
   it("defaults commands missing from the map", () => {
     const merged = mergeShortcuts({ zoomIn: ["ctrl+plus"] });
     expect(merged.zoomIn).toEqual(["ctrl++"]);
-    expect(merged.prev).toEqual(["arrowleft"]);
+    expect(merged.prev).toEqual(["arrowleft", "arrowup"]);
   });
 });
 
@@ -243,6 +265,7 @@ describe("findCommand", () => {
     expect(findCommand(bindings, evt("ArrowLeft"))).toBe("prev");
     expect(findCommand(bindings, evt("ArrowRight"))).toBe("next");
     expect(findCommand(bindings, evt("0"))).toBe("zoomFit");
+    expect(findCommand(bindings, evt("."))).toBe("toggleZoomLevel");
     expect(findCommand(bindings, evt(" "))).toBe("toggleSlideshow");
     expect(findCommand(bindings, evt("o", { ctrlKey: true }))).toBe("openImport");
   });
@@ -315,16 +338,16 @@ describe("reset-to-defaults", () => {
   it("resets a single command", () => {
     const bindings = mergeShortcuts({ prev: ["ctrl+p"] });
     const reset = resetCommandToDefaults(bindings, "prev");
-    expect(reset.prev).toEqual(["arrowleft"]);
+    expect(reset.prev).toEqual(["arrowleft", "arrowup"]);
     // Other commands unchanged.
-    expect(reset.next).toEqual(["arrowright"]);
+    expect(reset.next).toEqual(["arrowright", "arrowdown"]);
   });
 
   it("resets everything", () => {
     const bindings = mergeShortcuts({ prev: ["ctrl+p"], next: ["x"] });
     expect(resetAllToDefaults()).toEqual(defaultShortcuts());
     const reset = resetAllToDefaults();
-    expect(reset.prev).toEqual(["arrowleft"]);
-    expect(reset.next).toEqual(["arrowright"]);
+    expect(reset.prev).toEqual(["arrowleft", "arrowup"]);
+    expect(reset.next).toEqual(["arrowright", "arrowdown"]);
   });
 });

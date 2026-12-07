@@ -204,6 +204,90 @@ describe("createSlideshow", () => {
     expect(onAdvance).toHaveBeenCalledWith(2);
   });
 
+  it("excludes the transition time from the shown interval after the first tick", () => {
+    const onAdvance = vi.fn();
+    let current = 0;
+    const engine = createSlideshow({
+      count: 3,
+      intervalMs: 1000,
+      transitionMs: 500,
+      repeat: "endless",
+      order: "sequential",
+      getCurrentIndex: () => current,
+      onAdvance: (next) => {
+        onAdvance(next);
+        current = next;
+      },
+    });
+    engine.play();
+    // The first tick fires after `interval` (no transition yet).
+    vi.advanceTimersByTime(1000);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
+    expect(onAdvance).toHaveBeenCalledWith(1);
+    // The next tick fires after `interval + transition` (the transition is
+    // excluded from the shown time).
+    vi.advanceTimersByTime(1499);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(onAdvance).toHaveBeenCalledTimes(2);
+    expect(onAdvance).toHaveBeenCalledWith(2);
+    // The third tick: another interval + transition.
+    vi.advanceTimersByTime(1499);
+    expect(onAdvance).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1);
+    expect(onAdvance).toHaveBeenCalledTimes(3);
+  });
+
+  it("reschedules with the transition exclusion when the settings change", () => {
+    const onAdvance = vi.fn();
+    let current = 0;
+    const engine = createSlideshow({
+      count: 3,
+      intervalMs: 1000,
+      transitionMs: 0,
+      repeat: "endless",
+      order: "sequential",
+      getCurrentIndex: () => current,
+      onAdvance: (next) => {
+        onAdvance(next);
+        current = next;
+      },
+    });
+    engine.play();
+    vi.advanceTimersByTime(1000);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
+
+    // Change the transition duration — the next tick includes it.
+    engine.setSettings({ transitionMs: 500 });
+    vi.advanceTimersByTime(1499);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(onAdvance).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a non-positive transition duration as zero", () => {
+    const onAdvance = vi.fn();
+    let current = 0;
+    const engine = createSlideshow({
+      count: 3,
+      intervalMs: 1000,
+      transitionMs: -5,
+      repeat: "endless",
+      order: "sequential",
+      getCurrentIndex: () => current,
+      onAdvance: (next) => {
+        onAdvance(next);
+        current = next;
+      },
+    });
+    engine.play();
+    vi.advanceTimersByTime(1000);
+    expect(onAdvance).toHaveBeenCalledTimes(1);
+    // The transition is excluded (0 ms) — the next tick is another 1000 ms.
+    vi.advanceTimersByTime(1000);
+    expect(onAdvance).toHaveBeenCalledTimes(2);
+  });
+
   it("stops at the last image when repeat is once (sequential)", () => {
     const onAdvance = vi.fn();
     const onStop = vi.fn();
