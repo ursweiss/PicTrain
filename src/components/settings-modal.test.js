@@ -8,6 +8,12 @@ function makeSettings(overrides = {}) {
     ...overrides,
     slideshow: { ...DEFAULT_SETTINGS.slideshow, ...(overrides.slideshow ?? {}) },
     folderHandling: { ...DEFAULT_SETTINGS.folderHandling, ...(overrides.folderHandling ?? {}) },
+    cachePolicy: {
+      ...DEFAULT_SETTINGS.cachePolicy,
+      ...(overrides.cachePolicy ?? {}),
+      thumbnails: { ...DEFAULT_SETTINGS.cachePolicy.thumbnails, ...(overrides.cachePolicy?.thumbnails ?? {}) },
+      previews: { ...DEFAULT_SETTINGS.cachePolicy.previews, ...(overrides.cachePolicy?.previews ?? {}) },
+    },
     shortcuts: { ...DEFAULT_SETTINGS.shortcuts, ...(overrides.shortcuts ?? {}) },
   };
 }
@@ -44,7 +50,7 @@ describe("renderSettingsModal", () => {
   it("renders the dialog with tabs and the General pane active", () => {
     const { root } = open();
     expect(root.querySelector(".settings-modal")).toBeTruthy();
-    expect(root.querySelectorAll(".settings-tab").length).toBe(4);
+    expect(root.querySelectorAll(".settings-tab").length).toBe(5);
     const general = root.querySelector('[data-pane="general"]');
     expect(general.classList.contains("active")).toBe(true);
     expect(general.hidden).toBe(false);
@@ -54,11 +60,11 @@ describe("renderSettingsModal", () => {
     const { root } = open();
     const sidebar = root.querySelector(".settings-sidebar");
     expect(sidebar).toBeTruthy();
-    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(4);
+    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(5);
 
     const content = root.querySelector(".settings-content");
     expect(content).toBeTruthy();
-    expect(content.querySelectorAll(".settings-pane").length).toBe(4);
+    expect(content.querySelectorAll(".settings-pane").length).toBe(5);
 
     // The conflicts box lives inside the shortcuts pane (fixed overlay size).
     const shortcutsPane = root.querySelector('[data-pane="shortcuts"]');
@@ -540,5 +546,152 @@ describe("renderSettingsModal", () => {
     expect(root.querySelector(".settings-confirm").hidden).toBe(true);
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(document.querySelector(".settings-modal")).toBeNull();
+  });
+});
+
+describe("Cache tab", () => {
+  function openWithCallbacks(settings = makeSettings()) {
+    document.body.innerHTML = '<div id="modal"></div>';
+    const root = document.getElementById("modal");
+    const onApply = vi.fn();
+    const onOk = vi.fn();
+    const onCancel = vi.fn();
+    const fetchCacheInfo = vi.fn(async () => ({
+      thumbnails: { bytes: 1024, files: 2 },
+      previews: { bytes: 2048 * 1024, files: 1 },
+    }));
+    const onClearCache = vi.fn(async () => ({ removedBytes: 3072, removedFiles: 3 }));
+    const modal = renderSettingsModal(root, {
+      settings,
+      shortcuts: settings.shortcuts,
+      onApply,
+      onOk,
+      onCancel,
+      fetchCacheInfo,
+      onClearCache,
+    });
+    return { root, modal, onApply, onOk, onCancel, fetchCacheInfo, onClearCache };
+  }
+
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it("renders the cache pane with three labeled modes and per-folder limits in fast mode", () => {
+    const { root } = open();
+    expect(root.querySelectorAll('input[name="cache-mode"]').length).toBe(3);
+    const labels = [...root.querySelectorAll(".settings-cache-mode-label")].map((el) => el.textContent);
+    expect(labels).toContain("Fast (default)");
+    expect(labels).toContain("Secure");
+    expect(labels).toContain("Very secure (slow)");
+    const limits = root.querySelector(".settings-cache-limits");
+    expect(limits.hidden).toBe(false); // fast mode: limits visible
+    expect(root.querySelectorAll('fieldset[data-folder]').length).toBe(2); // thumbnails + previews
+    expect(root.querySelectorAll('fieldset[data-folder="thumbnails"] .settings-cache-age').length).toBe(1);
+    expect(root.querySelectorAll('fieldset[data-folder="previews"] .settings-cache-age').length).toBe(1);
+  });
+
+  it("shows default values in display units (7 days / 256 MB) with the unit selects", () => {
+    const { root } = open();
+    const ageInput = root.querySelector('fieldset[data-folder="thumbnails"] .settings-cache-age');
+    const ageUnit = root.querySelector('fieldset[data-folder="thumbnails"] .settings-cache-age-unit');
+    const sizeInput = root.querySelector('fieldset[data-folder="thumbnails"] .settings-cache-size');
+    const sizeUnit = root.querySelector('fieldset[data-folder="thumbnails"] .settings-cache-size-unit');
+    expect(ageInput.value).toBe("7");
+    expect(ageUnit.value).toBe("d"); // whole days → days unit
+    expect(sizeInput.value).toBe("256");
+    expect(sizeUnit.value).toBe("mb"); // not a whole GiB → MB unit
+  });
+
+  it("hides the limits section in neverCache mode and restores it when switching back", () => {
+    const { root } = open();
+    const limits = root.querySelector(".settings-cache-limits");
+    const neverCache = root.querySelector('input[name="cache-mode"][value="neverCache"]');
+    neverCache.click();
+    expect(limits.hidden).toBe(true); // neverCache: nothing on disk, limits hidden
+    expect(root.querySelector('input[name="cache-mode"]:checked').value).toBe("neverCache");
+    // Switch back to fast mode: the stored values survive and re-render.
+    root.querySelector('input[name="cache-mode"][value="limited"]').click();
+    expect(limits.hidden).toBe(false);
+  });
+
+  it("converts the displayed value to base units when a unit is changed (MB → GB)", () => {
+    const { root, modal } = open();
+    const folder = root.querySelector('fieldset[data-folder="thumbnails"]');
+    const sizeUnit = folder.querySelector(".settings-cache-size-unit");
+    sizeUnit.value = "gb";
+    sizeUnit.dispatchEvent(new Event("change", { bubbles: true }));
+    // 256 MiB = 0.25 GiB — the input shows exactly that (no rounding).
+    expect(folder.querySelector(".settings-cache-size").value).toBe("0.25");
+    // Typing a new value stores the converted bytes (not display units).
+    const input = folder.querySelector(".settings-cache-size");
+    input.value = "2";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(modal.getSettings().cachePolicy.thumbnails.maxSizeBytes).toBe(2 * 1024 * 1024 * 1024);
+  });
+
+  it("stores unlimited (null) when the unit select is set to Unlimited and blocks Apply without a limit", () => {
+    const settings = makeSettings();
+    // Start from a state where both thumbnails limits are explicit nulls.
+    settings.cachePolicy.thumbnails = { maxAgeHours: null, maxSizeBytes: 1024 };
+    const { root, modal, onApply } = openWithCallbacks(settings);
+    const folder = root.querySelector('fieldset[data-folder="thumbnails"]');
+    const sizeUnit = folder.querySelector(".settings-cache-size-unit");
+    sizeUnit.value = "unlimited";
+    sizeUnit.dispatchEvent(new Event("change", { bubbles: true }));
+    // Both limits now unlimited → Apply must be blocked with an inline hint.
+    root.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    expect(onApply).not.toHaveBeenCalled();
+    const error = root.querySelector(".settings-cache-error");
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain("Thumbnails cache");
+    // getSettings reflects the invalid state (backend would reject it too).
+    expect(modal.getSettings().cachePolicy.thumbnails.maxSizeBytes).toBeNull();
+  });
+
+  it("applies when at least one limit is set per folder (default settings)", () => {
+    const { root, modal, onApply } = openWithCallbacks();
+    root.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    expect(onApply).toHaveBeenCalledTimes(1);
+    const saved = onApply.mock.calls[0][0];
+    expect(saved.cachePolicy).toEqual({
+      mode: "limited",
+      thumbnails: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
+      previews: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
+    });
+  });
+
+  it("refreshes the cache info lines when the Cache tab is opened (fetchCacheInfo callback)", async () => {
+    const { root, fetchCacheInfo } = openWithCallbacks();
+    expect(fetchCacheInfo).not.toHaveBeenCalled();
+    root.querySelector('.settings-tab[data-tab="cache"]').click();
+    await tick();
+    expect(fetchCacheInfo).toHaveBeenCalledTimes(1);
+    const thumbsLine = root.querySelector('[data-folder="thumbnails"] .settings-cache-info-line') ?? root.querySelector('.settings-cache-info-line[data-folder="thumbnails"]');
+    expect(thumbsLine.textContent).toContain("Thumbnails cache: 1.0 KB (2 files)");
+    const previewsLine = root.querySelector('.settings-cache-info-line[data-folder="previews"]');
+    expect(previewsLine.textContent).toContain("Previews cache: 2.0 MB (1 file)");
+  });
+
+  it("clear flow: confirm dialog → clear → info refreshed (onClearCache callback)", async () => {
+    const { root, fetchCacheInfo, onClearCache } = openWithCallbacks();
+    root.querySelector('.settings-tab[data-tab="cache"]').click();
+    await tick();
+    const clearConfirm = root.querySelector(".settings-cache-clear-confirm");
+    expect(clearConfirm.hidden).toBe(true); // no accidental clear on open
+    root.querySelector(".settings-clear-cache").click();
+    expect(clearConfirm.hidden).toBe(false); // confirmation shown first
+    expect(clearConfirm.querySelector('[data-action="keep"]')).toBeTruthy();
+    expect(clearConfirm.querySelector('[data-action="clear"]')).toBeTruthy();
+    // Keep: dismisses the dialog without clearing.
+    root.querySelector('.settings-cache-clear-confirm [data-action="keep"]').click();
+    expect(clearConfirm.hidden).toBe(true);
+    expect(onClearCache).not.toHaveBeenCalled();
+    // Clear: performs the clear, then re-reads the info.
+    root.querySelector(".settings-clear-cache").click();
+    root.querySelector('.settings-cache-clear-confirm [data-action="clear"]').click();
+    await tick();
+    expect(onClearCache).toHaveBeenCalledTimes(1);
+    // Info re-read after the clear (activation + clear = two calls).
+    expect(fetchCacheInfo).toHaveBeenCalledTimes(2);
   });
 });

@@ -118,7 +118,6 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
           <div class="viewer-meta">
             <span class="viewer-counter"></span>
             <span class="viewer-name"></span>
-            <span class="viewer-slideshow-chip" hidden>${icon("play")} Slideshow</span>
           </div>
           <div class="viewer-controls">
             <button class="viewer-btn viewer-zoom-out" type="button" aria-label="Zoom out" title="Zoom out (- / Ctrl/Cmd+-)">${icon("minus")}</button>
@@ -141,7 +140,6 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
   const img = root.querySelector(".viewer-image");
   const counter = root.querySelector(".viewer-counter");
   const name = root.querySelector(".viewer-name");
-  const slideshowChip = root.querySelector(".viewer-slideshow-chip");
   const slideshowBtn = root.querySelector(".viewer-slideshow");
   const prevBtn = root.querySelector(".viewer-arrow-prev");
   const nextBtn = root.querySelector(".viewer-arrow-next");
@@ -471,7 +469,6 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
     isSlideshow = active;
     slideshowBtn.setAttribute("aria-pressed", String(active));
     slideshowBtn.classList.toggle("active", active);
-    slideshowChip.hidden = !active;
   }
 
   // Updates the transition mode used for the slideshow image swap. Unknown

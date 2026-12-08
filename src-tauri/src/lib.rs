@@ -14,6 +14,7 @@ pub(crate) mod settings;
 // (src/slideshow.js) owns the timer, the DOM and the actual playback, so the
 // module is intentionally not wired into any Tauri command yet — suppress
 // the dead-code warnings only for non-test builds where it is unused.
+pub(crate) mod cache_policy;
 #[cfg(test)]
 mod large_profile;
 pub(crate) mod preview;
@@ -135,6 +136,50 @@ fn create_main_window(app: &tauri::App) -> Result<(), String> {
     Ok(())
 }
 
+/// Applies the cache policy at startup: sweeps both cache folders (or clears
+/// them entirely in neverCache mode). Runs before the window is created, so no
+/// files are in use yet — this is where the age/size boundaries are enforced.
+///
+/// Skipped in E2E mode (`TAURI_WEBDRIVER_PORT` set): the embedded-WebDriver
+/// test build must never touch the real user cache. Best effort — a failure
+/// logs and never blocks startup.
+fn apply_cache_policy_on_startup() {
+    // E2E test mode — never touch the real cache.
+    if std::env::var_os("TAURI_WEBDRIVER_PORT").is_some() {
+        return;
+    }
+    let Some(data_dir) = dirs::data_dir() else {
+        return;
+    };
+    let settings = crate::settings::load_settings(&crate::settings::settings_path(&data_dir));
+    let Some(cache_dir) = dirs::cache_dir() else {
+        return;
+    };
+    let thumbs = crate::thumbnails::thumbnails_dir(&cache_dir);
+    let previews = crate::preview::previews_dir(&cache_dir);
+    let _ = crate::cache_policy::apply_policy(&thumbs, &previews, &settings.cache_policy, &[]);
+}
+
+/// Deletes everything in both cache folders on exit (secure/onExit mode).
+/// Called from the window close handler — nothing is in use at that point, so
+/// no files are kept. Best effort: a failure logs and never blocks the close.
+fn clear_cache_on_exit() {
+    let Some(data_dir) = dirs::data_dir() else {
+        return;
+    };
+    let settings = crate::settings::load_settings(&crate::settings::settings_path(&data_dir));
+    if settings.cache_policy.mode != crate::settings::CachePolicyMode::OnExit {
+        return;
+    }
+    let Some(cache_dir) = dirs::cache_dir() else {
+        return;
+    };
+    let thumbs = crate::thumbnails::thumbnails_dir(&cache_dir);
+    let previews = crate::preview::previews_dir(&cache_dir);
+    let _ = crate::cache_policy::clear_folder(&thumbs, &[]);
+    let _ = crate::cache_policy::clear_folder(&previews, &[]);
+}
+
 /// Saves the window size/position/fullscreen state on close.
 ///
 /// Best effort — the close must never be blocked. The save is skipped when
@@ -181,6 +226,9 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Apply the cache policy (age/size sweeps, or a full clear in
+            // neverCache mode) before the window exists — nothing is in use yet.
+            apply_cache_policy_on_startup();
             // Grant asset-protocol access to the thumbnail cache directory so
             // the frontend can render generated thumbnails. Best effort — the
             // ensure_thumbnail command re-grants it on first use as well.
@@ -214,6 +262,9 @@ pub fn run() {
             commands::images::open_images,
             commands::images::scan_folder,
             commands::images::get_startup_paths,
+            commands::cache::get_cache_info,
+            commands::cache::clear_cache,
+            commands::cache::cleanup_cache,
             commands::settings::get_settings,
             commands::settings::save_settings,
             commands::preview::ensure_preview,
@@ -222,6 +273,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 save_window_state_on_close(window);
+                clear_cache_on_exit();
             }
         })
         .run(tauri::generate_context!())

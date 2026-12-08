@@ -32,6 +32,11 @@ vanilla-JS frontend — no frameworks, no TypeScript.
 - **Large images** — images larger than 2560px on the long edge are downscaled
   to a cached preview for fit/below-fit display; the full-resolution image is
   loaded when you zoom in.
+- **Bounded cache** — the disk cache is capped by age and size (Settings → Cache,
+  default 7 days / 256 MB per folder), cleared automatically at startup and after
+  saves; a Secure mode deletes everything on exit, and a Very secure mode keeps no
+  cache at all. The current size per folder is shown in Settings → Cache next to a
+  Clear cache button.
 - **Slideshow mode** — floating pill with play/pause, order (sequential /
   random, no immediate repeats), repeat (once / endless) and a transition
   menu (simple / fade / slide); adjustable interval and transition duration;
@@ -48,7 +53,7 @@ vanilla-JS frontend — no frameworks, no TypeScript.
   half-filled-circle quick-cycle button in the landing screen and viewer
   footer, plus the General tab), customizable highlight color.
 - **Settings** — tabbed preferences window (General / Slideshow /
-  File & Folder / Shortcuts), persisted as JSON in the app data directory.
+  File & Folder / Cache / Shortcuts), persisted as JSON in the app data directory.
 - **Window restore** — window size, position and fullscreen state are
   remembered between launches (best effort, restored before the window is
   shown). Note: on Wayland the window manager places the window, so the

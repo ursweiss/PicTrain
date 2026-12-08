@@ -24,7 +24,10 @@ vi.mock("@tauri-apps/api/core", () => {
         return items;
       }
       if (name === "scan_folder") return items;
-      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "ensure_preview") return null; // small images: serve as-is
       throw new Error(`unexpected command ${name}`);
     }),
@@ -203,11 +206,9 @@ describe("bootstrap", () => {
 
     key(" ");
     expect(slideshowBtn.getAttribute("aria-pressed")).toBe("true");
-    expect(document.querySelector(".viewer-slideshow-chip").hidden).toBe(false);
 
     key(" ");
     expect(slideshowBtn.getAttribute("aria-pressed")).toBe("false");
-    expect(document.querySelector(".viewer-slideshow-chip").hidden).toBe(true);
   });
 
   it("does not toggle the slideshow when Space is pressed on a button", async () => {
@@ -321,7 +322,10 @@ describe("Fullscreen buttons", () => {
           { path: "/photos/c.jpg", name: "c.jpg" },
         ];
       }
-      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "ensure_preview") return null;
       throw new Error(`unexpected command ${name}`);
     });
@@ -425,7 +429,10 @@ describe("Unload images", () => {
           { path: "/photos/c.jpg", name: "c.jpg" },
         ];
       }
-      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "ensure_preview") return null;
       throw new Error(`unexpected command ${name}`);
     });
@@ -529,7 +536,10 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
       if (name === "get_settings") return settings;
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
-      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "ensure_preview") return null; // small images: serve as-is
       if (name === "open_images") {
         if (args && args.paths && args.paths.includes("/missing")) {
@@ -895,7 +905,6 @@ describe("Phase 3: slideshow mode", () => {
 
     key("Escape");
     expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(false);
-    expect(document.querySelector(".viewer-slideshow-chip").hidden).toBe(true);
   });
 
   it("pauses and resumes the engine with the pill play button", async () => {
@@ -1086,7 +1095,10 @@ describe("Theme quick-cycle", () => {
       if (name === "get_settings") return {};
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
-      if (name === "ensure_thumbnail") return `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}`;
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "ensure_preview") return null;
       if (name === "open_images") return [
         { path: "/photos/a.jpg", name: "a.jpg" },

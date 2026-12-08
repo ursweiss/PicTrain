@@ -111,18 +111,16 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
-  it("setSlideshow reflects the state on the button and the chip", () => {
+  it("setSlideshow reflects the state on the button", () => {
     const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     viewer.setSlideshow(true);
     const btn = root.querySelector(".viewer-slideshow");
     expect(btn.getAttribute("aria-pressed")).toBe("true");
     expect(btn.classList.contains("active")).toBe(true);
-    expect(root.querySelector(".viewer-slideshow-chip").hidden).toBe(false);
 
     viewer.setSlideshow(false);
     expect(btn.getAttribute("aria-pressed")).toBe("false");
     expect(btn.classList.contains("active")).toBe(false);
-    expect(root.querySelector(".viewer-slideshow-chip").hidden).toBe(true);
     viewer.destroy();
   });
 

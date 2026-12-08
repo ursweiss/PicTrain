@@ -13,24 +13,82 @@
 
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
 import { icon } from "../icons.js";
-import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX } from "../settings.js";
+import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
 
 const TABS = [
   { id: "general", label: "General" },
   { id: "slideshow", label: "Slideshow" },
   { id: "files", label: "File & Folder" },
+  { id: "cache", label: "Cache" },
   { id: "shortcuts", label: "Shortcuts" },
 ];
 
 const TRANSITIONS = SLIDESHOW_TRANSITIONS;
 
 function cloneSettings(settings) {
+  const cp = settings.cachePolicy ?? {};
   return {
     ...settings,
     slideshow: { ...settings.slideshow },
     folderHandling: { ...settings.folderHandling },
+    cachePolicy: {
+      mode: cp.mode ?? "limited",
+      thumbnails: { ...(cp.thumbnails ?? {}) },
+      previews: { ...(cp.previews ?? {}) },
+    },
     shortcuts: { ...settings.shortcuts },
   };
+}
+
+/** Human-readable byte size for the cache info line (B / KB / MB / GB). */
+export function formatCacheBytes(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return "0 B";
+  if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${Math.floor(n)} B`;
+}
+
+/** Formats the per-folder info line, e.g. "Thumbnails cache: 256 KB (12 files)". */
+export function formatCacheInfoLine(label, info) {
+  const bytes = Number(info?.bytes);
+  const files = Number(info?.files);
+  if (!Number.isFinite(bytes) || !Number.isFinite(files)) return `${label} cache: —`;
+  const plural = files === 1 ? "file" : "files";
+  return `${label} cache: ${formatCacheBytes(bytes)} (${files} ${plural})`;
+}
+
+/** One folder section (Thumbnails / Previews) of the Cache tab markup. */
+function cacheFolderMarkup(folderKey, label, folder) {
+  const age = (folder?.maxAgeHours ?? null) != null ? ageToDisplay(folder.maxAgeHours) : null;
+  const size = (folder?.maxSizeBytes ?? null) != null ? sizeToDisplay(folder.maxSizeBytes) : null;
+  const ageValue = age ? String(age.value) : "";
+  const sizeValue = size ? String(size.value) : "";
+  const ageUnit = age ? age.unit : "unlimited";
+  const sizeUnit = size ? size.unit : "unlimited";
+  return `
+    <fieldset class="settings-field settings-cache-folder" data-folder="${folderKey}">
+      <legend class="settings-label">${label}</legend>
+      <div class="settings-cache-row">
+        <span class="settings-cache-field-label" id="cache-age-${folderKey}-label">Age limit</span>
+        <input type="number" class="settings-cache-age" min="1" step="1" value="${ageValue}" ${age ? "" : "disabled"} aria-labelledby="cache-age-${folderKey}-label" />
+        <select class="settings-cache-age-unit" aria-label="${label} age limit unit">
+          <option value="h" ${ageUnit === "h" ? "selected" : ""}>hours</option>
+          <option value="d" ${ageUnit === "d" ? "selected" : ""}>days</option>
+          <option value="unlimited" ${ageUnit === "unlimited" ? "selected" : ""}>Unlimited</option>
+        </select>
+      </div>
+      <div class="settings-cache-row">
+        <span class="settings-cache-field-label" id="cache-size-${folderKey}-label">Size limit</span>
+        <input type="number" class="settings-cache-size" min="1" step="1" value="${sizeValue}" ${size ? "" : "disabled"} aria-labelledby="cache-size-${folderKey}-label" />
+        <select class="settings-cache-size-unit" aria-label="${label} size limit unit">
+          <option value="mb" ${sizeUnit === "mb" ? "selected" : ""}>MB</option>
+          <option value="gb" ${sizeUnit === "gb" ? "selected" : ""}>GB</option>
+          <option value="unlimited" ${sizeUnit === "unlimited" ? "selected" : ""}>Unlimited</option>
+        </select>
+      </div>
+    </fieldset>`;
 }
 
 function modalMarkup(state) {
@@ -41,6 +99,8 @@ function modalMarkup(state) {
   const repeat = s.slideshow.repeat === "endless" ? "endless" : "once";
   const transition = s.slideshow.transition || "simple";
   const theme = ["light", "dark", "system"].includes(s.theme) ? s.theme : "system";
+  const cacheMode = ["limited", "onExit", "neverCache"].includes(s.cachePolicy?.mode) ? s.cachePolicy.mode : "limited";
+  const cacheFolder = (key) => s.cachePolicy?.[key] ?? { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 };
 
   return `
   <div class="settings-modal-backdrop" data-role="backdrop">
@@ -126,6 +186,24 @@ function modalMarkup(state) {
             <label class="settings-radio"><input type="radio" name="folderHandling-replace" value="add" ${!replace ? "checked" : ""} /> Add to the current list</label>
           </fieldset>
         </section>
+        <section class="settings-pane" data-pane="cache" role="tabpanel" hidden>
+          <fieldset class="settings-field settings-cache-mode">
+            <legend class="settings-label">Cache behavior</legend>
+            <label class="settings-radio settings-cache-mode-option"><input type="radio" name="cache-mode" value="limited" ${cacheMode === "limited" ? "checked" : ""} /> <span class="settings-cache-mode-text"><span class="settings-cache-mode-label">Fast (default)</span> <span class="settings-cache-mode-desc">Bounded on-disk cache — thumbnails and previews load instantly from disk.</span></span></label>
+            <label class="settings-radio settings-cache-mode-option"><input type="radio" name="cache-mode" value="onExit" ${cacheMode === "onExit" ? "checked" : ""} /> <span class="settings-cache-mode-text"><span class="settings-cache-mode-label">Secure</span> <span class="settings-cache-mode-desc">Bounded on-disk cache, wiped when the app closes — nothing survives a session.</span></span></label>
+            <label class="settings-radio settings-cache-mode-option"><input type="radio" name="cache-mode" value="neverCache" ${cacheMode === "neverCache" ? "checked" : ""} /> <span class="settings-cache-mode-text"><span class="settings-cache-mode-label">Very secure (slow)</span> <span class="settings-cache-mode-desc">Nothing on disk — thumbnails are generated in memory and previews come from the original image.</span></span></label>
+          </fieldset>
+          <div class="settings-cache-limits" ${cacheMode === "neverCache" ? 'hidden' : ''}>
+            ${cacheFolderMarkup("thumbnails", "Thumbnails", cacheFolder("thumbnails"))}
+            ${cacheFolderMarkup("previews", "Previews", cacheFolder("previews"))}
+          </div>
+          <div class="settings-cache-info" aria-live="polite">
+            <div class="settings-cache-info-line" data-folder="thumbnails">Thumbnails cache: —</div>
+            <div class="settings-cache-info-line" data-folder="previews">Previews cache: —</div>
+          </div>
+          <button type="button" class="btn-secondary settings-clear-cache">Clear cache</button>
+          <p class="settings-cache-error" role="alert" hidden></p>
+        </section>
         <section class="settings-pane" data-pane="shortcuts" role="tabpanel" hidden>
           <div class="shortcuts-list" role="list"></div>
           <div class="settings-conflicts" role="alert" hidden></div>
@@ -146,6 +224,16 @@ function modalMarkup(state) {
         <div class="settings-confirm-actions">
           <button type="button" class="btn-secondary" data-action="keep">Keep editing</button>
           <button type="button" class="btn-danger" data-action="discard">Discard changes</button>
+        </div>
+      </div>
+    </div>
+    <div class="settings-confirm settings-cache-clear-confirm" role="alertdialog" aria-modal="true" aria-label="Clear cache" hidden>
+      <div class="settings-confirm-dialog">
+        <p class="settings-confirm-title">Clear cache</p>
+        <p class="settings-confirm-text">Delete all cached thumbnails and previews? Images currently on screen are kept; they will be regenerated when needed.</p>
+        <div class="settings-confirm-actions">
+          <button type="button" class="btn-secondary" data-action="keep">Keep cache</button>
+          <button type="button" class="btn-danger" data-action="clear">Clear cache</button>
         </div>
       </div>
     </div>
@@ -197,8 +285,9 @@ function shortcutsMarkup(state) {
  *
  * Returns `{ destroy(), getSettings(), getShortcuts() }`.
  */
-export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel } = {}) {
+export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache } = {}) {
   if (!root) throw new Error("Missing settings modal root element");
+  const options = { fetchCacheInfo, onClearCache };
 
   const state = {
     settings: cloneSettings(settings),
@@ -231,6 +320,14 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   // --- Dirty tracking ----------------------------------------------------------
   // Snapshots of the initial values; compared on close so the user is warned
   // before unsaved changes are discarded. Apply resets the snapshot.
+  function cloneCachePolicy(cp) {
+    return {
+      mode: cp?.mode ?? "limited",
+      thumbnails: { ...(cp?.thumbnails ?? {}) },
+      previews: { ...(cp?.previews ?? {}) },
+    };
+  }
+
   function normalizeShortcuts(map) {
     const out = {};
     for (const cmd of COMMANDS) {
@@ -249,6 +346,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       restoreWindowSizePosition: state.settings.restoreWindowSizePosition,
       slideshow: { ...state.settings.slideshow },
       folderHandling: { ...state.settings.folderHandling },
+      cachePolicy: cloneCachePolicy(state.settings.cachePolicy),
     };
   }
 
@@ -267,6 +365,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     }
     if (JSON.stringify(cur.slideshow) !== JSON.stringify(initialSettings.slideshow)) return true;
     if (JSON.stringify(cur.folderHandling) !== JSON.stringify(initialSettings.folderHandling)) return true;
+    if (JSON.stringify(cur.cachePolicy) !== JSON.stringify(initialSettings.cachePolicy)) return true;
     const curShortcuts = normalizeShortcuts(state.shortcuts);
     for (const cmd of COMMANDS) {
       if (JSON.stringify(curShortcuts[cmd.id] ?? []) !== JSON.stringify(initialShortcuts[cmd.id] ?? [])) return true;
@@ -287,6 +386,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       pane.hidden = !active;
     }
     if (tabId === "shortcuts") renderShortcuts();
+    if (tabId === "cache") refreshCacheInfo();
   }
 
   for (const tab of tabs) {
@@ -404,6 +504,225 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   for (const radio of replaceRadios) {
     radio.addEventListener("change", () => {
       state.settings.folderHandling.replace = radio.value === "replace";
+    });
+  }
+
+  // --- Cache tab -----------------------------------------------------------
+  // Display units (h/d, mb/gb) are local to the modal — settings store base
+  // units (hours, bytes) plus the mode. The stored value is never rounded by
+  // display logic; inputs carry up to two decimals so a mid-session unit
+  // switch round-trips exactly.
+  const cacheLimits = root.querySelector(".settings-cache-limits");
+  const cacheModeRadios = [...root.querySelectorAll('input[name="cache-mode"]')];
+  const cacheError = root.querySelector(".settings-cache-error");
+  const cacheClearBtn = root.querySelector(".settings-clear-cache");
+  const cacheClearConfirmBox = root.querySelector(".settings-cache-clear-confirm");
+  const cacheClearKeepBtn = cacheClearConfirmBox?.querySelector('[data-action="keep"]');
+  const cacheClearConfirmBtn = cacheClearConfirmBox?.querySelector('[data-action="clear"]');
+  const cacheInfoLines = [...root.querySelectorAll(".settings-cache-info-line")];
+  const cacheDisplayUnits = { thumbnails: {}, previews: {} };
+
+  function folderState(folderKey) {
+    return state.settings.cachePolicy[folderKey];
+  }
+
+  function hideCacheError() {
+    if (cacheError) cacheError.hidden = true;
+  }
+
+  function showCacheError(message) {
+    if (!cacheError) return;
+    cacheError.textContent = message;
+    cacheError.hidden = false;
+  }
+
+  // Derives the initial display unit for a field (same rule as restore).
+  function initialCacheDisplayUnit(kind, rawValue) {
+    if (rawValue == null || !Number.isFinite(rawValue) || rawValue <= 0) return "unlimited";
+    const display = kind === "age" ? ageToDisplay(rawValue) : sizeToDisplay(rawValue);
+    return display ? display.unit : "unlimited";
+  }
+
+  function displayValueFor(kind, rawValue, unit) {
+    if (rawValue == null || !Number.isFinite(rawValue) || rawValue <= 0) return "";
+    if (kind === "age") {
+      const v = unit === "d" ? rawValue / 24 : rawValue;
+      return String(Math.round(v * 100) / 100);
+    }
+    const v = unit === "gb" ? rawValue / (1024 * 1024 * 1024) : rawValue / (1024 * 1024);
+    return String(Math.round(v * 100) / 100);
+  }
+
+  function currentUnit(folderKey, kind) {
+    const stored = cacheDisplayUnits[folderKey]?.[kind];
+    if (stored && stored !== "unlimited") return stored;
+    const rawValue = folderState(folderKey)[kind === "age" ? "maxAgeHours" : "maxSizeBytes"];
+    const derived = initialCacheDisplayUnit(kind, rawValue);
+    // Always return a real unit — "unlimited" is a state, not a display.
+    return derived === "unlimited" ? (kind === "age" ? "d" : "mb") : derived;
+  }
+
+  function syncCacheInput(folderKey, kind) {
+    const folder = root.querySelector(`fieldset[data-folder="${folderKey}"]`);
+    const input = folder.querySelector(kind === "age" ? ".settings-cache-age" : ".settings-cache-size");
+    const unitSelect = folder.querySelector(kind === "age" ? ".settings-cache-age-unit" : ".settings-cache-size-unit");
+    const field = kind === "age" ? "maxAgeHours" : "maxSizeBytes";
+    const rawValue = folderState(folderKey)[field];
+    let unit = currentUnit(folderKey, kind);
+    if (rawValue == null || !Number.isFinite(rawValue) || rawValue <= 0) {
+      unit = "unlimited"; // stored as unlimited → display must agree
+      input.value = "";
+      unitSelect.value = "unlimited";
+      input.disabled = true;
+    } else {
+      unitSelect.value = unit;
+      input.disabled = false;
+      // Re-render only when the user is not actively typing in this field.
+      if (document.activeElement !== input) {
+        input.value = displayValueFor(kind, rawValue, unit);
+      }
+    }
+    cacheDisplayUnits[folderKey] = { ...(cacheDisplayUnits[folderKey] ?? {}), [kind]: unit };
+  }
+
+  function setCacheField(folderKey, kind, value) {
+    folderState(folderKey)[kind === "age" ? "maxAgeHours" : "maxSizeBytes"] = value;
+  }
+
+  function onCacheValueInput(folderKey, kind) {
+    const folder = root.querySelector(`fieldset[data-folder="${folderKey}"]`);
+    const input = folder.querySelector(kind === "age" ? ".settings-cache-age" : ".settings-cache-size");
+    const unitSelect = folder.querySelector(kind === "age" ? ".settings-cache-age-unit" : ".settings-cache-size-unit");
+    const raw = input.value.trim();
+    if (raw === "") { // empty field = unlimited, and the select must agree
+      setCacheField(folderKey, kind, null);
+      cacheDisplayUnits[folderKey] = { ...(cacheDisplayUnits[folderKey] ?? {}), [kind]: "unlimited" };
+      unitSelect.value = "unlimited";
+      input.disabled = true;
+      hideCacheError();
+      return;
+    }
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) { // unusable value → treat as unlimited
+      setCacheField(folderKey, kind, null);
+      cacheDisplayUnits[folderKey] = { ...(cacheDisplayUnits[folderKey] ?? {}), [kind]: "unlimited" };
+      unitSelect.value = "unlimited";
+      input.disabled = true;
+      hideCacheError();
+      return;
+    }
+    // A typed value overrides the "unlimited" display state — a real unit must be active.
+    const unit = currentUnit(folderKey, kind); // never "unlimited" after the fix above
+    unitSelect.value = unit;
+    const value = kind === "age" ? ageFromDisplay(n, unit) : sizeFromDisplay(n, unit);
+    setCacheField(folderKey, kind, value);
+    cacheDisplayUnits[folderKey] = { ...(cacheDisplayUnits[folderKey] ?? {}), [kind]: unit };
+    hideCacheError();
+  }
+
+  function onCacheUnitChange(folderKey, kind) {
+    const folder = root.querySelector(`fieldset[data-folder="${folderKey}"]`);
+    const input = folder.querySelector(kind === "age" ? ".settings-cache-age" : ".settings-cache-size");
+    const unitSelect = folder.querySelector(kind === "age" ? ".settings-cache-age-unit" : ".settings-cache-size-unit");
+    const unit = unitSelect.value; // explicit choice: 'h'|'d' / 'mb'|'gb' / 'unlimited'
+    cacheDisplayUnits[folderKey] = { ...(cacheDisplayUnits[folderKey] ?? {}), [kind]: unit };
+    if (unit === "unlimited") {
+      setCacheField(folderKey, kind, null);
+      input.value = "";
+      input.disabled = true;
+      hideCacheError();
+      return;
+    }
+    // Switching to a unit: keep the stored value if set, otherwise seed with the app default
+    // (7 days / 256 MiB) so switching to a unit never implies "no limit".
+    const field = kind === "age" ? "maxAgeHours" : "maxSizeBytes";
+    if (folderState(folderKey)[field] == null || !Number.isFinite(Number(folderState(folderKey)[field])) || Number(folderState(folderKey)[field]) <= 0) {
+      setCacheField(folderKey, kind, kind === "age" ? 168 : 256 * 1024 * 1024);
+    }
+    input.disabled = false;
+    // Refresh the display to exactly what will be stored (exact in any unit).
+    input.value = displayValueFor(kind, folderState(folderKey)[field], unit);
+    hideCacheError();
+  }
+
+  for (const folderKey of ["thumbnails", "previews"]) {
+    const folderRoot = root.querySelector(`fieldset[data-folder="${folderKey}"]`);
+    for (const kind of ["age", "size"]) {
+      const input = folderRoot.querySelector(kind === "age" ? ".settings-cache-age" : ".settings-cache-size");
+      const unitSelect = folderRoot.querySelector(kind === "age" ? ".settings-cache-age-unit" : ".settings-cache-size-unit");
+      input.addEventListener("input", () => onCacheValueInput(folderKey, kind));
+      input.addEventListener("change", () => { onCacheValueInput(folderKey, kind); syncCacheInput(folderKey, kind); });
+      unitSelect.addEventListener("change", () => onCacheUnitChange(folderKey, kind));
+    }
+  }
+
+  // Mode radios: hide the limits section in neverCache mode; switching back to a
+  // limited mode restores them (the stored values are kept).
+  for (const radio of cacheModeRadios) {
+    radio.addEventListener("change", () => {
+      state.settings.cachePolicy.mode = radio.value;
+      if (cacheLimits) cacheLimits.hidden = radio.value === "neverCache";
+      hideCacheError();
+    });
+  }
+
+  function cacheFolderIsValid(folderKey) {
+    const folder = folderState(folderKey);
+    const age = Number(folder?.maxAgeHours);
+    const size = Number(folder?.maxSizeBytes);
+    return (Number.isFinite(age) && age > 0) || (Number.isFinite(size) && size > 0);
+  }
+
+  function validateCachePolicy() {
+    if (state.settings.cachePolicy.mode === "neverCache") return true; // no limits needed
+    const labels = { thumbnails: "Thumbnails", previews: "Previews" };
+    for (const folderKey of ["thumbnails", "previews"]) {
+      if (!cacheFolderIsValid(folderKey)) {
+        showCacheError(`Set at least one limit for the ${labels[folderKey]} cache (age or size) — or switch to never cache.`);
+        return false;
+      }
+    }
+    hideCacheError();
+    return true;
+  }
+
+  async function refreshCacheInfo() {
+    if (!options.fetchCacheInfo) return; // tests may render without the callback — lines stay "—"
+    let info = null;
+    try {
+      info = await options.fetchCacheInfo();
+    } catch {
+      return; // keep the previous lines on a transient failure
+    }
+    for (const line of cacheInfoLines) {
+      const folder = line.dataset.folder; // "thumbnails" | "previews"
+      const label = folder === "thumbnails" ? "Thumbnails" : "Previews";
+      line.textContent = formatCacheInfoLine(label, info?.[folder]);
+    }
+  }
+
+  function showCacheClearConfirm() {
+    if (cacheClearConfirmBox) cacheClearConfirmBox.hidden = false;
+    if (cacheClearKeepBtn) cacheClearKeepBtn.focus();
+  }
+
+  function hideCacheClearConfirm() {
+    if (cacheClearConfirmBox) cacheClearConfirmBox.hidden = true;
+  }
+
+  if (cacheClearBtn) {
+    cacheClearBtn.addEventListener("click", () => showCacheClearConfirm());
+  }
+  if (cacheClearKeepBtn) {
+    cacheClearKeepBtn.addEventListener("click", () => hideCacheClearConfirm());
+  }
+  if (cacheClearConfirmBtn) {
+    cacheClearConfirmBtn.addEventListener("click", async () => {
+      hideCacheClearConfirm();
+      if (options.onClearCache) {
+        try { await options.onClearCache(); } catch { /* the callback surfaces errors itself */ }
+      }
+      await refreshCacheInfo(); // re-read after clearing (best effort)
     });
   }
 
@@ -636,6 +955,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
           showConflictsConfirm(conflicts);
           return;
         }
+        if (!validateCachePolicy()) return; // keep the modal open, inline hint shown
         // The changes are being saved — the current state is the new baseline.
         resetSnapshot();
         if (onApply) await onApply(getSettings(), getShortcuts());
@@ -644,6 +964,11 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
         if (conflicts.length > 0) {
           // A conflict must be resolved before saving — only Close is offered.
           showConflictsConfirm(conflicts);
+          return;
+        }
+        if (!validateCachePolicy()) {
+          // Keep the modal open on a cache-policy problem — do not close.
+          setActiveTab("cache");
           return;
         }
         close(true);

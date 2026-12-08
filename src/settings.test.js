@@ -10,6 +10,10 @@ import {
   themeButtonLabel,
   SLIDESHOW_TRANSITIONS,
   transitionLabel,
+  ageToDisplay,
+  sizeToDisplay,
+  ageFromDisplay,
+  sizeFromDisplay,
 } from "./settings.js";
 
 describe("DEFAULT_SETTINGS", () => {
@@ -26,6 +30,11 @@ describe("DEFAULT_SETTINGS", () => {
       repeat: "once",
     });
     expect(DEFAULT_SETTINGS.folderHandling).toEqual({ recursive: false, replace: true });
+    expect(DEFAULT_SETTINGS.cachePolicy).toEqual({
+      mode: "limited",
+      thumbnails: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
+      previews: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
+    });
   });
 });
 
@@ -100,6 +109,38 @@ describe("mergeSettings", () => {
     const merged = mergeSettings({ folderHandling: { recursive: true, replace: "yes" } });
     expect(merged.folderHandling.recursive).toBe(true);
     expect(merged.folderHandling.replace).toBe(true); // invalid -> default
+  });
+
+  it("validates the cache policy mode and folders", () => {
+    const merged = mergeSettings({ cachePolicy: { mode: "onExit", thumbnails: { maxAgeHours: 48 } } });
+    expect(merged.cachePolicy.mode).toBe("onExit");
+    // Absent fields fall back to the default folder policy.
+    expect(merged.cachePolicy.thumbnails).toEqual({ maxAgeHours: 48, maxSizeBytes: 256 * 1024 * 1024 });
+    expect(merged.cachePolicy.previews).toEqual({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 });
+  });
+
+  it("treats explicit null limits as unlimited and requires at least one limit per folder", () => {
+    const merged = mergeSettings({ cachePolicy: { mode: "limited", thumbnails: { maxAgeHours: null, maxSizeBytes: null } } });
+    // Invalid folder (no limit set) → default policy for that folder.
+    expect(merged.cachePolicy.thumbnails).toEqual({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 });
+    // One limit set keeps the explicit null for the other field.
+    const one = mergeSettings({ cachePolicy: { mode: "limited", thumbnails: { maxAgeHours: null, maxSizeBytes: 1024 } } });
+    expect(one.cachePolicy.thumbnails).toEqual({ maxAgeHours: null, maxSizeBytes: 1024 });
+  });
+
+  it("falls back to the default mode for unknown values", () => {
+    expect(mergeSettings({ cachePolicy: { mode: "banana" } }).cachePolicy.mode).toBe("limited");
+    expect(mergeSettings({ cachePolicy: { mode: "neverCache" } }).cachePolicy.mode).toBe("neverCache");
+  });
+
+  it("keeps stored limits in neverCache mode (they are ignored, not erased)", () => {
+    const merged = mergeSettings({ cachePolicy: { mode: "neverCache", thumbnails: { maxAgeHours: null, maxSizeBytes: null } } });
+    expect(merged.cachePolicy.thumbnails).toEqual({ maxAgeHours: null, maxSizeBytes: null });
+  });
+
+  it("treats invalid numbers as defaults, never silently unlimited", () => {
+    const merged = mergeSettings({ cachePolicy: { mode: "limited", thumbnails: { maxAgeHours: "banana" } } });
+    expect(merged.cachePolicy.thumbnails.maxAgeHours).toBe(168);
   });
 });
 
@@ -264,5 +305,49 @@ describe("themeIcon / themeName / themeButtonLabel", () => {
     expect(themeButtonLabel("system")).toBe("Theme: System — click to switch to Light");
     expect(themeButtonLabel("light")).toBe("Theme: Light — click to switch to Dark");
     expect(themeButtonLabel("dark")).toBe("Theme: Dark — click to switch to System");
+  });
+});
+
+describe("cache policy unit conversion helpers", () => {
+  it("ageToDisplay shows days only for whole-day values, otherwise hours", () => {
+    expect(ageToDisplay(168)).toEqual({ value: 7, unit: "d" }); // whole days → days
+    expect(ageToDisplay(24)).toEqual({ value: 1, unit: "d" }); // whole day → days
+    expect(ageToDisplay(48)).toEqual({ value: 2, unit: "d" }); // whole days → days
+    expect(ageToDisplay(12)).toEqual({ value: 12, unit: "h" }); // not whole days → hours
+    expect(ageToDisplay(5)).toEqual({ value: 5, unit: "h" }); // odd hours → hours
+    expect(ageToDisplay(null)).toBeNull(); // unlimited → null
+    expect(ageToDisplay(0)).toBeNull(); // non-positive → null
+  });
+
+  it("sizeToDisplay shows GB only for whole GiB, otherwise MB", () => {
+    expect(sizeToDisplay(2 * 1024 * 1024 * 1024)).toEqual({ value: 2, unit: "gb" }); // whole GiB → GB
+    expect(sizeToDisplay(1024 * 1024 * 1024)).toEqual({ value: 1, unit: "gb" }); // exact 1 GiB → GB
+    expect(sizeToDisplay(256 * 1024 * 1024)).toEqual({ value: 256, unit: "mb" }); // not whole GiB → MB
+    expect(sizeToDisplay(1500 * 1024 * 1024)).toEqual({ value: 1500, unit: "mb" }); // odd → MB (no rounding down of real values)
+    expect(sizeToDisplay(null)).toBeNull(); // unlimited → null
+    expect(sizeToDisplay(0)).toBeNull(); // non-positive → null
+  });
+
+  it("ageFromDisplay and sizeFromDisplay convert display values back to base units", () => {
+    expect(ageFromDisplay(7, "d")).toBe(168); // days → hours
+    expect(ageFromDisplay(12, "h")).toBe(12); // hours → hours
+    expect(ageFromDisplay(1, "d")).toBe(24); // one day → 24 h
+    expect(ageFromDisplay(0, "d")).toBeNull(); // non-positive → unlimited (null)
+    expect(sizeFromDisplay(2, "gb")).toBe(2 * 1024 * 1024 * 1024); // GB → bytes
+    expect(sizeFromDisplay(256, "mb")).toBe(256 * 1024 * 1024); // MB → bytes
+    expect(sizeFromDisplay(0, "mb")).toBeNull(); // non-positive → null
+  });
+
+  it("display round-trips: display → base → display is stable for app-written values", () => {
+    // Ages written by the modal are whole hours (display: days or hours).
+    for (const h of [5, 12, 24, 168]) {
+      const display = ageToDisplay(h);
+      expect(ageFromDisplay(display.value, display.unit)).toBe(h);
+    }
+    // Sizes written by the modal are whole MB or GiB (tiny byte values display as a floor of 1 MB by design).
+    for (const b of [256 * 1024 * 1024, 2 * 1024 * 1024 * 1024]) {
+      const display = sizeToDisplay(b);
+      expect(sizeFromDisplay(display.value, display.unit)).toBe(b);
+    }
   });
 });

@@ -374,8 +374,14 @@ function toggleThumbnails() {
 async function resolveThumbUrl(item) {
   if (!item || !item.path) return null;
   try {
-    const cachePath = await invoke("ensure_thumbnail", { path: item.path });
-    return convertFileSrc(cachePath);
+    const result = await invoke("ensure_thumbnail", { path: item.path });
+    // Disk mode returns a cache path (rendered through the asset protocol);
+    // neverCache mode returns an in-memory data URI instead.
+    if (result && typeof result === "object") {
+      if (result.dataUri) return result.dataUri;
+      if (result.path) return convertFileSrc(result.path);
+    }
+    return null;
   } catch {
     return null;
   }
@@ -572,6 +578,13 @@ async function applyAndPersist(localSettings, localShortcuts) {
   try {
     await saveSettings(merged);
     settings = merged;
+    // Apply the boundaries right away (best effort — a failure never blocks
+    // the save; it is logged and ignored, like any hygiene sweep).
+    try {
+      await invoke("cleanup_cache", { keepSources: state.items.map((i) => i.path) });
+    } catch (err) {
+      console.warn("cache cleanup failed:", err instanceof Error ? err.message : String(err));
+    }
     if (slideshow) {
       slideshow.setSettings({
         intervalMs: intervalSecondsToMs(settings.slideshow.interval),
@@ -611,6 +624,21 @@ function openSettingsModal() {
       modalOpen = false;
       modal = null;
       await applyAndPersist(localSettings, localShortcuts);
+    },
+    fetchCacheInfo: async () => {
+      try {
+        return await invoke("get_cache_info");
+      } catch {
+        return null; // keep the "—" lines on a transient failure
+      }
+    },
+    onClearCache: async () => {
+      // Clear the cache but keep files for images currently on screen.
+      try {
+        await invoke("clear_cache", { keepSources: state.items.map((i) => i.path) });
+      } catch (err) {
+        showError(err instanceof Error ? err.message : String(err));
+      }
     },
     onCancel: () => {
       modalOpen = false;

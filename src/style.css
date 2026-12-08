@@ -410,26 +410,6 @@ html[data-theme="light"] .viewer-bar {
   text-overflow: ellipsis;
 }
 
-.viewer-slideshow-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--highlight);
-  border: 1px solid var(--highlight);
-  border-radius: 999px;
-  padding: 0.15rem 0.6rem;
-  white-space: nowrap;
-}
-
-.viewer-slideshow-chip svg {
-  width: 12px;
-  height: 12px;
-  flex-shrink: 0;
-}
-
 .viewer-controls {
   display: flex;
   align-items: center;
@@ -1135,6 +1115,157 @@ html[data-theme="light"] .viewer-thumbnails {
   display: block;
 }
 
+/* --- Cache tab --------------------------------------------------- */
+.settings-cache-limits[hidden] {
+  display: none;
+}
+
+.settings-cache-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* Mode options carry a one-line description — stack label + detail in the
+   text column (the grid keeps exactly two children: radio + wrapper). */
+.settings-cache-mode-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.6rem;
+  align-items: start;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.settings-cache-mode-option:hover {
+  background: var(--bg-alt);
+}
+
+.settings-cache-mode-option input[type="radio"] {
+  accent-color: var(--highlight);
+  width: 16px;
+  height: 16px;
+  margin-top: 0.2rem;
+}
+
+.settings-cache-mode-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.settings-cache-mode-label {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.settings-cache-mode-desc {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* Per-folder limit rows (Thumbnails / Previews). */
+.settings-cache-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.settings-cache-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.settings-cache-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.settings-cache-field-label {
+  min-width: 76px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.settings-cache-age,
+.settings-cache-size {
+  width: 90px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--fg);
+  padding: 0.35rem 0.45rem;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-cache-age:focus,
+.settings-cache-size:focus {
+  outline: 2px solid var(--highlight);
+  outline-offset: -1px;
+}
+
+.settings-cache-age:disabled,
+.settings-cache-size:disabled {
+  opacity: 0.55;
+}
+
+/* Unit selects reuse the transition-select styling so they match. */
+.settings-cache-age-unit,
+.settings-cache-size-unit {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0.35rem 1.7rem 0.35rem 0.5rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  color: var(--fg);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.settings-cache-age-unit:focus,
+.settings-cache-size-unit:focus {
+  outline: 2px solid var(--highlight);
+  outline-offset: 1px;
+}
+
+.settings-cache-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.settings-cache-info-line {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.settings-cache-error {
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #7f1d1d;
+  border-radius: 8px;
+  background: #3b1520;
+  color: #ffd7de;
+  font-size: 0.82rem;
+}
+
+.settings-cache-error[hidden] {
+  display: none;
+}
+
+.settings-clear-cache {
+  align-self: flex-start;
+}
+
 .settings-conflicts {
   padding: 0.55rem 0.75rem;
   border: 1px solid #7f1d1d;
@@ -1144,7 +1275,8 @@ html[data-theme="light"] .viewer-thumbnails {
   font-size: 0.85rem;
 }
 
-html[data-theme="light"] .settings-conflicts {
+html[data-theme="light"] .settings-conflicts,
+html[data-theme="light"] .settings-cache-error {
   background: #fff1f2;
   color: #7f1d1d;
 }

@@ -11,32 +11,33 @@ no TypeScript.
 src/ (frontend, Vanilla JS)          src-tauri/ (backend, Rust)
 ────────────────────────────         ────────────────────────────────
 main.js          bootstrap + wiring   lib.rs         app entry, CLI args,
-                  (theme, drag & drop,                  command surface
-                   keyboard, CLI)
+                  (theme, drag & drop,                  command surface + startup sweep /
+                   keyboard, CLI)                       exit clear on close
 state.js         pure list/index       image_list.rs  folder scan, natural sort
                   state (wrap-around)                  (pure)
 settings.js      defaults + merge      settings.rs    settings model + JSON
                   + theme application                  persistence (pure)
-shortcuts.js     keybinding engine      slideshow.rs   slideshow rules (pure,
+shortcuts.js     keybinding engine     slideshow.rs   slideshow rules (pure,
                   (pure)                                not wired to a command)
-slideshow.js     slideshow engine      thumbnails.rs   thumbnail gen + disk
+slideshow.js     slideshow engine     thumbnails.rs   thumbnail gen + disk
                   (interval/order/                        cache (pure)
                   repeat/timer)        preview.rs      large-image preview gen
-viewer.js        image load, fit/zoom,                   window_state.rs  window state save/load
-                  fullscreen, arrows
-thumbnails.js    lazy thumbnail strip                   (pure)
-components/      DOM components:       commands/       thin #[tauri::command]
-  landing.js       landing screen                        wrappers over the pure
-  overlay.js      activity bar + chrome      logic — async + spawn_blocking
-  settings-modal.js  tabbed settings                     for heavy commands
-  slideshow-pill.js  floating pill
-style.css       themes, chrome, layout
+viewer.js        image load, fit/zoom cache_policy.rs   cache sweeps/clearing
+                  fullscreen, arrows     + stats (pure) — shared by the commands
+thumbnails.js    lazy thumbnail strip   and the startup sweep in lib.rs
+components/      DOM components:       window_state.rs  window state save/load
+  landing.js       landing screen                       (pure)
+  overlay.js      activity bar + chrome commands/       thin #[tauri::command]
+  settings-modal.js  tabbed settings (General /            wrappers over the pure
+                     Slideshow / File & Folder / Cache       logic — async + spawn_blocking
+                     / Shortcuts)                        for heavy commands
+  slideshow-pill.js  floating pill     style.css       themes, chrome, layout
 ```
 
 **Pure logic stays free of Tauri/I/O** so it can be unit-tested without a
 webview: `state.js`, `settings.js`, `shortcuts.js`, `slideshow.js` (frontend);
 `image_list.rs`, `settings.rs`, `slideshow.rs`, `thumbnails.rs`,
-`preview.rs`, `window_state.rs` (backend). DOM/Tauri-touching code lives in
+`preview.rs`, `cache_policy.rs`, `window_state.rs` (backend). DOM/Tauri-touching code lives in
 `main.js` and the `components/` modules (frontend) and in `commands/` (backend).
 
 ## State flow
@@ -130,8 +131,10 @@ main thread is never blocked:
 | `scan_folder` | `{ path }` → `Vec<{ path, name }>` | folder scan + natural sort |
 | `get_startup_paths` | `[]` → `string[]` | — |
 | `get_settings` / `save_settings` | `{ settings }` | — |
-| `ensure_thumbnail` | `{ path }` → `string` (cache path) | image decode + resize + disk write |
+| `ensure_thumbnail` | `{ path }` → `{ path } \| { dataUri }` | image decode + resize (+ disk write) |
 | `ensure_preview` | `{ path }` → `{ path, width, height } \| null` | image decode + resize + disk write |
+| `get_cache_info` | — → per-folder bytes + files | folder scan (cheap) |
+| `clear_cache` / `cleanup_cache` | optional `{ keepSources }` → bytes/files removed | file delete + folder scan |
 
 The frontend calls these through `@tauri-apps/api`'s `invoke`, wrapped in
 `try/catch` with a user-visible fallback (`showError()` in `main.js`).
@@ -141,7 +144,9 @@ The frontend calls these through `@tauri-apps/api`'s `invoke`, wrapped in
 Both are generated and cached on disk in the app cache directory
 (`<cache_dir>/pictrain/thumbnails/` and `<cache_dir>/pictrain/previews/`),
 keyed by the source path hash + modification time (+ target size for
-previews). Stale variants are swept on regeneration.
+previews). Stale variants are swept on regeneration, and the whole cache is
+bounded by age/size limits (see `cachePolicy` in [settings.md](settings.md)) —
+applied at startup and after every settings save, with files for images on screen kept. In `neverCache` mode nothing is written (thumbnails are returned as in-memory data URIs and previews come from the original image); in `onExit` mode the cache is additionally wiped on window close.
 
 - **Thumbnails** (`thumbnails.rs`): generated at a target height of 160px
   (never upscaled); the frontend renders only the visible window of the

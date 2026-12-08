@@ -25,6 +25,7 @@ moves through the three themes and persists the choice immediately.
 | `restoreWindowSizePosition` | boolean | `true` | — | Save/restore window size, position & fullscreen state |
 | `slideshow` | object | see below | — | Slideshow defaults |
 | `folderHandling` | object | see below | — | Folder handling defaults |
+| `cachePolicy` | object | see below | — | Cache cleanup policy (mode + per-folder age/size limits) |
 | `shortcuts` | object | `{}` | — | Command id → list of bindings (see below) |
 
 ### `theme`
@@ -89,10 +90,55 @@ are re-applied on every save.
 | `recursive` | boolean | `false` | — | Include images in subfolders when scanning folders |
 | `replace` | boolean | `true` | — | `true`: opening/dropping a list **replaces** the current list. `false`: it **appends** (skipping duplicates by path) |
 
+## `cachePolicy`
+
+The disk cache (thumbnails and previews, both under `<cache_dir>/pictrain/`)
+is bounded so it can never grow without limit. The policy is stored in camelCase
+JSON as `{ "mode": ..., "thumbnails": {...}, "previews": {...} }` — one mode plus a separate age/size limit per folder.
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `mode` | string | `"limited"` | `"limited"` (Fast, default): bounded on-disk cache. `"onExit"` (Secure): the same bounded cache, deleted entirely when the app closes. `"neverCache"` (Very secure): nothing is written to disk — thumbnails are generated in memory and previews come from the original image |
+| `thumbnails` / `previews` | object | see below | Per-folder limits (ignored in neverCache mode, but stored and restored). Each has `maxAgeHours` (number, hours — null = unlimited) and `maxSizeBytes` (number, bytes — null = unlimited) |
+| Default limits | object | `{ "maxAgeHours": 168, "maxSizeBytes": 268435456 }` | Both folders start at **7 days / 256 MiB** — small, generous, and easy to raise in Settings → Cache |
+
+### Behavior
+
+- **Fast (default)** — the thumbnail/preview caches are bounded by age and size.
+- **Secure** — same boundaries as Fast, plus the whole cache is deleted on app exit (window close; crashes and forced kills are not hooked — see note below).
+- **Very secure** — nothing is written to disk: `ensure_thumbnail` returns an in-memory JPEG data URI and previews are skipped entirely (the original image is served, like small images).
+
+The boundaries are applied at startup (before the window is shown — nothing is in use) and after every settings save. In **Secure** mode, the cache folders are also cleared on exit; in **Very secure** mode, leftover files from an earlier Fast/Secure session are removed at startup and nothing is ever written.
+
+- Age is measured from the cache file's modification time (oldest files go first).
+- Size is measured across the whole folder; over-budget folders evict oldest files first.
+- In both limited modes at least one limit must be set per folder — the settings modal refuses to apply and the backend rejects an invalid save. Explicit `null` means unlimited (one of age/size may still be set).
+- Files for images currently on screen are never evicted by a cleanup (the frontend passes the current list's source paths; a cache file matching one is kept).
+- **Clear cache** (Settings → Cache) deletes everything in both folders except files for images currently on screen. The current size is shown per folder next to the button and refreshes after clearing.
+
+### Units and storage format
+
+Storage is always base units — **hours** (integer) for age and **bytes** (integer)
+for size. The modal displays hours/days and MB/GB: age shows in days when it is a
+whole number of days (otherwise hours), size shows in GB when it is a whole number
+of GiB (otherwise MB — never fractional, and the fallback is exact). Switching units
+in the modal converts the value exactly (e.g. 256 MiB shows as `0.25 GB`), so the
+stored value is never rounded by display logic. **Never** store `0` for a limit —
+use explicit `null` (unlimited) instead. The backend stores and validates the raw
+values; `load_settings` normalizes invalid folder policies (both limits unlimited in a
+mode that uses limits) back to the defaults.
+
+### Implementation notes
+
+- `src-tauri/src/cache_policy.rs` — pure folder statistics, sweeps and clearing (unit-tested); used by the startup sweep in `lib.rs`, the exit clear (Secure mode) and the commands below.
+- Commands: `get_cache_info` (per-folder bytes + file count), `clear_cache` and
+  `cleanup_cache` (both take an optional `keepSources` list of source paths whose cache files must be kept — the frontend passes the images currently on screen).
+- E2E test mode (`TAURI_WEBDRIVER_PORT` set) never touches the real user cache — the startup sweep is skipped there.
+- Crashes and forced kills are not hooked: in Secure mode the exit clear runs on a normal window close. A file written before an unclean exit may survive until the next startup sweep (Fast/Secure) or is removed at next launch in Very secure mode.
+
 ## `shortcuts`
 
-An object mapping a command id to a list of normalized binding strings
-(e.g. `"ctrl+shift+f"`). See [shortcuts.md](shortcuts.md) for the binding
+An object mapping a command id to a list of normalized binding strings (e.g. `"ctrl+shift+f"`). See [shortcuts.md](shortcuts.md) for the binding
 format and the full command table.
 
 Merge rules (`mergeShortcuts` in `src/shortcuts.js`):

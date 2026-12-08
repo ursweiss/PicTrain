@@ -26,6 +26,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
     recursive: false,
     replace: true,
   }),
+  cachePolicy: Object.freeze({
+    mode: "limited",
+    thumbnails: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
+    previews: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
+  }),
   shortcuts: Object.freeze(defaultShortcuts()),
 });
 
@@ -80,6 +85,83 @@ function asPositiveNumber(value, fallback) {
 
 function asHexColor(value, fallback) {
   return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
+}
+
+// --- Cache policy ─────────────────────────────────────────────────────────────
+// Storage is base units (hours, bytes); the UI displays hours/days and MB/GB.
+// "Unlimited" is stored as null (never 0) so the two states are distinguishable.
+const CACHE_POLICY_MODES = ["limited", "onExit", "neverCache"];
+const DEFAULT_FOLDER_POLICY = { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }; // 7 days / 256 MiB
+const GB = 1024 * 1024 * 1024;
+const MB = 1024 * 1024;
+
+/** Positive integer, or null when the value is explicitly unlimited (null). Invalid values fall back to `fallback` — a typo must never silently disable a limit. */
+function asOptionalLimit(value, fallback) {
+  if (value === null || value === undefined) return null; // explicit unlimited — keep
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return fallback; // invalid → safe default
+  return Math.floor(n);
+}
+
+/** Validates a folder policy: an absent field falls back to the default, an explicit null/invalid value is treated as unlimited. */
+function asFolderPolicy(value) {
+  const v = value && typeof value === "object" ? value : {};
+  const age = "maxAgeHours" in v ? asOptionalLimit(v.maxAgeHours, DEFAULT_FOLDER_POLICY.maxAgeHours) : DEFAULT_FOLDER_POLICY.maxAgeHours;
+  const size = "maxSizeBytes" in v ? asOptionalLimit(v.maxSizeBytes, DEFAULT_FOLDER_POLICY.maxSizeBytes) : DEFAULT_FOLDER_POLICY.maxSizeBytes;
+  return { maxAgeHours: age, maxSizeBytes: size };
+}
+
+/** True when the folder policy has at least one positive limit. */
+function hasLimit(folder) {
+  const age = Number(folder?.maxAgeHours);
+  const size = Number(folder?.maxSizeBytes);
+  return (Number.isFinite(age) && age > 0) || (Number.isFinite(size) && size > 0);
+}
+
+/** Validates the whole cache policy: limited/onExit modes require at least one limit per folder (invalid folders fall back to the defaults); neverCache keeps stored values. */
+function asCachePolicy(value) {
+  const raw = value && typeof value === "object" ? value : {};
+  const mode = asEnum(raw.mode, CACHE_POLICY_MODES, DEFAULT_SETTINGS.cachePolicy.mode);
+  const policy = {
+    mode,
+    thumbnails: asFolderPolicy(raw.thumbnails),
+    previews: asFolderPolicy(raw.previews),
+  };
+  if (mode === "neverCache") return policy; // limits are ignored in neverCache mode — keep the stored values
+  if (!hasLimit(policy.thumbnails)) policy.thumbnails = { ...DEFAULT_FOLDER_POLICY };
+  if (!hasLimit(policy.previews)) policy.previews = { ...DEFAULT_FOLDER_POLICY };
+  return policy;
+}
+
+/** Displays an age (hours, or null) in the largest whole unit: days when whole, otherwise hours. */
+export function ageToDisplay(hours) {
+  if (!Number.isFinite(hours) || hours <= 0) return null;
+  if (hours % 24 === 0 && hours / 24 >= 1) return { value: hours / 24, unit: "d" };
+  return { value: Math.floor(hours), unit: "h" };
+}
+
+/** Displays a size (bytes, or null) in GB only when it is a whole number of GiB; otherwise MB. */
+export function sizeToDisplay(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return null;
+  if (bytes % GB === 0 && bytes >= GB) return { value: bytes / GB, unit: "gb" };
+  // Round to whole MiB — settings written by this app are always whole MB/GB.
+  return { value: Math.max(1, Math.round(bytes / MB)), unit: "mb" };
+}
+
+/** Converts a display value + unit (h|d) back to hours. */
+export function ageFromDisplay(value, unit) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const hours = unit === "d" ? n * 24 : n;
+  return Math.floor(hours) > 0 ? Math.floor(hours) : null;
+}
+
+/** Converts a display value + unit (mb|gb) back to bytes. */
+export function sizeFromDisplay(value, unit) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const bytes = unit === "gb" ? n * GB : n * MB;
+  return Math.floor(bytes) > 0 ? Math.floor(bytes) : null;
 }
 
 /**
@@ -163,6 +245,7 @@ export function mergeSettings(partial = {}) {
       recursive: asBoolean(folderHandling.recursive, DEFAULT_SETTINGS.folderHandling.recursive),
       replace: asBoolean(folderHandling.replace, DEFAULT_SETTINGS.folderHandling.replace),
     },
+    cachePolicy: asCachePolicy(raw.cachePolicy),
     shortcuts: mergeShortcuts(raw.shortcuts),
   };
 }

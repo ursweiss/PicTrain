@@ -109,6 +109,109 @@ impl Default for FolderHandlingSettings {
     }
 }
 
+/// Cache cleanup policy mode (`cachePolicy.mode`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CachePolicyMode {
+    /// Keep a bounded disk cache during the session and delete everything on exit.
+    OnExit,
+    /// Never write to disk: thumbnails are generated in memory and previews are skipped.
+    NeverCache,
+    /// Keep a bounded disk cache (age + size limits). Default — fastest.
+    /// Unknown values fall back to this (catch-all, same pattern as Theme).
+    #[serde(other)]
+    #[default]
+    Limited,
+}
+
+/// Age/size limits for one cache folder (thumbnails or previews). `None` means
+/// unlimited; at least one of the two must be set in modes that use limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FolderCachePolicy {
+    /// Maximum cache-file age in hours before the file is deleted (None = unlimited).
+    pub max_age_hours: Option<u64>,
+    /// Maximum total folder size in bytes before the oldest files are evicted (None = unlimited).
+    pub max_size_bytes: Option<u64>,
+}
+
+impl Default for FolderCachePolicy {
+    fn default() -> Self {
+        Self {
+            max_age_hours: Some(168),                // 7 days
+            max_size_bytes: Some(256 * 1024 * 1024), // 256 MiB
+        }
+    }
+}
+
+impl FolderCachePolicy {
+    /// Whether at least one positive limit is set (required in modes that use limits).
+    pub fn has_limit(&self) -> bool {
+        self.max_age_hours.map(|h| h > 0).unwrap_or(false)
+            || self.max_size_bytes.map(|b| b > 0).unwrap_or(false)
+    }
+}
+
+/// Cache cleanup policy: one mode plus per-folder limits (used in the limited/onExit modes).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CachePolicy {
+    /// The cleanup mode. Unknown values fall back to the default (`limited`).
+    #[serde(default)]
+    pub mode: CachePolicyMode,
+    /// Thumbnail cache limits. Ignored in neverCache mode (still stored).
+    pub thumbnails: FolderCachePolicy,
+    /// Preview cache limits. Ignored in neverCache mode (still stored).
+    pub previews: FolderCachePolicy,
+}
+
+impl Default for CachePolicy {
+    fn default() -> Self {
+        Self {
+            mode: CachePolicyMode::Limited,
+            thumbnails: FolderCachePolicy::default(),
+            previews: FolderCachePolicy::default(),
+        }
+    }
+}
+
+impl CachePolicy {
+    /// Whether this mode uses the age/size limits. `neverCache` ignores them
+    /// (nothing is written to disk, so there is nothing to bound).
+    pub fn uses_limits(&self) -> bool {
+        self.mode != CachePolicyMode::NeverCache
+    }
+
+    /// Fills a missing/invalid folder policy with the defaults for modes that use limits.
+    pub fn normalized(self) -> Self {
+        if !self.uses_limits() {
+            return self; // limits are ignored in neverCache mode — keep the stored values
+        }
+        let mut out = self;
+        if !out.thumbnails.has_limit() {
+            out.thumbnails = FolderCachePolicy::default();
+        }
+        if !out.previews.has_limit() {
+            out.previews = FolderCachePolicy::default();
+        }
+        out
+    }
+
+    /// Validates the policy for saving: modes that use limits require at least one limit per folder.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.uses_limits() {
+            return Ok(());
+        }
+        if !self.thumbnails.has_limit() {
+            return Err("cache policy: set an age or size limit for the thumbnails cache (or switch to never cache)".to_string());
+        }
+        if !self.previews.has_limit() {
+            return Err("cache policy: set an age or size limit for the previews cache (or switch to never cache)".to_string());
+        }
+        Ok(())
+    }
+}
+
 /// Application settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -126,6 +229,8 @@ pub struct Settings {
     pub slideshow: SlideshowSettings,
     /// Folder handling defaults.
     pub folder_handling: FolderHandlingSettings,
+    /// Cache cleanup policy (mode + per-folder age/size limits).
+    pub cache_policy: CachePolicy,
     /// Keyboard shortcuts: command id -> list of normalized binding strings
     /// (e.g. `"ctrl+shift+f"`). Unknown command ids are kept for forward
     /// compatibility; the frontend is the authority on known commands and
@@ -142,6 +247,7 @@ impl Default for Settings {
             restore_window_size_position: true,
             slideshow: SlideshowSettings::default(),
             folder_handling: FolderHandlingSettings::default(),
+            cache_policy: CachePolicy::default(),
             shortcuts: HashMap::new(),
         }
     }
@@ -161,12 +267,16 @@ pub fn load_settings(path: &Path) -> Settings {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Settings::default();
     };
-    serde_json::from_str::<Settings>(&text).unwrap_or_default()
+    let mut settings = serde_json::from_str::<Settings>(&text).unwrap_or_default();
+    let cache_policy = settings.cache_policy.clone().normalized();
+    settings.cache_policy = cache_policy;
+    settings
 }
 
 /// Saves `settings` to `path` as pretty-printed JSON, creating the parent
 /// folder when needed.
 pub fn save_settings(path: &Path, settings: &Settings) -> Result<(), String> {
+    settings.cache_policy.validate()?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create settings folder {}: {e}", parent.display()))?;
@@ -366,6 +476,179 @@ mod tests {
         save_settings(&path, &settings).expect("settings should save");
         let loaded = load_settings(&path);
         assert_eq!(loaded.shortcuts.get("prev"), Some(&Vec::new()));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_policy_defaults_are_documented_values() {
+        let s = Settings::default();
+        assert_eq!(s.cache_policy.mode, CachePolicyMode::Limited);
+        for folder in [&s.cache_policy.thumbnails, &s.cache_policy.previews] {
+            assert_eq!(folder.max_age_hours, Some(168));
+            assert_eq!(folder.max_size_bytes, Some(256 * 1024 * 1024));
+        }
+    }
+
+    #[test]
+    fn cache_policy_round_trip_preserves_all_fields() {
+        let dir = make_temp_dir("cache-roundtrip");
+        let path = dir.join("settings.json");
+
+        let settings = Settings {
+            cache_policy: CachePolicy {
+                mode: CachePolicyMode::OnExit,
+                thumbnails: FolderCachePolicy {
+                    max_age_hours: Some(24),
+                    max_size_bytes: None, // unlimited size with a 1-day age limit
+                },
+                previews: FolderCachePolicy {
+                    max_age_hours: None,
+                    max_size_bytes: Some(1024 * 1024),
+                },
+            },
+            ..Default::default()
+        };
+
+        save_settings(&path, &settings).expect("settings should save");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.cache_policy, settings.cache_policy);
+        // Serialized in camelCase for the frontend.
+        let json = fs::read_to_string(&path).expect("json should be readable");
+        assert!(
+            json.contains("\"cachePolicy\""),
+            "camelCase key expected: {json}"
+        );
+        assert!(
+            json.contains("\"maxAgeHours\": 24"),
+            "camelCase age field expected: {json}"
+        );
+        assert!(json.contains("\"onExit\""), "mode expected: {json}");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_policy_partial_file_merges_with_defaults() {
+        let dir = make_temp_dir("cache-partial");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"cachePolicy":{"mode":"neverCache"}}"#).expect("write");
+
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.cache_policy.mode, CachePolicyMode::NeverCache);
+        // Missing folders fall back to the default folder policy.
+        assert_eq!(loaded.cache_policy.thumbnails, FolderCachePolicy::default());
+        assert_eq!(loaded.cache_policy.previews, FolderCachePolicy::default());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_policy_invalid_folder_falls_back_to_defaults() {
+        let dir = make_temp_dir("cache-invalid");
+        let path = dir.join("settings.json");
+        // Both limits unlimited in a mode that uses limits: invalid on disk.
+        fs::write(
+            &path,
+            r#"{"cachePolicy":{"mode":"limited","thumbnails":{"maxAgeHours":null,"maxSizeBytes":null},"previews":{"maxAgeHours":12}}}"#,
+        )
+        .expect("write");
+
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.cache_policy.mode, CachePolicyMode::Limited);
+        // The invalid thumbnails folder is replaced with the default policy.
+        assert_eq!(loaded.cache_policy.thumbnails, FolderCachePolicy::default());
+        // The valid previews folder is kept, with the missing size limit filled
+        // from the default (absent fields use the struct default, explicit null stays unlimited).
+        assert_eq!(
+            loaded.cache_policy.previews,
+            FolderCachePolicy {
+                max_age_hours: Some(12),
+                max_size_bytes: Some(256 * 1024 * 1024)
+            }
+        );
+        assert!(loaded.cache_policy.previews.has_limit());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_policy_never_cache_keeps_stored_limits() {
+        let dir = make_temp_dir("cache-never-keeps");
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"cachePolicy":{"mode":"neverCache","thumbnails":{"maxAgeHours":null,"maxSizeBytes":null}}}"#,
+        )
+        .expect("write");
+
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.cache_policy.mode, CachePolicyMode::NeverCache);
+        // Limits are ignored in neverCache mode but the stored values survive.
+        assert_eq!(
+            loaded.cache_policy.thumbnails,
+            FolderCachePolicy {
+                max_age_hours: None,
+                max_size_bytes: None
+            }
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_policy_unknown_mode_falls_back_to_limited() {
+        let dir = make_temp_dir("cache-unknown");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"cachePolicy":{"mode":"banana"}}"#).expect("write");
+
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.cache_policy.mode, CachePolicyMode::Limited);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn cache_policy_validation_rejects_missing_limits() {
+        let settings = Settings {
+            cache_policy: CachePolicy {
+                mode: CachePolicyMode::OnExit,
+                thumbnails: FolderCachePolicy {
+                    max_age_hours: None,
+                    max_size_bytes: None,
+                },
+                ..CachePolicy::default()
+            },
+            ..Default::default()
+        };
+        let path = make_temp_dir("cache-validate").join("settings.json");
+        let err = save_settings(&path, &settings)
+            .expect_err("a mode using limits needs a limit per folder");
+        assert!(err.contains("thumbnails cache"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn cache_policy_validation_accepts_unlimited_in_never_cache() {
+        let dir = make_temp_dir("cache-validate-never");
+        let path = dir.join("settings.json");
+        let settings = Settings {
+            cache_policy: CachePolicy {
+                mode: CachePolicyMode::NeverCache,
+                thumbnails: FolderCachePolicy {
+                    max_age_hours: None,
+                    max_size_bytes: None,
+                },
+                previews: FolderCachePolicy {
+                    max_age_hours: None,
+                    max_size_bytes: None,
+                },
+            },
+            ..Default::default()
+        };
+
+        save_settings(&path, &settings).expect("neverCache mode needs no limits");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.cache_policy, settings.cache_policy);
 
         fs::remove_dir_all(&dir).ok();
     }

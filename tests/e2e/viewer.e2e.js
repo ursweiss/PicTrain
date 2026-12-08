@@ -103,35 +103,6 @@ describe("PicTrain viewer (E2E)", () => {
     expect(after).toMatch(/^\d+ \/ 3$/);
   });
 
-  it("toggles the slideshow chip with Space", async () => {
-    // Space is consumed by focused buttons (native behavior) — blur first,
-    // as a user would after clicking into the image area.
-    await browser.execute(() => {
-      if (document.activeElement && typeof document.activeElement.blur === "function") {
-        document.activeElement.blur();
-      }
-    });
-
-    const chip = await $(".viewer-slideshow-chip");
-    await chip.waitForExist();
-
-    const isHidden = () =>
-      browser.execute(() => {
-        const el = document.querySelector(".viewer-slideshow-chip");
-        return el ? el.hidden : null;
-      });
-
-    expect(await isHidden()).toBe(true); // starts hidden
-
-    await browser.keys(" ");
-    await browser.pause(300);
-    expect(await isHidden()).toBe(false); // visible after Space
-
-    await browser.keys(" ");
-    await browser.pause(300);
-    expect(await isHidden()).toBe(true); // hidden again
-  });
-
   it("zooms in with the zoom-in button", async () => {
     const zoomInBtn = await $(".viewer-zoom-in");
     await zoomInBtn.waitForExist();

@@ -162,9 +162,10 @@ PicTrain/
 │       ├── slideshow.rs       # slideshow rules (interval, order, repeat) (pure)
 │       ├── thumbnails.rs      # thumbnail gen + disk cache (pure)
 │       ├── preview.rs         # large-image preview gen + disk cache (pure)
+│       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
 │       ├── window_state.rs    # window size/position persistence (pure)
 │       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
-│       └── commands/          # thin Tauri commands (images, settings, thumbnails, preview)
+│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, preview)
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
