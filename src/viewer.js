@@ -99,7 +99,7 @@ export async function toggleFullscreen() {
  *   500). The transition is excluded from the slideshow interval — the engine
  *   schedules the next slide `interval + duration` after the previous tick.
  */
-export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError, onWheel, onSettings, onUnload, toUrl, resolveImageUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500 } = {}) {
+export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, resolveImageUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500 } = {}) {
   if (!root) throw new Error("Missing viewer root element");
 
   const converter = toUrl ?? defaultToUrl;
@@ -119,15 +119,15 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
             <span class="viewer-counter"></span>
             <span class="viewer-name"></span>
           </div>
-          <div class="viewer-controls">
+          <div class="viewer-zoom">
             <button class="viewer-btn viewer-zoom-out" type="button" aria-label="Zoom out" title="Zoom out (- / Ctrl/Cmd+-)">${icon("minus")}</button>
-            <span class="viewer-zoom-percent" aria-label="Current zoom" title="Current zoom">—</span>
+            <button class="viewer-btn viewer-zoom-percent" type="button" aria-label="Toggle fit / original zoom" title="Toggle fit / original zoom (.)">—</button>
             <button class="viewer-btn viewer-zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+ / Ctrl/Cmd+=)">${icon("plus")}</button>
-            <button class="viewer-btn viewer-fit" type="button" aria-label="Fit to window" title="Fit to window (0)">Fit</button>
-            <button class="viewer-btn viewer-slideshow" type="button" aria-label="Toggle slideshow" title="Toggle slideshow (S / Ctrl/Cmd+S / Space)" aria-pressed="false">${icon("play")}</button>
-            <button class="viewer-btn viewer-fullscreen" type="button" aria-pressed="${fullscreen}" aria-label="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"}" title="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"} (F / Ctrl/Cmd+F)">${icon(fullscreen ? "exit-fullscreen" : "fullscreen")}</button>
+          </div>
+          <div class="viewer-controls">
             <button class="viewer-btn viewer-theme" type="button" aria-label="${themeButtonLabel(theme)}" title="${themeButtonLabel(theme)}">${themeIcon(theme)}</button>
             <button class="viewer-btn viewer-settings" type="button" aria-label="Settings" title="Settings (Ctrl/Cmd+,)">${icon("settings")}</button>
+            <button class="viewer-btn viewer-fullscreen" type="button" aria-pressed="${fullscreen}" aria-label="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"}" title="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"} (F / Ctrl/Cmd+F)">${icon(fullscreen ? "exit-fullscreen" : "fullscreen")}</button>
           </div>
         </footer>
       </div>
@@ -140,13 +140,11 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
   const img = root.querySelector(".viewer-image");
   const counter = root.querySelector(".viewer-counter");
   const name = root.querySelector(".viewer-name");
-  const slideshowBtn = root.querySelector(".viewer-slideshow");
   const prevBtn = root.querySelector(".viewer-arrow-prev");
   const nextBtn = root.querySelector(".viewer-arrow-next");
   const zoomInBtn = root.querySelector(".viewer-zoom-in");
   const zoomOutBtn = root.querySelector(".viewer-zoom-out");
   const zoomPercent = root.querySelector(".viewer-zoom-percent");
-  const fitBtn = root.querySelector(".viewer-fit");
   const fullscreenBtn = root.querySelector(".viewer-fullscreen");
   const settingsBtn = root.querySelector(".viewer-settings");
   const themeBtn = root.querySelector(".viewer-theme");
@@ -215,14 +213,18 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
     return fit * zoom;
   }
 
-  /** Shows the current zoom as a percentage (e.g. "62%"). */
+  /** Shows the current zoom as a percentage (e.g. "62%") — the percent button is
+   *  a toggle (fit ↔ original), so its aria-label stays in sync with the level. */
   function updateZoomPercent() {
     const scale = currentScale();
     if (scale === null) {
       zoomPercent.textContent = "—";
+      zoomPercent.setAttribute("aria-label", "Toggle fit / original zoom");
       return;
     }
-    zoomPercent.textContent = `${Math.round(scale * 100)}%`;
+    const text = `${Math.round(scale * 100)}%`;
+    zoomPercent.textContent = text;
+    zoomPercent.setAttribute("aria-label", `Zoom ${text} — toggle fit / original zoom`);
   }
 
   function applyZoom() {
@@ -464,11 +466,12 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
     return item;
   }
 
+  // Updates the slideshow flag (no UI of its own: the browsing footer has no
+  // slideshow button — entering/exiting is driven by the keyboard shortcut, the
+  // activity bar and the pill). The flag is still needed: it gates the animated
+  // swap on an item change.
   function setSlideshow(on) {
-    const active = Boolean(on);
-    isSlideshow = active;
-    slideshowBtn.setAttribute("aria-pressed", String(active));
-    slideshowBtn.classList.toggle("active", active);
+    isSlideshow = Boolean(on);
   }
 
   // Updates the transition mode used for the slideshow image swap. Unknown
@@ -522,12 +525,11 @@ export function createViewer(root, { onPrev, onNext, onToggleSlideshow, onError,
   nextBtn.addEventListener("click", () => onNext && onNext());
   zoomInBtn.addEventListener("click", () => setZoom(zoomIn(zoom)));
   zoomOutBtn.addEventListener("click", () => setZoom(zoomOut(zoom)));
-  fitBtn.addEventListener("click", () => reset());
+  zoomPercent.addEventListener("click", () => toggleZoomLevel());
   fullscreenBtn.addEventListener("click", () => handleToggleFullscreen());
   homeBtn.addEventListener("click", () => onUnload && onUnload());
   settingsBtn.addEventListener("click", () => onSettings && onSettings());
   themeBtn.addEventListener("click", () => onToggleTheme && onToggleTheme());
-  slideshowBtn.addEventListener("click", () => onToggleSlideshow && onToggleSlideshow());
   stage.addEventListener("dblclick", () => reset());
   if (onWheel) {
     stage.addEventListener("wheel", onWheel, { passive: false });

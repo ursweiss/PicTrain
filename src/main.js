@@ -111,7 +111,6 @@ async function showViewer() {
   viewer = createViewer(root, {
     onPrev: () => navigate(-1),
     onNext: () => navigate(1),
-    onToggleSlideshow: () => toggleSlideshowAction(),
     onError: (name) => showError(`Couldn't load ${name}`),
     onWheel: handleWheel,
     onSettings: () => openSettingsModal(),

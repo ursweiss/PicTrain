@@ -196,19 +196,21 @@ describe("bootstrap", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
   });
 
-  it("toggles the slideshow with Space and reflects it on the button", async () => {
+  it("toggles the slideshow with Space (no footer button — mode is reflected on the viewer)", async () => {
     await bootstrap();
     document.querySelector(".landing-open").click();
     await tick();
 
-    const slideshowBtn = document.querySelector(".viewer-slideshow");
-    expect(slideshowBtn.getAttribute("aria-pressed")).toBe("false");
+    const viewer = document.querySelector(".viewer");
+    expect(viewer.classList.contains("slideshow-mode")).toBe(false);
+    // The footer has no slideshow button anymore (entering/exiting is driven by the shortcut, activity bar and pill).
+    expect(document.querySelector(".viewer-slideshow")).toBeNull();
 
     key(" ");
-    expect(slideshowBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(viewer.classList.contains("slideshow-mode")).toBe(true);
 
     key(" ");
-    expect(slideshowBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(viewer.classList.contains("slideshow-mode")).toBe(false);
   });
 
   it("does not toggle the slideshow when Space is pressed on a button", async () => {
@@ -216,13 +218,15 @@ describe("bootstrap", () => {
     document.querySelector(".landing-open").click();
     await tick();
 
-    const slideshowBtn = document.querySelector(".viewer-slideshow");
-    slideshowBtn.focus();
-    key(" ");
-    // The focused button handles Space itself (native click); the app-level
-    // handler must not double-toggle, so the state changes exactly once.
+    const zoomInBtn = document.querySelector(".viewer-zoom-in");
+    zoomInBtn.focus();
+    // Dispatch on the button itself (like a real keypress) — its target is the
+    // focused button, which owns Space natively.
+    zoomInBtn.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
     await tick();
-    expect(slideshowBtn.getAttribute("aria-pressed")).toBe("true");
+    // The app-level handler must not double-toggle the slideshow.
+    expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(false);
+    expect(document.querySelector(".viewer-slideshow")).toBeNull(); // no footer slideshow button exists
   });
 
   it("loads images on drag & drop (replacing the current list)", async () => {

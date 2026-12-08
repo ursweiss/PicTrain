@@ -82,8 +82,10 @@ describe("createViewer", () => {
     expect(root.querySelector(".viewer-name")).toBeTruthy();
     expect(root.querySelector(".viewer-btn.viewer-zoom-in")).toBeTruthy();
     expect(root.querySelector(".viewer-btn.viewer-zoom-out")).toBeTruthy();
-    expect(root.querySelector(".viewer-btn.viewer-fit")).toBeTruthy();
-    expect(root.querySelector(".viewer-btn.viewer-slideshow")).toBeTruthy();
+    expect(root.querySelector("button.viewer-zoom-percent")).toBeTruthy();
+    expect(root.querySelector(".viewer-zoom")).toBeTruthy();
+    expect(root.querySelector(".viewer-fit")).toBeNull(); // the fit button is gone — percent toggles instead
+    expect(root.querySelector(".viewer-btn.viewer-slideshow")).toBeNull();
     expect(root.querySelector(".viewer-btn.viewer-fullscreen")).toBeTruthy();
     viewer.destroy();
   });
@@ -111,16 +113,14 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
-  it("setSlideshow reflects the state on the button", () => {
+  it("setSlideshow updates the transition flag without a button (footer has none)", () => {
     const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
-    viewer.setSlideshow(true);
-    const btn = root.querySelector(".viewer-slideshow");
-    expect(btn.getAttribute("aria-pressed")).toBe("true");
-    expect(btn.classList.contains("active")).toBe(true);
-
-    viewer.setSlideshow(false);
-    expect(btn.getAttribute("aria-pressed")).toBe("false");
-    expect(btn.classList.contains("active")).toBe(false);
+    // The browsing footer has no slideshow button — the flag is pure internal
+    // state (it gates the animated swap), so it must not throw or touch the DOM.
+    expect(() => viewer.setSlideshow(true)).not.toThrow();
+    expect(root.querySelector(".viewer-slideshow")).toBeNull();
+    expect(() => viewer.setSlideshow(false)).not.toThrow();
+    expect(root.querySelector(".viewer-slideshow")).toBeNull();
     viewer.destroy();
   });
 
@@ -336,7 +336,6 @@ describe("createViewer", () => {
     const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     expect(root.querySelector(".viewer-zoom-out").innerHTML).toContain('data-icon="minus"');
     expect(root.querySelector(".viewer-zoom-in").innerHTML).toContain('data-icon="plus"');
-    expect(root.querySelector(".viewer-slideshow").innerHTML).toContain('data-icon="play"');
     expect(root.querySelector(".viewer-fullscreen").innerHTML).toContain('data-icon="fullscreen"');
     expect(root.querySelector(".viewer-settings").innerHTML).toContain('data-icon="settings"');
     expect(root.querySelector(".viewer-arrow-prev").innerHTML).toContain('data-icon="prev"');
@@ -456,8 +455,34 @@ describe("createViewer", () => {
     expect(viewer.getZoom()).toBeCloseTo(1.25);
     root.querySelector(".viewer-zoom-out").click();
     expect(viewer.getZoom()).toBeCloseTo(1);
-    root.querySelector(".viewer-fit").click();
+    viewer.destroy();
+  });
+
+  it("wires the percent button to the toggle-zoom-level behavior", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    const stage = root.querySelector(".viewer-stage");
+    Object.defineProperty(stage, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ width: 800, height: 600 }),
+    });
+    const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    img.dispatchEvent(new Event("load"));
+    expect(viewer.getZoom()).toBe(1); // fit: 800x600 stage, 1600x1200 image → fit = 0.5
+    const percentBtn = root.querySelector("button.viewer-zoom-percent");
+    expect(percentBtn.textContent).toBe("50%"); // fit: 0.5 * 1 rendered
+
+    percentBtn.click(); // at fit → original (100%)
+    expect(viewer.getZoom()).toBeCloseTo(2); // 100% → zoom = 1 / fit
+    expect(img.style.width).toBe("1600px"); // rendered at its natural size
+    expect(percentBtn.textContent).toBe("100%"); // and the button reads 1:1 rendered scale
+
+    percentBtn.click(); // at original → fit
     expect(viewer.getZoom()).toBe(1);
+    expect(img.style.width).toBe(""); // back to CSS contain
+    expect(percentBtn.textContent).toBe("50%");
     viewer.destroy();
   });
 
@@ -919,5 +944,38 @@ describe("zoom with a large image (preview) — below-fit keeps the preview", ()
     viewer.zoomOut();
     expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg"); // below fit → preview too
     expect(percent()).toBe("40%");
+  });
+
+  it("keeps full-size src and correct rendered size across load events when zooming in", async () => {
+    const { viewer, img } = await setup(); // preview path: 800x600 stage, 1600x1200 original
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+
+    // A preview load event must NOT clobber the original size from resolution.
+    img.dispatchEvent(new Event("load"));
+    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg");
+    expect(percent()).toBe("50%"); // still fit: 0.5 * zoom 1, from the ORIGINAL size
+
+    // Zoom in twice (fit → 1.25 → 1.5625): src swaps to the full image and
+    // each load event re-reads natural size from it (same values here).
+    viewer.zoomIn(); // → full src
+    img.dispatchEvent(new Event("load")); // browser loads the full image
+    viewer.zoomIn();
+    img.dispatchEvent(new Event("load"));
+    expect(viewer.getZoom()).toBeCloseTo(1.5625);
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg");
+    // fit 0.5 * zoom 1.5625 = scale 0.78125 → width round(1600 * 0.78125) = 1250px
+    expect(img.style.width).toBe("1250px");
+    expect(percent()).toBe("78%"); // Math.round(0.78125 * 100)
+
+    // Zoom out one step and let the full image load again.
+    viewer.zoomOut(); // → 1.25 — still zoomed in, stays full-size
+    img.dispatchEvent(new Event("load"));
+    expect(viewer.getZoom()).toBeCloseTo(1.25);
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg");
+    // fit 0.5 * zoom 1.25 = scale 0.625 → width round(1600 * 0.625) = 1000px
+    expect(img.style.width).toBe("1000px");
+    expect(percent()).toBe("63%"); // Math.round(0.625 * 100)
+    viewer.destroy();
   });
 });
