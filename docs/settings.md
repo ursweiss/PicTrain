@@ -23,6 +23,8 @@ moves through the three themes and persists the choice immediately.
 | `highlightColor` | string | `"#3b82f6"` | `#rrggbb` (hex) | Sets the `--highlight` CSS variable |
 | `mouseWheelFunction` | string | `"next-previous"` | `"next-previous"`, `"zoom"` | What the mouse wheel does while viewing |
 | `restoreWindowSizePosition` | boolean | `true` | — | Save/restore window size, position & fullscreen state |
+| `hideOverlayAfterSeconds` | number (seconds) | `2` | integer, `0`–`300`; `0` = never hide | How long the overlay chrome stays visible after the last pointer move (see below) |
+| `holdOverlayWhileHovered` | boolean | `true` | — | Hold the overlay visible while hovering an overlay element (see below) |
 | `slideshow` | object | see below | — | Slideshow defaults |
 | `folderHandling` | object | see below | — | Folder handling defaults |
 | `cachePolicy` | object | see below | — | Cache cleanup policy (mode + per-folder age/size limits) |
@@ -68,6 +70,37 @@ Note on Wayland: the window manager — not the client — places the window,
 so the position cannot be restored there (the size still is). The saved
 position is `(0, 0)` on Wayland because clients cannot query it. Position
 restore works on X11 and on macOS/Windows.
+
+### `hideOverlayAfterSeconds`
+
+How long the overlay chrome (activity bar, arrows, thumbnail strip, bottom
+bar — everything shown/hidden by the shared `overlay-visible` class) stays
+visible after the last pointer move. Stored in whole seconds; valid values
+are `0`–`300` and the frontend clamps/validates on load (negative or
+non-numeric values fall back to the default `2`). The value is applied live
+when settings are saved — no viewer rebuild needed.
+
+`0` means **never hide**: the chrome stays visible after every pointer move.
+The instant hide on window leave is unchanged in every case — when the
+pointer leaves the window entirely (Linux: native GTK leave-notify event;
+elsewhere: window blur), the chrome hides immediately regardless of this
+setting. The slideshow pill follows the same rule, since it shares the
+`overlay-visible` class. Editing happens in Settings → General ("Hide overlay
+after"), stored next to the other top-level fields.
+
+### `holdOverlayWhileHovered`
+
+When on (default), the overlay chrome stays visible while the pointer hovers any
+of its elements — the activity bar, arrows, topbar and bottom bar (thumbnail
+strip + controls) — regardless of `hideOverlayAfterSeconds`. The hide timer only
+runs when the pointer is outside those elements; leaving one starts a fresh
+countdown from that moment. When off, the timed hide applies even while hovering.
+
+This **never applies in slideshow mode** — there the pill always hides after
+the set time, hovered or not. The instant hide on window leave/blur is unchanged
+in every case, as are the `0` (never hide) semantics. Stored next to
+`hideOverlayAfterSeconds`; edited in Settings → General ("Hold the overlay
+visible while hovering it").
 
 ## `slideshow`
 

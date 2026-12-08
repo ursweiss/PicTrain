@@ -139,6 +139,8 @@ async function showViewer() {
       onPrev: () => navigate(-1),
       onNext: () => navigate(1),
       onTogglePlay: () => toggleSlideshowAction(),
+      idleMs: settings.hideOverlayAfterSeconds * 1000,
+      holdOnHover: settings.holdOverlayWhileHovered,
     });
     overlay.setSlideshow(state.slideshow);
 
@@ -584,6 +586,10 @@ async function applyAndPersist(localSettings, localShortcuts) {
       await invoke("cleanup_cache", { keepSources: state.items.map((i) => i.path) });
     } catch (err) {
       console.warn("cache cleanup failed:", err instanceof Error ? err.message : String(err));
+    }
+    if (overlay) {
+      overlay.setIdleMs(settings.hideOverlayAfterSeconds * 1000);
+      overlay.setHoldOnHover(settings.holdOverlayWhileHovered);
     }
     if (slideshow) {
       slideshow.setSettings({

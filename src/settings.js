@@ -15,6 +15,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   highlightColor: "#3b82f6",
   mouseWheelFunction: "next-previous",
   restoreWindowSizePosition: true,
+  hideOverlayAfterSeconds: 2,
+  holdOverlayWhileHovered: true,
   slideshow: Object.freeze({
     interval: 5,
     transition: "simple",
@@ -56,6 +58,10 @@ const SLIDESHOW_TRANSITION_VALUES = SLIDESHOW_TRANSITIONS.map((t) => t.value);
 export const TRANSITION_DURATION_MIN = 0.1;
 export const TRANSITION_DURATION_MAX = 5;
 
+/** Bounds for the overlay hide delay (seconds). `0` means "never hide" — the chrome stays visible after every pointer move. */
+export const HIDE_OVERLAY_AFTER_SECONDS_MIN = 0;
+export const HIDE_OVERLAY_AFTER_SECONDS_MAX = 300;
+
 /** Human-readable label for a transition value (unknown → Simple). */
 export function transitionLabel(value) {
   const match = SLIDESHOW_TRANSITIONS.find((t) => t.value === value);
@@ -81,6 +87,13 @@ function asPositiveNumber(value, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return Math.floor(n);
+}
+
+/** Integer seconds in [0, 300]. `0` is meaningful (never hide) — only negative/invalid values fall back to the default. */
+function asHideOverlayAfterSeconds(value, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < HIDE_OVERLAY_AFTER_SECONDS_MIN) return fallback;
+  return Math.min(Math.floor(n), HIDE_OVERLAY_AFTER_SECONDS_MAX);
 }
 
 function asHexColor(value, fallback) {
@@ -226,6 +239,14 @@ export function mergeSettings(partial = {}) {
     restoreWindowSizePosition: asBoolean(
       raw.restoreWindowSizePosition,
       DEFAULT_SETTINGS.restoreWindowSizePosition,
+    ),
+    hideOverlayAfterSeconds: asHideOverlayAfterSeconds(
+      raw.hideOverlayAfterSeconds,
+      DEFAULT_SETTINGS.hideOverlayAfterSeconds,
+    ),
+    holdOverlayWhileHovered: asBoolean(
+      raw.holdOverlayWhileHovered,
+      DEFAULT_SETTINGS.holdOverlayWhileHovered,
     ),
     slideshow: {
       interval: asPositiveNumber(slideshow.interval, DEFAULT_SETTINGS.slideshow.interval),

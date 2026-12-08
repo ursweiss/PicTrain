@@ -13,7 +13,7 @@
 
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
 import { icon } from "../icons.js";
-import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
+import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
 
 const TABS = [
   { id: "general", label: "General" },
@@ -99,6 +99,7 @@ function modalMarkup(state) {
   const repeat = s.slideshow.repeat === "endless" ? "endless" : "once";
   const transition = s.slideshow.transition || "simple";
   const theme = ["light", "dark", "system"].includes(s.theme) ? s.theme : "system";
+  const hideAfter = Number.isFinite(Number(s.hideOverlayAfterSeconds)) ? Math.max(HIDE_OVERLAY_AFTER_SECONDS_MIN, Math.min(Math.floor(Number(s.hideOverlayAfterSeconds)), HIDE_OVERLAY_AFTER_SECONDS_MAX)) : DEFAULT_SETTINGS.hideOverlayAfterSeconds;
   const cacheMode = ["limited", "onExit", "neverCache"].includes(s.cachePolicy?.mode) ? s.cachePolicy.mode : "limited";
   const cacheFolder = (key) => s.cachePolicy?.[key] ?? { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 };
 
@@ -137,6 +138,20 @@ function modalMarkup(state) {
             <input type="checkbox" class="settings-restore" ${s.restoreWindowSizePosition ? "checked" : ""} />
             <span>Restore window size and position</span>
           </label>
+          <label class="settings-field">
+            <span class="settings-label">Hide overlay after (seconds)</span>
+            <span class="settings-stepper">
+              <button type="button" class="settings-step settings-step-hide-after" data-step="-1" aria-label="Decrease hide delay">${icon("minus")}</button>
+              <input type="number" class="settings-hide-after" min="${HIDE_OVERLAY_AFTER_SECONDS_MIN}" max="${HIDE_OVERLAY_AFTER_SECONDS_MAX}" step="1" value="${hideAfter}" aria-label="Hide overlay after (seconds)" />
+              <button type="button" class="settings-step settings-step-hide-after" data-step="1" aria-label="Increase hide delay">${icon("plus")}</button>
+            </span>
+            <span class="settings-idle-hint">0 = never hide</span>
+          </label>
+          <label class="settings-checkbox">
+            <input type="checkbox" class="settings-hold-overlay" ${s.holdOverlayWhileHovered !== false ? "checked" : ""} />
+            <span class="settings-checkbox-text">Hold the overlay visible while hovering it</span>
+          </label>
+          <span class="settings-idle-hint">Slideshow mode always hides the overlay after the set time.</span>
         </section>
         <section class="settings-pane" data-pane="slideshow" role="tabpanel" hidden>
           <label class="settings-field">
@@ -344,6 +359,8 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       highlightColor: state.settings.highlightColor,
       mouseWheelFunction: state.settings.mouseWheelFunction,
       restoreWindowSizePosition: state.settings.restoreWindowSizePosition,
+      hideOverlayAfterSeconds: state.settings.hideOverlayAfterSeconds,
+      holdOverlayWhileHovered: state.settings.holdOverlayWhileHovered,
       slideshow: { ...state.settings.slideshow },
       folderHandling: { ...state.settings.folderHandling },
       cachePolicy: cloneCachePolicy(state.settings.cachePolicy),
@@ -360,7 +377,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function isDirty() {
     const cur = snapshotSettings();
-    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "restoreWindowSizePosition"]) {
+    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "restoreWindowSizePosition", "hideOverlayAfterSeconds", "holdOverlayWhileHovered"]) {
       if (cur[key] !== initialSettings[key]) return true;
     }
     if (JSON.stringify(cur.slideshow) !== JSON.stringify(initialSettings.slideshow)) return true;
@@ -426,6 +443,34 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   restoreCheckbox.addEventListener("change", () => {
     state.settings.restoreWindowSizePosition = restoreCheckbox.checked;
   });
+
+  const hideAfterInput = root.querySelector(".settings-hide-after");
+
+  function clampHideAfterSeconds(value) {
+    const n = value === undefined ? Number(hideAfterInput.value) : Number(value);
+    if (!Number.isFinite(n) || n < HIDE_OVERLAY_AFTER_SECONDS_MIN) return DEFAULT_SETTINGS.hideOverlayAfterSeconds;
+    return Math.min(Math.floor(n), HIDE_OVERLAY_AFTER_SECONDS_MAX);
+  }
+
+  hideAfterInput.addEventListener("input", () => {
+    state.settings.hideOverlayAfterSeconds = clampHideAfterSeconds();
+  });
+  hideAfterInput.addEventListener("change", () => {
+    state.settings.hideOverlayAfterSeconds = clampHideAfterSeconds();
+    hideAfterInput.value = String(state.settings.hideOverlayAfterSeconds);
+  });
+  for (const btn of root.querySelectorAll(".settings-step-hide-after")) {
+    btn.addEventListener("click", () => {
+      const delta = Number(btn.dataset.step) || 0;
+      hideAfterInput.value = String(clampHideAfterSeconds(Number(hideAfterInput.value) + delta));
+      state.settings.hideOverlayAfterSeconds = clampHideAfterSeconds();
+    });
+  }
+  const holdOverlayCheckbox = root.querySelector(".settings-hold-overlay");
+  holdOverlayCheckbox.addEventListener("change", () => {
+    state.settings.holdOverlayWhileHovered = holdOverlayCheckbox.checked;
+  });
+
   for (const radio of themeRadios) {
     radio.addEventListener("change", () => {
       state.settings.theme = radio.value;

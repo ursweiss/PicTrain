@@ -78,6 +78,154 @@ describe("createOverlay", () => {
     expect(DEFAULT_IDLE_MS).toBe(2000);
   });
 
+  it("never hides when the delay is 0", () => {
+    vi.useFakeTimers();
+    createOverlay(root, { idleMs: 0 });
+    root.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+    vi.advanceTimersByTime(60000);
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+  });
+
+  it("setIdleMs re-arms the countdown with the new delay", () => {
+    vi.useFakeTimers();
+    const overlay = createOverlay(root, { idleMs: 1000 });
+    root.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+
+    overlay.setIdleMs(5000);
+    vi.advanceTimersByTime(2000); // the old timer would have fired by now
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+    vi.advanceTimersByTime(3001); // the new countdown fires
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("setIdleMs to 0 keeps the chrome visible forever", () => {
+    vi.useFakeTimers();
+    const overlay = createOverlay(root, { idleMs: 1000 });
+    root.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    overlay.setIdleMs(0);
+    vi.advanceTimersByTime(60000);
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+  });
+
+  it("holds the chrome visible while hovering an overlay element (no pointer movement)", () => {
+    vi.useFakeTimers();
+    createOverlay(root, { idleMs: 1000 });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    // No pointer movement for long past the timeout — the chrome stays.
+    vi.advanceTimersByTime(10000);
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+  });
+
+  it("starts the countdown fresh when leaving an overlay element", () => {
+    vi.useFakeTimers();
+    createOverlay(root, { idleMs: 1000 });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    vi.advanceTimersByTime(600); // still hovering — no timer running
+    bar.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+    vi.advanceTimersByTime(600); // fresh countdown has not fired yet (starts at leave, not at enter)
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+    vi.advanceTimersByTime(401); // the fresh countdown fires at leave + 1000ms
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("never holds in slideshow mode (always hides after the set time)", () => {
+    vi.useFakeTimers();
+    root.classList.add("slideshow-mode");
+    createOverlay(root, { idleMs: 1000 });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    vi.advanceTimersByTime(1001);
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("does not hold when holdOnHover is disabled (timed hide even while hovering)", () => {
+    vi.useFakeTimers();
+    createOverlay(root, { idleMs: 1000, holdOnHover: false });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    vi.advanceTimersByTime(1001);
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("a pointermove to empty space resets the stale hover state (fresh countdown)", () => {
+    vi.useFakeTimers();
+    createOverlay(root, { idleMs: 1000 });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+    // The pointer moves onto the empty stage — fresh truth from the event target.
+    root.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    vi.advanceTimersByTime(1001);
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("setHoldOnHover re-evaluates the current state live (disable arms a countdown)", () => {
+    vi.useFakeTimers();
+    const overlay = createOverlay(root, { idleMs: 1000 });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    vi.advanceTimersByTime(5000);
+    expect(root.classList.contains("overlay-visible")).toBe(true); // holding — no timer armed
+    overlay.setHoldOnHover(false); // now hides after the set time while hovering
+    vi.advanceTimersByTime(1001); // re-armed countdown fires
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("stays hidden through trailing DOM events once the pointer left the window (hold-on-hover cannot re-show)", () => {
+    vi.useFakeTimers();
+    const overlay = createOverlay(root, { idleMs: 1000 });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); // hold on hover
+    overlay.markLeft(); // pointer left the window — sticky hide, no DOM enter will follow
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+    // Trailing DOM events on the chrome containers — ignored.
+    bar.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    root.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); // guarded by pointerLeft
+    vi.advanceTimersByTime(5000); // long past the timeout — nothing re-armed, chrome stays hidden
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("re-shows and starts the countdown on re-entry after leaving the window", () => {
+    vi.useFakeTimers();
+    const overlay = createOverlay(root, { idleMs: 1000 });
+    const bar = root.querySelector(".viewer-activity-bar");
+    bar.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })); // hold on hover — visible
+    overlay.markLeft(); // pointer left → hidden, sticky
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+    overlay.markEntered(); // pointer re-entered (native) → show + fresh countdown
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+    vi.advanceTimersByTime(1001); // the countdown fires → hidden
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("setIdleMs with invalid values falls back to the default timeout", () => {
+    vi.useFakeTimers();
+    const overlay = createOverlay(root, { idleMs: 10000 });
+    root.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    overlay.setIdleMs("banana"); // invalid → default 2000ms
+    vi.advanceTimersByTime(2001);
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  it("setIdleMs while hidden stores the value without re-showing the chrome", () => {
+    vi.useFakeTimers();
+    const overlay = createOverlay(root, { idleMs: 1000 });
+    root.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    vi.advanceTimersByTime(1001); // hidden by the timer
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+    overlay.setIdleMs(0); // hidden → must not re-show the chrome
+    expect(root.classList.contains("overlay-visible")).toBe(false);
+    root.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+    vi.advanceTimersByTime(60000); // new delay is "never hide"
+    expect(root.classList.contains("overlay-visible")).toBe(true);
+  });
+
   it("explicit show() shows and starts the idle countdown", () => {
     vi.useFakeTimers();
     const overlay = createOverlay(root, { idleMs: 1000 });

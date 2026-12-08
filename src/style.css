@@ -1053,7 +1053,8 @@ html[data-theme="light"] .viewer-thumbnails {
 }
 
 .settings-interval,
-.settings-transition-duration {
+.settings-transition-duration,
+.settings-hide-after {
   width: 72px;
   border: none;
   background: var(--control-bg);
@@ -1065,9 +1066,16 @@ html[data-theme="light"] .viewer-thumbnails {
 }
 
 .settings-interval:focus,
-.settings-transition-duration:focus {
+.settings-transition-duration:focus,
+.settings-hide-after:focus {
   outline: 2px solid var(--highlight);
   outline-offset: -2px;
+}
+
+/* Small hint under a settings field (e.g. "0 = never hide"). */
+.settings-idle-hint {
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 /* A native-styled select ignores the background/border in WebKit — the

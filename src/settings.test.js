@@ -22,6 +22,8 @@ describe("DEFAULT_SETTINGS", () => {
     expect(DEFAULT_SETTINGS.highlightColor).toBe("#3b82f6");
     expect(DEFAULT_SETTINGS.mouseWheelFunction).toBe("next-previous");
     expect(DEFAULT_SETTINGS.restoreWindowSizePosition).toBe(true);
+    expect(DEFAULT_SETTINGS.hideOverlayAfterSeconds).toBe(2);
+    expect(DEFAULT_SETTINGS.holdOverlayWhileHovered).toBe(true);
     expect(DEFAULT_SETTINGS.slideshow).toEqual({
       interval: 5,
       transition: "simple",
@@ -136,6 +138,26 @@ describe("mergeSettings", () => {
   it("keeps stored limits in neverCache mode (they are ignored, not erased)", () => {
     const merged = mergeSettings({ cachePolicy: { mode: "neverCache", thumbnails: { maxAgeHours: null, maxSizeBytes: null } } });
     expect(merged.cachePolicy.thumbnails).toEqual({ maxAgeHours: null, maxSizeBytes: null });
+  });
+
+  it("validates hideOverlayAfterSeconds (0 = never hide)", () => {
+    expect(mergeSettings().hideOverlayAfterSeconds).toBe(2); // default
+    expect(mergeSettings({ hideOverlayAfterSeconds: 0 }).hideOverlayAfterSeconds).toBe(0); // never hide — kept
+    expect(mergeSettings({ hideOverlayAfterSeconds: 5 }).hideOverlayAfterSeconds).toBe(5);
+    expect(mergeSettings({ hideOverlayAfterSeconds: 2.9 }).hideOverlayAfterSeconds).toBe(2); // floors
+    expect(mergeSettings({ hideOverlayAfterSeconds: 300 }).hideOverlayAfterSeconds).toBe(300);
+    expect(mergeSettings({ hideOverlayAfterSeconds: 999 }).hideOverlayAfterSeconds).toBe(300); // clamped
+    expect(mergeSettings({ hideOverlayAfterSeconds: -1 }).hideOverlayAfterSeconds).toBe(2); // negative → default
+    expect(mergeSettings({ hideOverlayAfterSeconds: "banana" }).hideOverlayAfterSeconds).toBe(2); // invalid → default
+    expect(mergeSettings({ hideOverlayAfterSeconds: "7" }).hideOverlayAfterSeconds).toBe(7); // coerces numeric strings
+  });
+
+  it("validates holdOverlayWhileHovered (default true)", () => {
+    expect(mergeSettings().holdOverlayWhileHovered).toBe(true); // default
+    expect(mergeSettings({ holdOverlayWhileHovered: false }).holdOverlayWhileHovered).toBe(false);
+    expect(mergeSettings({ holdOverlayWhileHovered: true }).holdOverlayWhileHovered).toBe(true);
+    expect(mergeSettings({ holdOverlayWhileHovered: "banana" }).holdOverlayWhileHovered).toBe(true); // invalid → default
+    expect(mergeSettings({ holdOverlayWhileHovered: 0 }).holdOverlayWhileHovered).toBe(true); // not a boolean → default
   });
 
   it("treats invalid numbers as defaults, never silently unlimited", () => {

@@ -225,6 +225,21 @@ pub struct Settings {
     /// Restore window size, position and fullscreen state on launch
     /// (the backend applies this before the window is shown).
     pub restore_window_size_position: bool,
+    /// How long the overlay (activity bar, arrows, thumbnail strip, bottom
+    /// bar) stays visible after the last pointer move, in whole seconds.
+    /// `0` means "never hide" — the chrome stays visible after every pointer
+    /// move. The frontend owns validation (bounds and default); the backend
+    /// only guarantees structural validity. Unknown/invalid values fall back
+    /// to the default (2 s) via serde's struct-level `default`.
+    pub hide_overlay_after_seconds: u64,
+    /// When on (default), the overlay chrome stays visible while the pointer
+    /// hovers any of its elements (activity bar, arrows, topbar, bottom bar);
+    /// the hide timer only runs when the pointer is outside them. Never applies
+    /// in slideshow mode — there the pill always hides after the set time.
+    /// The frontend owns validation (default + bounds); the backend only
+    /// guarantees structural validity. Unknown/invalid values fall back to the
+    /// default via serde's struct-level `default`.
+    pub hold_overlay_while_hovered: bool,
     /// Slideshow defaults (stored only for now).
     pub slideshow: SlideshowSettings,
     /// Folder handling defaults.
@@ -245,6 +260,8 @@ impl Default for Settings {
             highlight_color: "#3b82f6".to_string(),
             mouse_wheel_function: MouseWheelFunction::NextPrevious,
             restore_window_size_position: true,
+            hide_overlay_after_seconds: 2,
+            hold_overlay_while_hovered: true,
             slideshow: SlideshowSettings::default(),
             folder_handling: FolderHandlingSettings::default(),
             cache_policy: CachePolicy::default(),
@@ -311,6 +328,8 @@ mod tests {
         assert_eq!(s.highlight_color, "#3b82f6");
         assert_eq!(s.mouse_wheel_function, MouseWheelFunction::NextPrevious);
         assert!(s.restore_window_size_position);
+        assert_eq!(s.hide_overlay_after_seconds, 2);
+        assert!(s.hold_overlay_while_hovered);
         assert_eq!(s.slideshow.interval, 5);
         assert_eq!(s.slideshow.transition, "simple");
         assert!((s.slideshow.transition_duration - 0.5).abs() < f64::EPSILON);
@@ -336,6 +355,8 @@ mod tests {
         settings.slideshow.transition_duration = 1.25;
         settings.slideshow.order = SlideshowOrder::Random;
         settings.slideshow.repeat = SlideshowRepeat::Endless;
+        settings.hide_overlay_after_seconds = 12;
+        settings.hold_overlay_while_hovered = false;
         settings.folder_handling.recursive = true;
         settings.folder_handling.replace = false;
 
@@ -411,6 +432,60 @@ mod tests {
         let settings = Settings::default();
         save_settings(&path, &settings).expect("settings should save");
         assert!(path.exists());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn hide_overlay_after_seconds_round_trips_and_merges() {
+        let dir = make_temp_dir("hide-overlay");
+        let path = dir.join("settings.json");
+
+        // Partial file: the field is kept, missing fields keep their defaults.
+        fs::write(&path, r#"{"hideOverlayAfterSeconds": 7}"#).expect("write");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.hide_overlay_after_seconds, 7);
+        assert_eq!(loaded.theme, Theme::System); // untouched fields keep defaults
+
+        // Round trip through save/load preserves it (serialized camelCase).
+        let settings = Settings {
+            hide_overlay_after_seconds: 12,
+            ..Default::default()
+        };
+        save_settings(&path, &settings).expect("save");
+        let json = fs::read_to_string(&path).expect("read");
+        assert!(
+            json.contains("\"hideOverlayAfterSeconds\": 12"),
+            "camelCase key expected: {json}"
+        );
+        assert_eq!(load_settings(&path), settings);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn hold_overlay_while_hovered_round_trips_and_merges() {
+        let dir = make_temp_dir("hold-hover");
+        let path = dir.join("settings.json");
+
+        // Partial file: the field is kept, missing fields keep their defaults.
+        fs::write(&path, r#"{"holdOverlayWhileHovered": false}"#).expect("write");
+        let loaded = load_settings(&path);
+        assert!(!loaded.hold_overlay_while_hovered);
+        assert!(loaded.restore_window_size_position); // untouched fields keep defaults
+
+        // Round trip through save/load preserves it (serialized camelCase).
+        let settings = Settings {
+            hold_overlay_while_hovered: false,
+            ..Default::default()
+        };
+        save_settings(&path, &settings).expect("save");
+        let json = fs::read_to_string(&path).expect("read");
+        assert!(
+            json.contains("\"holdOverlayWhileHovered\": false"),
+            "camelCase key expected: {json}"
+        );
+        assert_eq!(load_settings(&path), settings);
 
         fs::remove_dir_all(&dir).ok();
     }

@@ -120,8 +120,8 @@ describe("renderSettingsModal", () => {
   it("renders the close and stepper buttons as SVG icons", () => {
     const { root } = open();
     expect(root.querySelector(".settings-modal-close").innerHTML).toContain('data-icon="close"');
-    expect(root.querySelector('.settings-step[data-step="-1"]').innerHTML).toContain('data-icon="minus"');
-    expect(root.querySelector('.settings-step[data-step="1"]').innerHTML).toContain('data-icon="plus"');
+    expect(root.querySelector('.settings-step-interval[data-step="-1"]').innerHTML).toContain('data-icon="minus"');
+    expect(root.querySelector('.settings-step-interval[data-step="1"]').innerHTML).toContain('data-icon="plus"');
   });
 
   it("renders the shortcut chip remove button as an SVG icon", () => {
@@ -159,13 +159,73 @@ describe("renderSettingsModal", () => {
     expect(modal.getSettings().restoreWindowSizePosition).toBe(false);
   });
 
+  it("renders the hide-after field with the default value and hint", () => {
+    const { root } = open();
+    const input = root.querySelector(".settings-hide-after");
+    expect(input).toBeTruthy();
+    expect(Number(input.value)).toBe(2);
+    expect(root.querySelector(".settings-idle-hint")?.textContent).toMatch(/never hide/i);
+  });
+
+  it("updates the hide delay via stepper and input, clamping to the bounds", () => {
+    const { root, modal } = open();
+    root.querySelector('.settings-step-hide-after[data-step="1"]').click();
+    expect(modal.getSettings().hideOverlayAfterSeconds).toBe(3);
+    root.querySelector('.settings-step-hide-after[data-step="1"]').click();
+    root.querySelector('.settings-step-hide-after[data-step="1"]').click();
+    expect(modal.getSettings().hideOverlayAfterSeconds).toBe(5);
+    // A typed value is accepted (0 = never hide stays 0)…
+    const input = root.querySelector(".settings-hide-after");
+    input.value = "0";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(modal.getSettings().hideOverlayAfterSeconds).toBe(0);
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(input.value).toBe("0");
+    // …and a high value is clamped on change.
+    input.value = "999";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(modal.getSettings().hideOverlayAfterSeconds).toBe(300);
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(input.value).toBe("300");
+  });
+
+  it("renders the hold-overlay checkbox checked by default and toggles it", () => {
+    const { root, modal } = open();
+    const checkbox = root.querySelector(".settings-hold-overlay");
+    expect(checkbox).toBeTruthy();
+    expect(checkbox.checked).toBe(true);
+    checkbox.click(); // jsdom toggles checked and fires change
+    expect(modal.getSettings().holdOverlayWhileHovered).toBe(false);
+    checkbox.click();
+    expect(modal.getSettings().holdOverlayWhileHovered).toBe(true);
+  });
+
+  it("renders the hold-overlay checkbox from a disabled setting", () => {
+    const { root } = open(makeSettings({ holdOverlayWhileHovered: false }));
+    expect(root.querySelector(".settings-hold-overlay").checked).toBe(false);
+  });
+
+  it("treats a hold-overlay change as unsaved changes (dirty tracking)", () => {
+    const { root } = open();
+    root.querySelector(".settings-hold-overlay").click();
+    root.querySelector(".settings-modal-close").click();
+    expect(root.querySelector(".settings-confirm").hidden).toBe(false);
+  });
+
+  it("treats a hide-delay change as unsaved changes (dirty tracking)", () => {
+    const { root } = open();
+    root.querySelector('.settings-step-hide-after[data-step="1"]').click();
+    root.querySelector(".settings-modal-close").click();
+    expect(root.querySelector(".settings-confirm").hidden).toBe(false);
+  });
+
   it("updates the interval with the stepper", () => {
     const { root, modal } = open();
     root.querySelector('.settings-tab[data-tab="slideshow"]').click();
-    root.querySelector('.settings-step[data-step="1"]').click();
+    root.querySelector('.settings-step-interval[data-step="1"]').click();
     expect(modal.getSettings().slideshow.interval).toBe(6);
-    root.querySelector('.settings-step[data-step="-1"]').click();
-    root.querySelector('.settings-step[data-step="-1"]').click();
+    root.querySelector('.settings-step-interval[data-step="-1"]').click();
+    root.querySelector('.settings-step-interval[data-step="-1"]').click();
     expect(modal.getSettings().slideshow.interval).toBe(4);
   });
 
