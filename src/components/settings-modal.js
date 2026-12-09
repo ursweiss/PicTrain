@@ -13,7 +13,7 @@
 
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
 import { icon } from "../icons.js";
-import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
+import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
 
 const TABS = [
   { id: "general", label: "General" },
@@ -91,9 +91,20 @@ function cacheFolderMarkup(folderKey, label, folder) {
     </fieldset>`;
 }
 
+/** Whole-pixel pan step, clamped to the supported bounds (invalid → default). */
+function clampPanStep(value, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < PAN_STEP_MIN) return fallback;
+  return Math.min(Math.floor(n), PAN_STEP_MAX);
+}
+
 function modalMarkup(state) {
   const s = state.settings;
   const wheel = s.mouseWheelFunction === "zoom" ? "zoom" : "next-previous";
+  const wheelModifier = MOUSE_WHEEL_MODIFIERS.includes(s.mouseWheelModifier) ? s.mouseWheelModifier : DEFAULT_SETTINGS.mouseWheelModifier;
+  const zoomAnchor = ZOOM_ANCHOR_MODES.includes(s.zoomAnchor) ? s.zoomAnchor : DEFAULT_SETTINGS.zoomAnchor;
+  const panStepSmall = clampPanStep(s.panStepSmall, DEFAULT_SETTINGS.panStepSmall);
+  const panStepLarge = clampPanStep(s.panStepLarge, DEFAULT_SETTINGS.panStepLarge);
   const replace = s.folderHandling.replace !== false;
   const order = s.slideshow.order === "random" ? "random" : "sequential";
   const repeat = s.slideshow.repeat === "endless" ? "endless" : "once";
@@ -134,6 +145,35 @@ function modalMarkup(state) {
             <label class="settings-radio"><input type="radio" name="mouseWheelFunction" value="zoom" ${wheel === "zoom" ? "checked" : ""} /> Zoom in / out</label>
             <label class="settings-radio"><input type="radio" name="mouseWheelFunction" value="next-previous" ${wheel === "next-previous" ? "checked" : ""} /> Next / previous image</label>
           </fieldset>
+          <fieldset class="settings-field">
+            <legend class="settings-label">Hold modifier to switch wheel mode</legend>
+            <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="ctrl" ${wheelModifier === "ctrl" ? "checked" : ""} /> Ctrl</label>
+            <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="shift" ${wheelModifier === "shift" ? "checked" : ""} /> Shift</label>
+            <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="alt" ${wheelModifier === "alt" ? "checked" : ""} /> Alt</label>
+            <span class="settings-idle-hint">Hold the modifier while scrolling to temporarily switch between zoom and next/previous image. Ctrl = primary (Cmd on macOS).</span>
+          </fieldset>
+          <fieldset class="settings-field">
+            <legend class="settings-label">Zoom anchor</legend>
+            <label class="settings-radio"><input type="radio" name="zoomAnchor" value="mouse" ${zoomAnchor === "mouse" ? "checked" : ""} /> Zoom to mouse pointer</label>
+            <label class="settings-radio"><input type="radio" name="zoomAnchor" value="center" ${zoomAnchor === "center" ? "checked" : ""} /> Zoom to window center</label>
+            <span class="settings-idle-hint">Pointer outside the window always falls back to the center.</span>
+          </fieldset>
+          <label class="settings-field">
+            <span class="settings-label">Small pan step (Ctrl+Arrows)</span>
+            <span class="settings-stepper">
+              <button type="button" class="settings-step settings-step-pan-small" data-step="-16" aria-label="Decrease small pan step">${icon("minus")}</button>
+              <input type="number" class="settings-pan-small" min="${PAN_STEP_MIN}" max="${PAN_STEP_MAX}" step="1" value="${panStepSmall}" aria-label="Small pan step in pixels" />
+              <button type="button" class="settings-step settings-step-pan-small" data-step="16" aria-label="Increase small pan step">${icon("plus")}</button>
+            </span>
+          </label>
+          <label class="settings-field">
+            <span class="settings-label">Large pan step (Shift+Arrows)</span>
+            <span class="settings-stepper">
+              <button type="button" class="settings-step settings-step-pan-large" data-step="-16" aria-label="Decrease large pan step">${icon("minus")}</button>
+              <input type="number" class="settings-pan-large" min="${PAN_STEP_MIN}" max="${PAN_STEP_MAX}" step="1" value="${panStepLarge}" aria-label="Large pan step in pixels" />
+              <button type="button" class="settings-step settings-step-pan-large" data-step="16" aria-label="Increase large pan step">${icon("plus")}</button>
+            </span>
+          </label>
           <label class="settings-checkbox">
             <input type="checkbox" class="settings-restore" ${s.restoreWindowSizePosition ? "checked" : ""} />
             <span>Restore window size and position</span>
@@ -252,6 +292,16 @@ function modalMarkup(state) {
         </div>
       </div>
     </div>
+    <div class="settings-confirm settings-reset-all-confirm" role="alertdialog" aria-modal="true" aria-label="Reset all shortcuts" hidden>
+      <div class="settings-confirm-dialog">
+        <p class="settings-confirm-title">Reset all shortcuts</p>
+        <p class="settings-confirm-text">Reset all shortcuts to their defaults? Your current bindings will be replaced.</p>
+        <div class="settings-confirm-actions">
+          <button type="button" class="btn-secondary" data-action="keep">Keep editing</button>
+          <button type="button" class="btn-danger" data-action="reset">Reset all to defaults</button>
+        </div>
+      </div>
+    </div>
     <div class="settings-confirm settings-conflicts-confirm" role="alertdialog" aria-modal="true" aria-label="Shortcut conflicts" hidden>
       <div class="settings-confirm-dialog">
         <p class="settings-confirm-title">Shortcut conflicts</p>
@@ -323,7 +373,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   const panes = [...root.querySelectorAll(".settings-pane")];
   const conflictsBox = root.querySelector(".settings-conflicts");
   const footer = root.querySelector(".settings-modal-footer");
-  const confirmBox = root.querySelector(".settings-confirm:not(.settings-conflicts-confirm)");
+  const confirmBox = root.querySelector('.settings-confirm:not(.settings-conflicts-confirm):not(.settings-reset-all-confirm)');
   const confirmKeepBtn = confirmBox.querySelector('.settings-confirm-actions [data-action="keep"]');
   const confirmDiscardBtn = confirmBox.querySelector('.settings-confirm-actions [data-action="discard"]');
   const conflictsConfirmBox = root.querySelector(".settings-conflicts-confirm");
@@ -358,6 +408,10 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       theme: state.settings.theme,
       highlightColor: state.settings.highlightColor,
       mouseWheelFunction: state.settings.mouseWheelFunction,
+      mouseWheelModifier: state.settings.mouseWheelModifier,
+      zoomAnchor: state.settings.zoomAnchor,
+      panStepSmall: state.settings.panStepSmall,
+      panStepLarge: state.settings.panStepLarge,
       restoreWindowSizePosition: state.settings.restoreWindowSizePosition,
       hideOverlayAfterSeconds: state.settings.hideOverlayAfterSeconds,
       holdOverlayWhileHovered: state.settings.holdOverlayWhileHovered,
@@ -377,7 +431,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function isDirty() {
     const cur = snapshotSettings();
-    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "restoreWindowSizePosition", "hideOverlayAfterSeconds", "holdOverlayWhileHovered"]) {
+    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "mouseWheelModifier", "zoomAnchor", "panStepSmall", "panStepLarge", "restoreWindowSizePosition", "hideOverlayAfterSeconds", "holdOverlayWhileHovered"]) {
       if (cur[key] !== initialSettings[key]) return true;
     }
     if (JSON.stringify(cur.slideshow) !== JSON.stringify(initialSettings.slideshow)) return true;
@@ -414,6 +468,12 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   const colorInput = root.querySelector(".settings-color");
   const colorText = root.querySelector(".settings-color-text");
   const wheelRadios = [...root.querySelectorAll('input[name="mouseWheelFunction"]')];
+  const wheelModifierRadios = [...root.querySelectorAll('input[name="mouseWheelModifier"]')];
+  for (const radio of wheelModifierRadios) {
+    radio.addEventListener("change", () => {
+      state.settings.mouseWheelModifier = radio.value;
+    });
+  }
   const restoreCheckbox = root.querySelector(".settings-restore");
   const themeRadios = [...root.querySelectorAll('input[name="theme"]')];
 
@@ -443,6 +503,40 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   restoreCheckbox.addEventListener("change", () => {
     state.settings.restoreWindowSizePosition = restoreCheckbox.checked;
   });
+
+  const zoomAnchorRadios = [...root.querySelectorAll('input[name="zoomAnchor"]')];
+  for (const radio of zoomAnchorRadios) {
+    radio.addEventListener("change", () => {
+      state.settings.zoomAnchor = radio.value;
+    });
+  }
+
+  const panStepInputs = {
+    small: root.querySelector(".settings-pan-small"),
+    large: root.querySelector(".settings-pan-large"),
+  };
+  const panStepKeys = { small: "panStepSmall", large: "panStepLarge" };
+  const panStepDefaults = { small: DEFAULT_SETTINGS.panStepSmall, large: DEFAULT_SETTINGS.panStepLarge };
+  for (const kind of ["small", "large"]) {
+    const input = panStepInputs[kind];
+    const key = panStepKeys[kind];
+    const fallback = panStepDefaults[kind];
+    const readClamped = (value) => clampPanStep(value === undefined ? Number(input.value) : Number(value), fallback);
+    input.addEventListener("input", () => {
+      state.settings[key] = readClamped();
+    });
+    input.addEventListener("change", () => {
+      state.settings[key] = readClamped();
+      input.value = String(state.settings[key]);
+    });
+    for (const btn of root.querySelectorAll(`.settings-step-pan-${kind}`)) {
+      btn.addEventListener("click", () => {
+        const delta = Number(btn.dataset.step) || 0;
+        input.value = String(readClamped(Number(input.value) + delta));
+        state.settings[key] = readClamped();
+      });
+    }
+  }
 
   const hideAfterInput = root.querySelector(".settings-hide-after");
 
@@ -774,6 +868,9 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   // --- Shortcuts tab ---------------------------------------------------------
   const shortcutsList = root.querySelector(".shortcuts-list");
   const resetAllBtn = root.querySelector(".settings-reset-all");
+  const resetAllConfirmBox = root.querySelector(".settings-reset-all-confirm");
+  const resetAllKeepBtn = resetAllConfirmBox?.querySelector('[data-action="keep"]');
+  const resetAllResetBtn = resetAllConfirmBox?.querySelector('[data-action="reset"]');
 
   function renderShortcuts() {
     shortcutsList.innerHTML = shortcutsMarkup(state);
@@ -838,12 +935,38 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     }
   });
 
-  resetAllBtn.addEventListener("click", () => {
+  function resetAllShortcuts() {
     for (const cmd of COMMANDS) {
       state.shortcuts[cmd.id] = [...cmd.defaultBindings];
     }
     renderShortcuts();
-  });
+  }
+
+  function showResetAllConfirm() {
+    // Never leave a key capture half-armed behind the overlay.
+    if (capturing) stopCapture(false);
+    resetAllConfirmBox.hidden = false;
+    if (resetAllKeepBtn) resetAllKeepBtn.focus();
+  }
+
+  function hideResetAllConfirm() {
+    resetAllConfirmBox.hidden = true;
+    // Return focus to the trigger so keyboard users can keep editing.
+    if (resetAllBtn) resetAllBtn.focus();
+  }
+
+  if (resetAllBtn) {
+    resetAllBtn.addEventListener("click", () => showResetAllConfirm());
+  }
+  if (resetAllKeepBtn) {
+    resetAllKeepBtn.addEventListener("click", () => hideResetAllConfirm());
+  }
+  if (resetAllResetBtn) {
+    resetAllResetBtn.addEventListener("click", () => {
+      hideResetAllConfirm();
+      resetAllShortcuts();
+    });
+  }
 
   function startCapture(commandId) {
     capturing = commandId;
@@ -893,6 +1016,10 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      if (!resetAllConfirmBox.hidden) {
+        hideResetAllConfirm();
+        return;
+      }
       if (!conflictsConfirmBox.hidden) {
         hideConflictsConfirm();
         return;

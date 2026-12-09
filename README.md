@@ -23,12 +23,17 @@ vanilla-JS frontend — no frameworks, no TypeScript.
   thumbnail strip with lazy, disk-cached thumbnails that only render the
   visible range.
 - **Viewing** — fit-to-window by default, zoom in / out / fit / 100% and a
-  one-key toggle between fit and original,
-  double-click to reset, fullscreen toggle (icon flips between enter/exit),
-  counter + file name + current zoom in percent. Fit never upscales: an image
-  smaller than the window is shown at 100%, and the footer percent always
-  matches what is rendered. Zooming out shrinks the image below fit; zooming
-  in above fit loads the full-size image.
+  one-key toggle between fit and original, double-click to reset, fullscreen
+  toggle (icon flips between enter/exit), counter + file name + current zoom
+  in percent. Fit never upscales: an image smaller than the window is shown at
+  100%, and the footer percent always matches what is rendered. Zooming out
+  shrinks the image below fit; zooming in above fit loads the full-size image.
+  Zoomed past fit, the image can be moved: it follows the pointer (or stays
+  centered) when zooming — whichever you prefer in Settings → General — and can
+  be panned by drag (grab cursor) or with Ctrl/Shift+Arrow keys (small and
+  large steps, configurable — arrows move the visible region toward that
+  direction). Pan is always clamped so no image edge can appear inside the window
+  when it overflows; slideshow mode always shows images fitted.
 - **Large images** — images larger than 2560px on the long edge are downscaled
   to a cached preview for fit/below-fit display; the full-resolution image is
   loaded when you zoom in.
@@ -123,6 +128,8 @@ All defaults (fully customizable in Settings → Shortcuts):
 | Zoom out | `-`, `Ctrl/Cmd+-` |
 | Zoom fit | `0` |
 | Zoom to 100% | `9` |
+| Pan left / right / up / down (small step) | `Ctrl/Cmd+←`, `Ctrl/Cmd+→`, `Ctrl/Cmd+↑`, `Ctrl/Cmd+↓` |
+| Pan left / right / up / down (large step) | `Shift+←`, `Shift+→`, `Shift+↑`, `Shift+↓` |
 | Toggle fullscreen | `F`, `Ctrl/Cmd+F` |
 | Toggle slideshow | `S`, `Ctrl/Cmd+S`, `Space` |
 | Toggle thumbnails | `T`, `Ctrl/Cmd+T` |
@@ -161,7 +168,7 @@ on macOS, `%APPDATA%\pictrain\` on Windows). See
 
 | Group | Options |
 | --- | --- |
-| General | highlight color, mouse wheel function (next/previous or zoom), restore window size & position |
+| General | highlight color, mouse wheel function (next/previous or zoom) + hold-to-switch modifier (Ctrl default, Shift / Alt — switch to the other mode while held), zoom anchor (pointer / center), pan step sizes, restore window size & position |
 | Slideshow | interval (seconds, min 0.5), transition (simple / fade / slide) + transition duration (0.1–5 s), order (sequential / random), repeat (once / endless) |
 | File & Folder | include subfolders (recursive scan), replace list on drop (or append) |
 | Shortcuts | per-command bindings (multiple keys per command, customizable) |

@@ -35,6 +35,34 @@ pub enum MouseWheelFunction {
     NextPrevious,
 }
 
+/// Where a zoom operation is anchored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ZoomAnchor {
+    /// Anchor the zoom on the center of the stage (the window).
+    Center,
+    /// Keep the content point under the pointer fixed. Unknown values fall back
+    /// to this (the default).
+    #[serde(other)]
+    #[default]
+    Mouse,
+}
+
+/// Modifier key held while scrolling to switch the wheel function to its opposite.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MouseWheelModifier {
+    /// Hold Shift while scrolling to switch the wheel function. Unknown values fall back to Ctrl (the default).
+    Shift,
+    /// Hold Alt while scrolling to switch the wheel function. Unknown values fall back to Ctrl (the default).
+    Alt,
+    /// Hold the primary modifier (Ctrl on Linux/Windows, Cmd on macOS) while scrolling to switch the wheel
+    /// function. Unknown values fall back to this (the default).
+    #[serde(other)]
+    #[default]
+    Ctrl,
+}
+
 /// Slideshow order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -222,6 +250,23 @@ pub struct Settings {
     pub highlight_color: String,
     /// What the mouse wheel does while viewing an image.
     pub mouse_wheel_function: MouseWheelFunction,
+    /// Where a zoom operation is anchored (pointer or stage center). The
+    /// frontend owns validation; the backend only guarantees structural
+    /// validity. Unknown/invalid values fall back to `mouse` via serde's
+    /// struct-level `default`.
+    pub zoom_anchor: ZoomAnchor,
+    /// Small keyboard-pan step in pixels (Ctrl+Arrows). The frontend owns
+    /// validation (bounds and default); the backend only guarantees structural
+    /// validity. Unknown/invalid values fall back to the default via serde's
+    /// struct-level `default`.
+    pub pan_step_small: u32,
+    /// Large keyboard-pan step in pixels (Shift+Arrows). Unknown/invalid
+    /// values fall back to the default via serde's struct-level `default`.
+    pub pan_step_large: u32,
+    /// Modifier key held while scrolling to switch the wheel function to its opposite.
+    /// The frontend owns validation; the backend only guarantees structural validity. Unknown/invalid values
+    /// fall back to `ctrl` via serde's struct-level `default`.
+    pub mouse_wheel_modifier: MouseWheelModifier,
     /// Restore window size, position and fullscreen state on launch
     /// (the backend applies this before the window is shown).
     pub restore_window_size_position: bool,
@@ -259,6 +304,10 @@ impl Default for Settings {
             theme: Theme::System,
             highlight_color: "#3b82f6".to_string(),
             mouse_wheel_function: MouseWheelFunction::NextPrevious,
+            zoom_anchor: ZoomAnchor::Mouse,
+            pan_step_small: 48,
+            pan_step_large: 192,
+            mouse_wheel_modifier: MouseWheelModifier::Ctrl,
             restore_window_size_position: true,
             hide_overlay_after_seconds: 2,
             hold_overlay_while_hovered: true,
@@ -330,6 +379,10 @@ mod tests {
         assert!(s.restore_window_size_position);
         assert_eq!(s.hide_overlay_after_seconds, 2);
         assert!(s.hold_overlay_while_hovered);
+        assert!(matches!(s.zoom_anchor, ZoomAnchor::Mouse));
+        assert_eq!(s.pan_step_small, 48);
+        assert_eq!(s.pan_step_large, 192);
+        assert!(matches!(s.mouse_wheel_modifier, MouseWheelModifier::Ctrl));
         assert_eq!(s.slideshow.interval, 5);
         assert_eq!(s.slideshow.transition, "simple");
         assert!((s.slideshow.transition_duration - 0.5).abs() < f64::EPSILON);
@@ -409,7 +462,7 @@ mod tests {
         let path = dir.join("settings.json");
         fs::write(
             &path,
-            r#"{"theme":"neon","mouseWheelFunction":"banana","slideshow":{"order":"shuffle","repeat":"forever"}}"#,
+            r#"{"theme":"neon","mouseWheelFunction":"banana","zoomAnchor":"diagonal","mouseWheelModifier":"scrolllock","slideshow":{"order":"shuffle","repeat":"forever"}}"#,
         )
         .expect("write");
 
@@ -419,6 +472,11 @@ mod tests {
             loaded.mouse_wheel_function,
             MouseWheelFunction::NextPrevious
         );
+        assert!(matches!(loaded.zoom_anchor, ZoomAnchor::Mouse));
+        assert!(matches!(
+            loaded.mouse_wheel_modifier,
+            MouseWheelModifier::Ctrl
+        ));
         assert_eq!(loaded.slideshow.order, SlideshowOrder::Sequential);
         assert_eq!(loaded.slideshow.repeat, SlideshowRepeat::Once);
 

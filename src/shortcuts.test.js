@@ -28,9 +28,10 @@ describe("COMMANDS", () => {
     const ids = COMMANDS.map((c) => c.id);
     for (const id of [
       "prev", "next", "first", "last", "zoomIn", "zoomOut", "zoomFit",
-      "zoomOriginal", "toggleZoomLevel", "toggleFullscreen", "toggleSlideshow",
-      "toggleThumbnails", "openImport", "openImportFolder", "settings",
-      "unloadImages", "quit",
+      "zoomOriginal", "toggleZoomLevel", "panLeft", "panRight", "panUp", "panDown",
+      "panLeftLarge", "panRightLarge", "panUpLarge", "panDownLarge",
+      "toggleFullscreen", "toggleSlideshow", "toggleThumbnails",
+      "openImport", "openImportFolder", "settings", "unloadImages", "quit",
     ]) {
       expect(ids).toContain(id);
     }
@@ -44,6 +45,18 @@ describe("COMMANDS", () => {
   it("uses unique command ids", () => {
     const ids = COMMANDS.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("defaults pan commands to Ctrl/Shift+Arrow (each arrow configurable separately)", () => {
+    const byId = Object.fromEntries(COMMANDS.map((c) => [c.id, c]));
+    expect(byId.panLeft.defaultBindings).toEqual(["ctrl+arrowleft"]);
+    expect(byId.panRight.defaultBindings).toEqual(["ctrl+arrowright"]);
+    expect(byId.panUp.defaultBindings).toEqual(["ctrl+arrowup"]);
+    expect(byId.panDown.defaultBindings).toEqual(["ctrl+arrowdown"]);
+    expect(byId.panLeftLarge.defaultBindings).toEqual(["shift+arrowleft"]);
+    expect(byId.panRightLarge.defaultBindings).toEqual(["shift+arrowright"]);
+    expect(byId.panUpLarge.defaultBindings).toEqual(["shift+arrowup"]);
+    expect(byId.panDownLarge.defaultBindings).toEqual(["shift+arrowdown"]);
   });
 });
 

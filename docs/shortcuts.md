@@ -32,6 +32,14 @@ Examples: `ctrl+shift+f`, `f11`, `space`, `ctrl+,`, `ctrl+-`.
 | Zoom fit | `0` |
 | Zoom to 100% | `9` |
 | Toggle fit/original zoom | `.` |
+| Pan left (small step) | `Ctrl/Cmd+←` |
+| Pan right (small step) | `Ctrl/Cmd+→` |
+| Pan up (small step) | `Ctrl/Cmd+↑` |
+| Pan down (small step) | `Ctrl/Cmd+↓` |
+| Pan left (large step) | `Shift+←` |
+| Pan right (large step) | `Shift+→` |
+| Pan up (large step) | `Shift+↑` |
+| Pan down (large step) | `Shift+↓` |
 | Toggle fullscreen | `F`, `Ctrl/Cmd+F` |
 | Toggle slideshow | `S`, `Ctrl/Cmd+S`, `Space` |
 | Toggle thumbnails | `T`, `Ctrl/Cmd+T` |
@@ -50,6 +58,16 @@ detectable by the rendered scale, so a manually stepped zoom that lands at
 Defaults can be changed per command (or globally) in Settings → Shortcuts,
 where each command lists its bindings, a **Record** button captures the next
 keypress, and bindings shared by two commands are flagged as conflicts.
+
+## Pan shortcuts (Ctrl/Shift+Arrow)
+
+The pan commands move the **visible region** toward that direction (the image
+content shifts opposite — like standard scrolling): Ctrl+← shows more of the
+image's left part, Ctrl+→ shows more of its right part (and same for ↑/↓).
+Small steps are Ctrl+Arrow; large steps are Shift+Arrow, with the step sizes
+configurable in Settings → General (small and large separately). Pan is clamped
+so no image edge can appear inside the window when it overflows; in slideshow mode (always fitted) they are inert. Each arrow
+direction is a separate command, so every binding is configurable independently.
 
 ## Caveats
 

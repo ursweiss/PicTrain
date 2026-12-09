@@ -258,14 +258,24 @@ html[data-theme="light"] .app-error {
 .viewer-stage {
   position: absolute;
   inset: 0;
-  display: flex;
   overflow: hidden;
 }
 
+/* The image wrapper carries the position + size (explicit px, set by JS — the
+   viewer computes fit * zoom and centers it plus the pan offset). The img
+   fills it exactly; the slideshow enter/exit transforms stay on the img so
+   panning never fights the transition. */
+.viewer-image-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  touch-action: none; /* the image is panned by drag, not scrolled */
+}
+
 .viewer-image {
-  margin: auto;
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
@@ -277,14 +287,17 @@ html[data-theme="light"] .app-error {
   transition: opacity var(--transition-duration, 0.5s) ease, transform var(--transition-duration, 0.5s) ease;
 }
 
+/* Grab cursor when the image can be panned (it overflows the stage);
+   grabbing while a drag is in flight. The cinema-mode `cursor: none` rule
+   stays higher specificity — the chrome (and the cursor) reappear on movement. */
+.viewer-stage.can-pan { cursor: grab; }
+.viewer-stage.is-panning, .viewer-stage.can-pan.is-panning { cursor: grabbing; }
+
 /* The leaving image — a stacked clone of the old image, created for the
-   duration of the animation. */
+   duration of the animation. Position and size are copied from the wrapper
+   (inline styles) — no inset/margin auto. */
 .viewer-image-exit {
   position: absolute;
-  inset: 0;
-  margin: auto;
-  max-width: 100%;
-  max-height: 100%;
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;

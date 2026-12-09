@@ -159,12 +159,31 @@ describe("renderSettingsModal", () => {
     expect(modal.getSettings().restoreWindowSizePosition).toBe(false);
   });
 
+  it("renders the wheel-modifier fieldset with Ctrl checked by default and toggles it", () => {
+    const { root, modal } = open();
+    expect(root.querySelector('input[name="mouseWheelModifier"][value="ctrl"]').checked).toBe(true);
+    expect(modal.getSettings().mouseWheelModifier).toBe("ctrl");
+    root.querySelector('input[name="mouseWheelModifier"][value="alt"]').click();
+    expect(modal.getSettings().mouseWheelModifier).toBe("alt");
+    root.querySelector('input[name="mouseWheelModifier"][value="shift"]').click();
+    expect(modal.getSettings().mouseWheelModifier).toBe("shift");
+  });
+
+  it("treats a wheel-modifier change as unsaved changes (dirty tracking)", () => {
+    const { root } = open();
+    root.querySelector('input[name="mouseWheelModifier"][value="alt"]').click();
+    root.querySelector(".settings-modal-close").click();
+    expect(root.querySelector(".settings-confirm").hidden).toBe(false);
+  });
+
   it("renders the hide-after field with the default value and hint", () => {
     const { root } = open();
     const input = root.querySelector(".settings-hide-after");
     expect(input).toBeTruthy();
     expect(Number(input.value)).toBe(2);
-    expect(root.querySelector(".settings-idle-hint")?.textContent).toMatch(/never hide/i);
+    // The hide-after hint sits inside its own label — find the fieldset that holds .settings-hide-after.
+    const hideLabel = root.querySelector("label .settings-hide-after")?.closest(".settings-field, label");
+    expect(hideLabel?.textContent ?? "").toMatch(/never hide/i);
   });
 
   it("updates the hide delay via stepper and input, clamping to the bounds", () => {
@@ -187,6 +206,52 @@ describe("renderSettingsModal", () => {
     expect(modal.getSettings().hideOverlayAfterSeconds).toBe(300);
     input.dispatchEvent(new Event("change", { bubbles: true }));
     expect(input.value).toBe("300");
+  });
+
+  it("renders the zoom anchor fieldset with mouse checked by default and toggles it", () => {
+    const { root, modal } = open();
+    expect(root.querySelector('input[name="zoomAnchor"][value="mouse"]').checked).toBe(true);
+    expect(modal.getSettings().zoomAnchor).toBe("mouse");
+    root.querySelector('input[name="zoomAnchor"][value="center"]').click();
+    expect(modal.getSettings().zoomAnchor).toBe("center");
+    root.querySelector('input[name="zoomAnchor"][value="mouse"]').click();
+    expect(modal.getSettings().zoomAnchor).toBe("mouse");
+  });
+
+  it("renders the pan step fields with defaults and updates them via input + stepper, clamping to bounds", () => {
+    const { root, modal } = open();
+    expect(Number(root.querySelector(".settings-pan-small").value)).toBe(48);
+    expect(Number(root.querySelector(".settings-pan-large").value)).toBe(192);
+    expect(modal.getSettings().panStepSmall).toBe(48);
+    expect(modal.getSettings().panStepLarge).toBe(192);
+
+    // Stepper steps by 16 and updates the state.
+    root.querySelector('.settings-step-pan-small[data-step="16"]').click();
+    expect(modal.getSettings().panStepSmall).toBe(64);
+    expect(root.querySelector(".settings-pan-small").value).toBe("64");
+    // Typed values are accepted…
+    const input = root.querySelector(".settings-pan-large");
+    input.value = "300";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(modal.getSettings().panStepLarge).toBe(300);
+    // …and are clamped to the supported bounds (max 500, floor at minimum).
+    input.value = "99999";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(modal.getSettings().panStepLarge).toBe(500);
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(input.value).toBe("500");
+    // Below the minimum → falls back to the default, never a silent zero.
+    const small = root.querySelector(".settings-pan-small");
+    small.value = "3";
+    small.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(modal.getSettings().panStepSmall).toBe(48);
+  });
+
+  it("treats a zoom anchor or pan step change as unsaved changes (dirty tracking)", () => {
+    const { root } = open();
+    root.querySelector('input[name="zoomAnchor"][value="center"]').click();
+    root.querySelector(".settings-modal-close").click();
+    expect(root.querySelector(".settings-confirm").hidden).toBe(false);
   });
 
   it("renders the hold-overlay checkbox checked by default and toggles it", () => {
@@ -335,7 +400,7 @@ describe("renderSettingsModal", () => {
     const { root } = open();
     root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
     const rows = root.querySelectorAll(".shortcut-row");
-    expect(rows.length).toBe(17);
+    expect(rows.length).toBe(25); // every command in the engine (incl. 8 pan commands)
     expect(root.querySelectorAll(".shortcut-chip").length).toBeGreaterThan(0);
   });
 
@@ -383,12 +448,54 @@ describe("renderSettingsModal", () => {
     expect(modal.getShortcuts().prev).toEqual(["arrowleft", "arrowup"]);
   });
 
-  it("resets all shortcuts to defaults", () => {
+  it("asks for confirmation before resetting all shortcuts to defaults", () => {
     const { root, modal } = open();
     root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
     root.querySelector('.shortcut-capture[data-command="prev"]').click();
     keydown(root, "ArrowRight", { ctrlKey: true });
     root.querySelector(".settings-reset-all").click();
+    const confirm = root.querySelector(".settings-reset-all-confirm");
+    expect(confirm.hidden).toBe(false);
+    expect(confirm.querySelector(".settings-confirm-title").textContent).toBe("Reset all shortcuts");
+    expect(confirm.querySelectorAll(".settings-confirm-actions button").length).toBe(2);
+    // Nothing is reset yet — the dialog must be confirmed first.
+    expect(modal.getShortcuts().prev).toContain("ctrl+arrowright");
+  });
+
+  it("keeps the current shortcuts when the reset confirmation is dismissed", () => {
+    const { root, modal } = open();
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    keydown(root, "ArrowRight", { ctrlKey: true });
+    root.querySelector(".settings-reset-all").click();
+    const confirm = root.querySelector(".settings-reset-all-confirm");
+    root.querySelector('.settings-reset-all-confirm [data-action="keep"]').click();
+    expect(confirm.hidden).toBe(true);
+    expect(modal.getShortcuts().prev).toContain("ctrl+arrowright");
+  });
+
+  it("dismisses the reset confirmation with Escape without resetting", () => {
+    const { root, modal } = open();
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    keydown(root, "ArrowRight", { ctrlKey: true });
+    root.querySelector(".settings-reset-all").click();
+    expect(root.querySelector(".settings-reset-all-confirm").hidden).toBe(false);
+    keydown(root, "Escape");
+    expect(root.querySelector(".settings-reset-all-confirm").hidden).toBe(true);
+    expect(modal.getShortcuts().prev).toContain("ctrl+arrowright");
+    // The modal is still open.
+    expect(root.querySelector(".settings-modal")).toBeTruthy();
+  });
+
+  it("resets all shortcuts to defaults once the confirmation is accepted", () => {
+    const { root, modal } = open();
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    keydown(root, "ArrowRight", { ctrlKey: true });
+    root.querySelector(".settings-reset-all").click();
+    root.querySelector('.settings-reset-all-confirm [data-action="reset"]').click();
+    expect(root.querySelector(".settings-reset-all-confirm").hidden).toBe(true);
     expect(modal.getShortcuts().prev).toEqual(["arrowleft", "arrowup"]);
   });
 

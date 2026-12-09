@@ -40,6 +40,50 @@ describe("DEFAULT_SETTINGS", () => {
   });
 });
 
+describe("zoomAnchor + pan step validation", () => {
+  it("defaults zoomAnchor to mouse and pan steps to the documented values", () => {
+    const merged = mergeSettings();
+    expect(merged.zoomAnchor).toBe("mouse");
+    expect(merged.panStepSmall).toBe(48);
+    expect(merged.panStepLarge).toBe(192);
+  });
+
+  it("keeps valid values and falls back to the default for invalid ones", () => {
+    expect(mergeSettings({ zoomAnchor: "center" }).zoomAnchor).toBe("center");
+    expect(mergeSettings({ zoomAnchor: "diagonal" }).zoomAnchor).toBe("mouse");
+    expect(mergeSettings({ zoomAnchor: 42 }).zoomAnchor).toBe("mouse");
+  });
+
+  it("validates pan steps: bounded integers, invalid values fall back to the default", () => {
+    expect(mergeSettings({ panStepSmall: 64 }).panStepSmall).toBe(64);
+    expect(mergeSettings({ panStepLarge: 256 }).panStepLarge).toBe(256);
+    // Below the minimum / non-numeric → default, never a silent zero.
+    expect(mergeSettings({ panStepSmall: 0 }).panStepSmall).toBe(48);
+    expect(mergeSettings({ panStepLarge: 5 }).panStepLarge).toBe(192);
+    expect(mergeSettings({ panStepSmall: "lots" }).panStepSmall).toBe(48);
+    // Above the maximum → clamped, not dropped.
+    expect(mergeSettings({ panStepSmall: 99999 }).panStepSmall).toBe(500);
+    expect(mergeSettings({ panStepLarge: 99999 }).panStepLarge).toBe(500);
+    // Fractional steps are floored (whole pixels — no half-px jumps).
+    expect(mergeSettings({ panStepSmall: 48.9 }).panStepSmall).toBe(48);
+  });
+});
+
+describe("mouseWheelModifier validation", () => {
+  it("defaults to ctrl and keeps valid values", () => {
+    expect(mergeSettings().mouseWheelModifier).toBe("ctrl");
+    expect(mergeSettings({ mouseWheelModifier: "shift" }).mouseWheelModifier).toBe("shift");
+    expect(mergeSettings({ mouseWheelModifier: "alt" }).mouseWheelModifier).toBe("alt");
+    expect(mergeSettings({ mouseWheelModifier: "ctrl" }).mouseWheelModifier).toBe("ctrl");
+  });
+
+  it("falls back to the default for invalid values", () => {
+    expect(mergeSettings({ mouseWheelModifier: "scrolllock" }).mouseWheelModifier).toBe("ctrl");
+    expect(mergeSettings({ mouseWheelModifier: 42 }).mouseWheelModifier).toBe("ctrl");
+    expect(mergeSettings({ mouseWheelModifier: "CTRL" }).mouseWheelModifier).toBe("ctrl"); // case-sensitive, like other enums
+  });
+});
+
 describe("mergeSettings", () => {
   it("returns the defaults for garbage input", () => {
     expect(mergeSettings()).toEqual(DEFAULT_SETTINGS);

@@ -1,10 +1,16 @@
 // Image viewer: loads the current image, fits it to the window, supports
-// zoom (fit / in / out / reset) and toggles fullscreen.
+// zoom (fit / in / out / reset) and toggles fullscreen. When zoomed past fit,
+// the image can be moved around: zoom anchors on the pointer (or stage center,
+// configurable), drag to pan, and Ctrl/Shift+Arrow keys move it in small or
+// large steps. Pan is always clamped so an image edge can never appear inside
+// the window when the image is larger than it. Slideshow mode always shows
+// images fitted — zoom and pan are inert there.
 //
 // The DOM-heavy parts live in `createViewer`; the pure helpers (fitScale,
-// clampZoom, zoomIn, zoomOut) are exported so they can be unit-tested
-// without a webview. `createViewer` accepts a `toUrl` converter so tests can
-// inject a fake; by default it uses Tauri's `convertFileSrc`.
+// effectiveFitScale, clampZoom, zoomIn, zoomOut, clampPan, anchoredPan) are
+// exported so they can be unit-tested without a webview. `createViewer`
+// accepts a `toUrl` converter so tests can inject a fake; by default it uses
+// Tauri's `convertFileSrc`.
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { themeIcon, themeButtonLabel } from "./settings.js";
@@ -59,6 +65,56 @@ export function zoomOut(zoom) {
   return clampZoom(Number(zoom) / ZOOM_STEP);
 }
 
+/**
+ * Clamps a pan offset (in px, relative to the centered position) so no image
+ * edge can appear inside the stage when the rendered image is larger than it:
+ * `|panX| <= (imgW - stageW) / 2` and `|panY| <= (imgH - stageH) / 2` — when
+ * the image fits in a dimension, that axis is forced to centered (0). Non-finite
+ * offsets are treated as 0. This is the single source of truth for both drag
+ * panning and keyboard panning, so every path obeys the same rule.
+ */
+export function clampPan(panX, panY, stageW, stageH, imgW, imgH) {
+  const maxX = Math.max(0, (Number(imgW) - Number(stageW)) / 2);
+  const maxY = Math.max(0, (Number(imgH) - Number(stageH)) / 2);
+  const x = Number(panX);
+  const y = Number(panY);
+  const nx = Math.min(maxX, Math.max(-maxX, Number.isFinite(x) ? x : 0));
+  const ny = Math.min(maxY, Math.max(-maxY, Number.isFinite(y) ? y : 0));
+  return { panX: nx === 0 ? 0 : nx, panY: ny === 0 ? 0 : ny };
+}
+
+/**
+ * Computes the UNCLAMPED pan that keeps the content point under the anchor
+ * (stage coordinates) fixed while zooming from `zoomFrom` to `zoomTo`.
+ * The caller applies clampPan afterwards — the edge constraint wins over the
+ * anchor (a panned image may not leave a gap, even if it moves the content
+ * point slightly off the pointer). Returns zero pan for degenerate input.
+ */
+export function anchoredPan({ stageW, stageH, naturalW, naturalH, fit, zoomFrom, zoomTo, panX, panY, anchorX, anchorY }) {
+  const s1 = Number(fit) * Number(zoomFrom);
+  const s2 = Number(fit) * Number(zoomTo);
+  if (!(stageW > 0 && stageH > 0 && naturalW > 0 && naturalH > 0 && s1 > 0 && s2 > 0)) {
+    return { panX: 0, panY: 0 };
+  }
+  const w1 = naturalW * s1;
+  const h1 = naturalH * s1;
+  const w2 = naturalW * s2;
+  const h2 = naturalH * s2;
+  // Current top-left of the rendered image (centered + pan).
+  const left1 = (stageW - w1) / 2 + Number(panX || 0);
+  const top1 = (stageH - h1) / 2 + Number(panY || 0);
+  // Content point (natural units, relative to the image's top-left) under the anchor.
+  const contentX = (Number(anchorX) - left1) / s1;
+  const contentY = (Number(anchorY) - top1) / s1;
+  // New top-left that places the same content point at the anchor after zoom.
+  const left2 = Number(anchorX) - contentX * s2;
+  const top2 = Number(anchorY) - contentY * s2;
+  return {
+    panX: left2 - (stageW - w2) / 2,
+    panY: top2 - (stageH - h2) / 2,
+  };
+}
+
 export function defaultToUrl(path) {
   return convertFileSrc(path);
 }
@@ -98,8 +154,12 @@ export async function toggleFullscreen() {
  * - `transitionDurationMs`: the transition duration in milliseconds (default
  *   500). The transition is excluded from the slideshow interval — the engine
  *   schedules the next slide `interval + duration` after the previous tick.
+ * - `zoomAnchor`: "mouse" (default) or "center". Zoom anchors on the pointer
+ *   when it is inside the window (falling back to stage center otherwise), or
+ *   always on the stage center. Ignored while in slideshow mode — slideshow
+ *   always shows images fitted, so zoom and pan are inert there.
  */
-export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, resolveImageUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500 } = {}) {
+export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, resolveImageUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500, zoomAnchor: initialZoomAnchor = "mouse" } = {}) {
   if (!root) throw new Error("Missing viewer root element");
 
   const converter = toUrl ?? defaultToUrl;
@@ -107,7 +167,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   root.innerHTML = `
     <div class="viewer">
       <div class="viewer-stage">
-        <img class="viewer-image" alt="" draggable="false" />
+        <div class="viewer-image-wrap"><img class="viewer-image" alt="" draggable="false" /></div>
       </div>
       <div class="viewer-topbar">
         <button class="viewer-home" type="button" aria-label="Unload images" title="Unload images (Ctrl/Cmd+Backspace)">${icon("home")}</button>
@@ -137,6 +197,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   `;
 
   const stage = root.querySelector(".viewer-stage");
+  const wrap = root.querySelector(".viewer-image-wrap");
   const img = root.querySelector(".viewer-image");
   const counter = root.querySelector(".viewer-counter");
   const name = root.querySelector(".viewer-name");
@@ -149,6 +210,20 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   const settingsBtn = root.querySelector(".viewer-settings");
   const themeBtn = root.querySelector(".viewer-theme");
   const homeBtn = root.querySelector(".viewer-home");
+
+  // Pan offset in px relative to the centered position (clamped by render).
+  let panX = 0;
+  let panY = 0;
+  // Zoom anchor mode ("mouse" | "center") — see the option doc.
+  let zoomAnchor = initialZoomAnchor === "center" ? "center" : "mouse";
+  // Last known pointer position (stage coords) — the zoom anchor when inside.
+  const pointer = { x: 0, y: 0, inside: false };
+  // Drag-pan state (pointer captured on the wrapper).
+  let dragging = null;
+  // Set after a real drag so the trailing double-click does not reset zoom.
+  let suppressNextDblClick = false;
+  // The last rendered geometry of the current image (used for the exit clone).
+  let lastRendered = null;
 
   let zoom = 1;
   let natural = { width: 0, height: 0 };
@@ -227,23 +302,46 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     zoomPercent.setAttribute("aria-label", `Zoom ${text} — toggle fit / original zoom`);
   }
 
-  function applyZoom() {
+  /** The zoom anchor point in stage coordinates: the pointer (clamped to the
+   *  stage) when it is inside the window and "mouse" mode is active — otherwise
+   *  the center of the stage (also the fallback when the pointer is outside). */
+  function resolveZoomAnchor(rect) {
+    if (zoomAnchor === "mouse" && pointer.inside) {
+      return {
+        x: Math.min(Math.max(pointer.x, 0), rect.width),
+        y: Math.min(Math.max(pointer.y, 0), rect.height),
+      };
+    }
+    return { x: rect.width / 2, y: rect.height / 2 };
+  }
+
+  // Re-renders the image wrapper: explicit size from fit * zoom, centered plus
+  // pan (clamped so no image edge can appear inside the stage), and toggles
+  // the grab cursor when there is room to pan. Also refreshes the percent readout.
+  function render() {
     const rect = stage.getBoundingClientRect();
-    if (zoom === 1 || !natural.width || !natural.height) {
-      // Fit mode: CSS contain handles sizing.
-      img.style.width = "";
-      img.style.height = "";
-      img.style.maxWidth = "";
-      img.style.maxHeight = "";
+    if (!natural.width || !natural.height) {
+      wrap.style.visibility = "hidden";
+      stage.classList.remove("can-pan");
+      lastRendered = null;
       updateZoomPercent();
       return;
     }
     const fit = effectiveFitScale(rect.width, rect.height, natural.width, natural.height);
     const scale = fit * zoom;
-    img.style.maxWidth = "none";
-    img.style.maxHeight = "none";
-    img.style.width = `${Math.round(natural.width * scale)}px`;
-    img.style.height = `${Math.round(natural.height * scale)}px`;
+    const imgW = Math.max(1, Math.round(natural.width * scale));
+    const imgH = Math.max(1, Math.round(natural.height * scale));
+    const clamped = clampPan(panX, panY, rect.width, rect.height, imgW, imgH);
+    panX = clamped.panX;
+    panY = clamped.panY;
+    const left = Math.round((rect.width - imgW) / 2 + panX);
+    const top = Math.round((rect.height - imgH) / 2 + panY);
+    wrap.style.visibility = "";
+    wrap.style.width = `${imgW}px`;
+    wrap.style.height = `${imgH}px`;
+    wrap.style.transform = `translate(${left}px, ${top}px)`;
+    stage.classList.toggle("can-pan", imgW > rect.width || imgH > rect.height);
+    lastRendered = { left, top, width: imgW, height: imgH };
     updateZoomPercent();
   }
 
@@ -255,7 +353,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     if (img.getAttribute("src") === currentFullUrl && currentFullUrl) {
       natural = { width: img.naturalWidth, height: img.naturalHeight };
     }
-    applyZoom();
+    render();
     if (pendingSwap && pendingSwap.generation === loadGeneration) {
       pendingSwap = null;
       // The new image is ready — reveal it (the base transition runs from
@@ -280,14 +378,49 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     pendingSwap = null;
     clearExitImg();
     img.classList.remove("is-entering");
+    render(); // natural size is gone — hide the wrapper until a new image loads
     if (onError) onError(img.alt || "image");
   });
 
   function setZoom(z) {
-    zoom = clampZoom(z);
+    // Slideshow mode always shows images fitted — zoom is inert there.
+    if (isSlideshow) {
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+      if (currentItemPath) applyImageSource();
+      render();
+      return zoom;
+    }
+    const next = clampZoom(z);
+    if (natural.width && natural.height && next !== zoom) {
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const fit = effectiveFitScale(rect.width, rect.height, natural.width, natural.height);
+        const anchor = resolveZoomAnchor(rect);
+        // Keep the content point under the anchor fixed while zooming —
+        // render() clamps pan to the edge constraint afterwards.
+        const p = anchoredPan({
+          stageW: rect.width,
+          stageH: rect.height,
+          naturalW: natural.width,
+          naturalH: natural.height,
+          fit,
+          zoomFrom: zoom,
+          zoomTo: next,
+          panX,
+          panY,
+          anchorX: anchor.x,
+          anchorY: anchor.y,
+        });
+        panX = p.panX;
+        panY = p.panY;
+      }
+    }
+    zoom = next;
     // Zoomed-in mode needs the full-size image; fit mode prefers the preview.
     if (currentItemPath) applyImageSource();
-    applyZoom();
+    render();
     return zoom;
   }
 
@@ -355,8 +488,13 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       return item;
     }
 
+    // Capture the leaving image's rendered geometry before the reset (the exit
+    // clone is positioned from it — in fit mode this is simply the contain size).
+    const prevGeometry = lastRendered ? { ...lastRendered } : null;
     natural = { width: 0, height: 0 };
     zoom = 1;
+    panX = 0;
+    panY = 0;
     currentItemPath = item ? item.path : null;
     currentFullUrl = item ? converter(item.path) : null;
     currentPreviewUrl = null;
@@ -381,11 +519,14 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
         exit.alt = "";
         exit.draggable = false;
         exit.src = exitSrc;
-        // Match the leaving image's layout (fit or zoomed).
-        exit.style.width = img.style.width;
-        exit.style.height = img.style.height;
-        exit.style.maxWidth = img.style.maxWidth;
-        exit.style.maxHeight = img.style.maxHeight;
+        // Match the leaving image's layout (the wrapper carries position+size —
+        // copy it so the clone sits exactly where the old image was).
+        if (prevGeometry) {
+          exit.style.left = `${prevGeometry.left}px`;
+          exit.style.top = `${prevGeometry.top}px`;
+          exit.style.width = `${prevGeometry.width}px`;
+          exit.style.height = `${prevGeometry.height}px`;
+        }
         exit.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
         // The leaving image travels the same distance as the new one:
         // it slides out to the edge (next → left) and the new one slides in
@@ -396,7 +537,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
           // The slide is a pure translation — no fade.
           exit.style.setProperty("--exit-opacity", "1");
         }
-        stage.insertBefore(exit, img);
+        stage.insertBefore(exit, wrap);
         exitImg = exit;
       }
       img.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
@@ -419,13 +560,9 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       img.style.removeProperty("--transition-duration");
     }
 
-    // The previous item's zoomed size must not leak into the new item —
+    // The previous item's geometry must not leak into the new item —
     // the exit clone (if any) already captured the leaving image's layout.
-    img.style.width = "";
-    img.style.height = "";
-    img.style.maxWidth = "";
-    img.style.maxHeight = "";
-    updateZoomPercent();
+    render(); // natural size is reset — hide the wrapper until the new image loads
 
     if (!item) {
       img.removeAttribute("src");
@@ -455,13 +592,13 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
           currentPreviewUrl = null;
         }
         applyImageSource();
-        applyZoom();
+        render();
       })
       .catch(() => {
         if (generation !== loadGeneration) return; // item changed meanwhile
         currentPreviewUrl = null;
         applyImageSource();
-        applyZoom();
+        render();
       });
     return item;
   }
@@ -471,7 +608,16 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // activity bar and the pill). The flag is still needed: it gates the animated
   // swap on an item change.
   function setSlideshow(on) {
-    isSlideshow = Boolean(on);
+    const next = Boolean(on);
+    // Slideshow always shows images fitted — entering forces fit and a centered pan.
+    if (next && !isSlideshow) {
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+      if (currentItemPath) applyImageSource();
+      render();
+    }
+    isSlideshow = next;
   }
 
   // Updates the transition mode used for the slideshow image swap. Unknown
@@ -521,6 +667,76 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     }
   }
 
+  // Moves the image by (dx, dy) px relative to its current position — both
+  // axis values come from the caller (fixed step sizes from settings). Pan is
+  // clamped by render(), so the edge constraint always holds; inert while in
+  // slideshow mode (images are fitted there). Returns the clamped pan.
+  function panBy(dx, dy) {
+    if (isSlideshow || !natural.width || !natural.height) return { x: panX, y: panY };
+    const ddx = Number(dx);
+    const ddy = Number(dy);
+    panX += Number.isFinite(ddx) ? ddx : 0;
+    panY += Number.isFinite(ddy) ? ddy : 0;
+    render();
+    return { x: panX, y: panY };
+  }
+
+  // Updates the zoom anchor mode ("mouse" | "center"); anything else falls back to the default.
+  function setZoomAnchor(mode) {
+    zoomAnchor = mode === "center" ? "center" : "mouse";
+  }
+
+  // Pointer tracking — the zoom anchor's position (clamped to the stage at use time).
+  function trackPointer(e) {
+    const rect = stage.getBoundingClientRect();
+    pointer.x = e.clientX - (Number(rect?.left) || 0);
+    pointer.y = e.clientY - (Number(rect?.top) || 0);
+    pointer.inside = true;
+  }
+  function markPointerOutside() {
+    pointer.inside = false;
+  }
+
+  // Drag-pan on the image (only while it can actually be panned).
+  function onDragStart(e) {
+    if (isSlideshow || !natural.width || !natural.height) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return; // left button only (mouse)
+    if (!stage.classList.contains("can-pan")) return; // nothing to pan
+    e.preventDefault();
+    try { wrap.setPointerCapture(e.pointerId); } catch {} // best effort (jsdom / older engines)
+    dragging = { startX: e.clientX, startY: e.clientY, panStartX: panX, panStartY: panY, moved: false };
+    stage.classList.add("is-panning");
+  }
+  function onDragMove(e) {
+    if (!dragging) return;
+    const dx = e.clientX - dragging.startX;
+    const dy = e.clientY - dragging.startY;
+    if (Math.abs(dx) + Math.abs(dy) < 3 && !dragging.moved) return; // dead zone
+    if (Math.abs(dx) + Math.abs(dy) >= 3) dragging.moved = true;
+    panX = dragging.panStartX + dx;
+    panY = dragging.panStartY + dy;
+    render(); // clamped by the edge constraint inside render
+  }
+  function onDragEnd(e) {
+    if (!dragging) return;
+    const wasReal = dragging.moved;
+    try { wrap.releasePointerCapture(e.pointerId); } catch {} // best effort
+    dragging = null;
+    stage.classList.remove("is-panning");
+    // A real drag must not fall through to the dblclick reset below.
+    if (wasReal) suppressNextDblClick = true;
+  }
+
+  root.addEventListener("pointermove", trackPointer);
+  root.addEventListener("pointerleave", markPointerOutside);
+  window.addEventListener("blur", markPointerOutside);
+  wrap.addEventListener("pointerdown", onDragStart);
+  wrap.addEventListener("pointermove", onDragMove);
+  wrap.addEventListener("pointerup", onDragEnd);
+  wrap.addEventListener("pointercancel", onDragEnd);
+  wrap.addEventListener("lostpointercapture", onDragEnd);
+  window.addEventListener("resize", render);
+
   prevBtn.addEventListener("click", () => onPrev && onPrev());
   nextBtn.addEventListener("click", () => onNext && onNext());
   zoomInBtn.addEventListener("click", () => setZoom(zoomIn(zoom)));
@@ -530,14 +746,24 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   homeBtn.addEventListener("click", () => onUnload && onUnload());
   settingsBtn.addEventListener("click", () => onSettings && onSettings());
   themeBtn.addEventListener("click", () => onToggleTheme && onToggleTheme());
-  stage.addEventListener("dblclick", () => reset());
+  stage.addEventListener("dblclick", () => {
+    if (suppressNextDblClick) { // a real drag must not trigger the reset
+      suppressNextDblClick = false;
+      return;
+    }
+    reset();
+  });
   if (onWheel) {
     stage.addEventListener("wheel", onWheel, { passive: false });
   }
-  window.addEventListener("resize", applyZoom);
-
   function destroy() {
-    window.removeEventListener("resize", applyZoom);
+    window.removeEventListener("resize", render);
+    window.removeEventListener("blur", markPointerOutside);
+    root.removeEventListener("pointermove", trackPointer);
+    root.removeEventListener("pointerleave", markPointerOutside);
+    dragging = null;
+    stage.classList.remove("is-panning");
+    suppressNextDblClick = false;
     pendingSwap = null;
     clearExitImg();
     loadGeneration++; // invalidate any pending async preview resolution
@@ -557,6 +783,9 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     toggleZoomLevel,
     toggleFullscreen: handleToggleFullscreen,
     getZoom: () => zoom,
+    panBy,
+    getPan: () => ({ x: panX, y: panY }),
+    setZoomAnchor,
     destroy,
     getRoot: () => root.querySelector(".viewer"),
     getThumbnailsSlot: () => root.querySelector(".viewer-thumbnails"),

@@ -22,6 +22,10 @@ moves through the three themes and persists the choice immediately.
 | `theme` | string | `"system"` | `"light"`, `"dark"`, `"system"` | Stored and applied at startup; see note below |
 | `highlightColor` | string | `"#3b82f6"` | `#rrggbb` (hex) | Sets the `--highlight` CSS variable |
 | `mouseWheelFunction` | string | `"next-previous"` | `"next-previous"`, `"zoom"` | What the mouse wheel does while viewing |
+| `mouseWheelModifier` | string | `"ctrl"` | `"ctrl"`, `"shift"`, `"alt"` | Modifier key held to temporarily switch the wheel function to its opposite (see below) |
+| `zoomAnchor` | string | `"mouse"` | `"mouse"`, `"center"` | Where zoom operations are anchored (see below) |
+| `panStepSmall` | number (px, whole pixels) | `48` | integer 10–500; invalid values fall back to the default | Small keyboard-pan step (Ctrl+Arrows) |
+| `panStepLarge` | number (px, whole pixels) | `192` | integer 10–500; invalid values fall back to the default | Large keyboard-pan step (Shift+Arrows) |
 | `restoreWindowSizePosition` | boolean | `true` | — | Save/restore window size, position & fullscreen state |
 | `hideOverlayAfterSeconds` | number (seconds) | `2` | integer, `0`–`300`; `0` = never hide | How long the overlay chrome stays visible after the last pointer move (see below) |
 | `holdOverlayWhileHovered` | boolean | `true` | — | Hold the overlay visible while hovering an overlay element (see below) |
@@ -55,6 +59,44 @@ active thumbnails, focus rings, the slideshow pill accent, etc.
   arriving within 30 ms of the previous step are treated as a single click
   (browser-split notches) and collapse into one step.
 - `"zoom"`: wheel zooms in/out (throttled, 90 ms between steps).
+
+### `mouseWheelModifier`
+
+The modifier key held while scrolling to **temporarily switch the wheel function to its opposite** — e.g. when
+the wheel is set to next/previous image, holding Ctrl scrolls through the images as usual but zooms in and out instead
+while held; when set to zoom, holding Ctrl steps through the images. The behavior ends as soon as the key is
+released (it does not toggle), and uses no extra state — the held modifier is read directly off each wheel event.
+
+- `"ctrl"` (default): the primary modifier — Ctrl on Linux/Windows, Cmd on macOS.
+- `"shift"` / `"alt"`: the physical Shift/Alt key.
+
+The configured function, its throttle constants and behavior are otherwise unchanged — the switch only changes which
+of the two functions runs while the modifier is held. The setting is validated on load (unknown values fall back to
+`"ctrl"`). Note the wheel is only wired in the image viewer (the stage) — landing screen is unaffected.
+
+### `zoomAnchor`
+
+- `"mouse"` (default): zooming — wheel, +/− buttons, keyboard and the fit↔original
+  toggle — keeps the content point under the pointer fixed on screen. If the
+  pointer is outside the window (or has never entered it), the zoom falls back to
+  anchoring on the center of the stage. The pointer position is clamped to the
+  stage, so hovering over chrome (arrows/footer) still zooms toward a sensible
+  edge point.
+- `"center"`: zooming is always anchored on the center of the stage (the window).
+
+Zooming never moves the image past the edge constraint: if the rendered image is
+larger than the window in a dimension, panning (and zooming) stays clamped so no
+image edge can appear inside the window.
+
+### `panStepSmall` / `panStepLarge`
+
+The keyboard-pan step sizes in whole pixels, used by the pan commands (Ctrl+Arrows
+for small, Shift+Arrows for large — see Keyboard Shortcuts). Valid values are whole
+integers from 10 to 500 px; invalid or missing values fall back to the defaults
+(48 / 192), and oversized values are clamped to the maximum. Pan is always clamped
+so no image edge can appear inside the window when it overflows; pan is forced to
+centered (0) for any dimension in which the image fits. Slideshow mode is always
+fitted, so pan commands are inert there.
 
 ### `restoreWindowSizePosition`
 

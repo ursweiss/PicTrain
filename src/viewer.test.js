@@ -4,9 +4,15 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 function stubWidth(el, value) {
   Object.defineProperty(el, "clientWidth", { configurable: true, get: () => value });
 }
+/** The wrapper carries the rendered size (explicit px) — assert on it, not img.style. */
+function wrapOf(root) {
+  return root.querySelector(".viewer-image-wrap");
+}
 import {
   MIN_ZOOM,
   MAX_ZOOM,
+  clampPan,
+  anchoredPan,
   fitScale,
   effectiveFitScale,
   clampZoom,
@@ -158,7 +164,8 @@ describe("createViewer", () => {
     expect(exit.getAttribute("src")).toBe("test:///photos/a.jpg");
     // The leaving image is behind the main image (the new image slides in on top).
     const img = root.querySelector(".viewer-image");
-    expect(exit.nextElementSibling).toBe(img);
+    expect(exit.nextElementSibling?.classList.contains("viewer-image-wrap")).toBe(true);
+    expect(exit.nextElementSibling?.contains(img)).toBe(true);
     expect(img.classList.contains("is-entering")).toBe(true);
 
     img.dispatchEvent(new Event("load"));
@@ -476,12 +483,12 @@ describe("createViewer", () => {
 
     percentBtn.click(); // at fit → original (100%)
     expect(viewer.getZoom()).toBeCloseTo(2); // 100% → zoom = 1 / fit
-    expect(img.style.width).toBe("1600px"); // rendered at its natural size
+    expect(wrapOf(root).style.width).toBe("1600px"); // rendered at its natural size
     expect(percentBtn.textContent).toBe("100%"); // and the button reads 1:1 rendered scale
 
     percentBtn.click(); // at original → fit
     expect(viewer.getZoom()).toBe(1);
-    expect(img.style.width).toBe(""); // back to CSS contain
+    expect(wrapOf(root).style.width).toBe("800px"); // back to fit: contain-fitted, centered
     expect(percentBtn.textContent).toBe("50%");
     viewer.destroy();
   });
@@ -516,8 +523,8 @@ describe("createViewer", () => {
     viewer.zoomOriginal();
     expect(viewer.getZoom()).toBeCloseTo(2);
     // The image is rendered at its natural size.
-    expect(img.style.width).toBe("1600px");
-    expect(img.style.height).toBe("1200px");
+    expect(wrapOf(root).style.width).toBe("1600px");
+    expect(wrapOf(root).style.height).toBe("1200px");
     viewer.destroy();
   });
 
@@ -615,11 +622,11 @@ describe("toggleZoomLevel (fit/original toggle)", () => {
 
     viewer.toggleZoomLevel(); // at fit → original
     expect(viewer.getZoom()).toBeCloseTo(2); // 100% → zoom = 1/0.5
-    expect(img.style.width).toBe("1600px"); // rendered at its natural size
+    expect(wrapOf(root).style.width).toBe("1600px"); // rendered at its natural size
 
     viewer.toggleZoomLevel(); // at original → fit
     expect(viewer.getZoom()).toBe(1);
-    expect(img.style.width).toBe(""); // back to CSS contain
+    expect(wrapOf(root).style.width).toBe("800px"); // back to fit: contain-fitted, centered
     viewer.destroy();
   });
 
@@ -796,8 +803,8 @@ describe("createViewer with resolveImageUrl (lazy preview)", () => {
     viewer.zoomOriginal();
     expect(viewer.getZoom()).toBeCloseTo(7.5, 1);
     // The image is rendered at its natural size (6000x4000).
-    expect(img.style.width).toBe("6000px");
-    expect(img.style.height).toBe("4000px");
+    expect(wrapOf(root).style.width).toBe("6000px");
+    expect(wrapOf(root).style.height).toBe("4000px");
     viewer.destroy();
   });
 
@@ -854,8 +861,7 @@ describe("zoom with a small image (never upscaled)", () => {
   it("shows the actual rendered scale in fit mode — never upscaled past 100%", () => {
     const { img } = setup(400, 300);
     expect(percent()).toBe("100%"); // raw fit would be 200% — the image must not upscale
-    expect(img.style.width).toBe(""); // CSS contain renders at natural size
-    expect(img.style.maxWidth).toBe("");
+    expect(wrapOf(root).style.width).toBe("400px"); // renders at natural size — never upscaled past 100%
   });
 
   it("zoomOriginal and zoomFit keep the image at its natural size (100%)", () => {
@@ -870,7 +876,7 @@ describe("zoom with a small image (never upscaled)", () => {
     const { viewer, img } = setup(400, 300);
     viewer.zoomIn();
     expect(percent()).toBe("125%"); // 1 * 1.25 — not the raw (unclamped) fit
-    expect(img.style.width).toBe("500px"); // 400 * 1.25 — actually rendered bigger than natural
+    expect(wrapOf(root).style.width).toBe("500px"); // 400 * 1.25 — actually rendered bigger than natural
     expect(viewer.getZoom()).toBeCloseTo(1.25);
   });
 
@@ -878,7 +884,7 @@ describe("zoom with a small image (never upscaled)", () => {
     const { viewer, img } = setup(400, 300);
     viewer.zoomOut();
     expect(percent()).toBe("80%"); // 1 * 0.8 — not the raw (unclamped) fit
-    expect(img.style.width).toBe("320px"); // 400 * 0.8 — smaller than natural, inside the stage
+    expect(wrapOf(root).style.width).toBe("320px"); // 400 * 0.8 — smaller than natural, inside the stage
     expect(viewer.getZoom()).toBeCloseTo(0.8);
   });
 
@@ -888,7 +894,7 @@ describe("zoom with a small image (never upscaled)", () => {
     expect(percent()).toBe("125%");
     viewer.zoomFit();
     expect(percent()).toBe("100%");
-    expect(img.style.width).toBe(""); // back to CSS contain — natural size, never upscaled
+    expect(wrapOf(root).style.width).toBe("400px"); // back to fit — natural size, never upscaled
   });
 });
 
@@ -931,7 +937,7 @@ describe("zoom with a large image (preview) — below-fit keeps the preview", ()
     expect(percent()).toBe("40%"); // 0.5 * 0.8 — smaller than the window, honest percent
     // The image must shrink (explicit size) while KEEPING the downscaled preview —
     // a zoomed-out image never needs the full-size source.
-    expect(img.style.width).toBe("640px"); // 1600 * 0.5 * 0.8 — smaller than fit
+    expect(wrapOf(root).style.width).toBe("640px"); // 1600 * 0.5 * 0.8 — smaller than fit
     expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg");
   });
 
@@ -965,7 +971,7 @@ describe("zoom with a large image (preview) — below-fit keeps the preview", ()
     expect(viewer.getZoom()).toBeCloseTo(1.5625);
     expect(img.getAttribute("src")).toBe("test:///photos/big.jpg");
     // fit 0.5 * zoom 1.5625 = scale 0.78125 → width round(1600 * 0.78125) = 1250px
-    expect(img.style.width).toBe("1250px");
+    expect(wrapOf(root).style.width).toBe("1250px");
     expect(percent()).toBe("78%"); // Math.round(0.78125 * 100)
 
     // Zoom out one step and let the full image load again.
@@ -974,8 +980,220 @@ describe("zoom with a large image (preview) — below-fit keeps the preview", ()
     expect(viewer.getZoom()).toBeCloseTo(1.25);
     expect(img.getAttribute("src")).toBe("test:///photos/big.jpg");
     // fit 0.5 * zoom 1.25 = scale 0.625 → width round(1600 * 0.625) = 1000px
-    expect(img.style.width).toBe("1000px");
+    expect(wrapOf(root).style.width).toBe("1000px");
     expect(percent()).toBe("63%"); // Math.round(0.625 * 100)
+    viewer.destroy();
+  });
+});
+
+describe("clampPan (edge constraint)", () => {
+  it("clamps the pan so no image edge can appear inside the stage", () => {
+    // Correct expectations computed from the rule (image larger than stage):
+    expect(clampPan(50, 0, 800, 600, 1600, 1200).panX).toBe(50);
+    expect(clampPan(50, 0, 800, 600, 1600, 1200).panY).toBe(0);
+    expect(clampPan(999, 0, 800, 600, 1600, 1200).panX).toBe(400);
+    expect(clampPan(-999, 0, 800, 600, 1600, 1200).panX).toBe(-400);
+    expect(clampPan(0, 999, 800, 600, 1600, 1200).panY).toBe(300);
+    expect(clampPan(0, -999, 800, 600, 1600, 1200).panY).toBe(-300);
+    // Image larger in one axis only → that axis clamps, the other stays centered.
+    expect(clampPan(30, -999, 800, 600, 1600, 300).panY).toBe(0);
+    expect(clampPan(-30, 999, 800, 600, 1600, 300).panX).toBe(-30);
+    // Image fits in an axis → that axis is forced to centered.
+    expect(clampPan(-30, 0, 800, 600, 400, 300).panX).toBe(0);
+    expect(clampPan(50, 20, 800, 600, 400, 300).panX).toBe(0);
+    // Non-finite input falls back to 0 (centered, never NaN).
+    expect(clampPan(NaN, undefined, 800, 600, 1600, 1200).panX).toBe(0);
+    expect(clampPan(NaN, Infinity, 800, 600, 1600, 1200).panY).toBe(0);
+  });
+});
+
+describe("anchoredPan (zoom keeps the content point under the anchor fixed)", () => {
+  it("computes a pan that pins the content point at the anchor across the zoom", () => {
+    // 800x600 stage, 1600x1200 image (fit = 0.5) — zoom 2 → 2.5, anchor at corner (100, 0).
+    const p = anchoredPan({ stageW: 800, stageH: 600, naturalW: 1600, naturalH: 1200, fit: 0.5, zoomFrom: 2, zoomTo: 2.5, panX: 0, panY: 0, anchorX: 100, anchorY: 0 });
+    // Current rendered size (s1 = 1.0): 1600x1200, centered → left -400, top -300.
+    // Content point under the anchor: ((100+400)/1, (0+300)/1) = (500, 300) natural units.
+    // New rendered size (s2 = 1.25): 2000x1500; new top-left must place (500,300) at the anchor:
+    //   left2 = 100 - 500*1.25 = -525, top2 = 0 - 300*1.25 = -375 → pan = left - centered(-600) = 75, top - (-450) = 75
+    expect(p.panX).toBeCloseTo(75, 5);
+    expect(p.panY).toBeCloseTo(75, 5);
+    // Sanity: the content point really lands back on the anchor after zoom.
+    const s2 = 0.5 * 2.5;
+    const centeredTop = (600 - 1500) / 2; // -450
+    const left = Math.round(-600 + p.panX); // render rounds this way
+    const top = Math.round(centeredTop + p.panY);
+    expect(left + 500 * s2).toBeCloseTo(100, 5);
+    expect(top + 300 * s2).toBeCloseTo(0, 5);
+  });
+
+  it("returns zero pan for degenerate input and handles non-overflowing images", () => {
+    expect(anchoredPan({ stageW: 0, stageH: 600, naturalW: 1600, naturalH: 1200, fit: 0.5, zoomFrom: 1, zoomTo: 2, panX: 0, panY: 0, anchorX: 100, anchorY: 0 }).panX).toBe(0);
+    // Image fits both axes (small) — the formula still yields a pan, and render/clamp
+    // forces it back to centered (covered in the clamp tests above).
+  });
+});
+
+describe("drag panning + zoom anchor (viewer wiring)", () => {
+  let root;
+
+  function setupZoomed({ stage = { width: 800, height: 600 }, naturalW = 1600, naturalH = 1200, zoomAnchor: anchorMode } = {}) {
+    document.body.innerHTML = '<div id="app"></div>';
+    root = document.getElementById("app");
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, zoomAnchor: anchorMode });
+    const stageEl = root.querySelector(".viewer-stage");
+    Object.defineProperty(stageEl, "getBoundingClientRect", { configurable: true, value: () => ({ width: stage.width, height: stage.height, left: 0, top: 0 }) });
+    const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => naturalW });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => naturalH });
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    img.dispatchEvent(new Event("load"));
+    viewer.zoomOriginal(); // rendered at natural size — overflows the stage (zoom = 1/fit)
+    return { viewer, img };
+  }
+
+  const wrapOf = () => root.querySelector(".viewer-image-wrap");
+  const stageOf = () => root.querySelector(".viewer-stage");
+
+  it("toggles the grab cursor when the image overflows, and drag moves the image (clamped)", () => {
+    const { viewer } = setupZoomed();
+    expect(stageOf().classList.contains("can-pan")).toBe(true); // 1600x1200 in an 800x600 stage
+    const wrap = wrapOf();
+
+    // Left button down on the image, drag right by 200px.
+    wrap.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 0, clientY: 0 }));
+    wrap.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 200, clientY: 100 }));
+    expect(viewer.getPan().x).toBeCloseTo(200, 5);
+    expect(wrap.style.transform).toContain("translate(-200px, -200px)"); // centered (-400/-300) + pan 200,100
+    expect(stageOf().classList.contains("is-panning")).toBe(true);
+
+    // Clamp: a larger drag cannot push the image past its edge.
+    wrap.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 600, clientY: 100 }));
+    expect(viewer.getPan().x).toBeCloseTo(400, 5); // max |panX| = (1600-800)/2
+    expect(wrap.style.transform).toContain("translate(0px, -200px)"); // panX clamped to 400 → left = -400 + 400 = 0, top = -300 + 100
+
+    wrap.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 600, clientY: 100 }));
+    expect(stageOf().classList.contains("is-panning")).toBe(false);
+    viewer.destroy();
+  });
+
+  it("a real drag suppresses the trailing double-click reset (and a clean click keeps it)", () => {
+    const { viewer } = setupZoomed();
+    expect(viewer.getZoom()).toBeCloseTo(2, 5); // zoomed in
+    const wrap = wrapOf();
+    const stage = stageOf();
+
+    // Drag (real movement) — then a dblclick must not reset zoom.
+    wrap.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 0, clientY: 0 }));
+    wrap.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 60, clientY: 0 }));
+    wrap.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 60, clientY: 0 }));
+    stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(viewer.getZoom()).toBeCloseTo(2, 5); // stayed zoomed — the drag was not a click
+
+    // Clean click (no movement) → dblclick resets to fit.
+    wrap.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 0, clientY: 0 }));
+    wrap.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 0, clientY: 0 }));
+    stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(viewer.getZoom()).toBe(1); // back to fit
+    viewer.destroy();
+  });
+
+  it("zoom keeps the content point under the pointer fixed (mouse anchor), falling back to center when outside", () => {
+    const { viewer } = setupZoomed(); // mouse mode by default, pointer never entered
+    const stageEl = root.querySelector(".viewer-stage");
+    const stageRect = { width: 800, height: 600 };
+
+    // Pointer never entered → fallback to stage center (pan stays centered).
+    viewer.zoomIn(); // zoom 2 → 2.5
+    expect(viewer.getPan().x).toBeCloseTo(0, 5);
+    expect(viewer.getPan().y).toBeCloseTo(0, 5);
+
+    // Pointer inside the window — track it, then zoom: image grows around (100, 0).
+    const wrap = wrapOf();
+    root.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100, clientY: 0 }));
+    const zoomBefore = viewer.getZoom(); // still 2.5 after the first zoom
+    const panBefore = viewer.getPan(); // {x:0,y:0}
+    root.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100, clientY: 0 }));
+    viewer.zoomIn(); // zoom 2.5 → ~3.125
+    const pan = viewer.getPan();
+    expect(pan.x).toBeGreaterThanOrEqual(0); // image shifts toward the corner anchor
+    expect(pan.y).toBeGreaterThanOrEqual(0);
+    // Sanity: the content point under (100, 0) is preserved through the zoom.
+    const s1 = 0.5 * (zoomBefore); // fit(0.5) * zoom
+    const s2 = 0.5 * viewer.getZoom(); // fit(0.5) * new zoom
+    const w1 = 1600 * s1, h1 = 1200 * s1;
+    const left1 = (stageRect.width - w1) / 2 + panBefore.x;
+    const top1 = (stageRect.height - h1) / 2 + panBefore.y;
+    const contentX = (100 - left1) / s1, contentY = (0 - top1) / s1;
+    const left2 = 100 - contentX * s2, top2 = 0 - contentY * s2;
+    const panXExpected = left2 - (stageRect.width - 1600 * s2) / 2;
+    const panYExpected = top2 - (stageRect.height - 1200 * s2) / 2;
+    expect(pan.x).toBeCloseTo(Math.max(-400, Math.min(400, panXExpected)), 1); // clamped by the edge constraint
+    expect(pan.y).toBeCloseTo(Math.max(-450, Math.min(450, panYExpected)), 1);
+    expect(stageEl.classList.contains("can-pan")).toBe(true); // still overflowing at zoom ~3.1
+    viewer.destroy();
+  });
+
+  it("honors zoomAnchor: 'center' — pointer position is ignored", () => {
+    const { viewer } = setupZoomed({ zoomAnchor: "center" });
+    root.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 100, clientY: 0 }));
+    const panBefore = viewer.getPan(); // {0,0}
+    viewer.zoomIn(); // zoom 2 → 2.5 — anchor = center, image stays centered
+    expect(viewer.getPan().x).toBeCloseTo(panBefore.x, 5);
+    expect(viewer.getPan().y).toBeCloseTo(panBefore.y, 5);
+    viewer.destroy();
+  });
+});
+
+describe("keyboard pan + slideshow gating (viewer wiring)", () => {
+  it("panBy applies fixed steps and is clamped by the edge constraint (zero when fitting)", () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    const root = document.getElementById("app");
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    const stage = root.querySelector(".viewer-stage");
+    Object.defineProperty(stage, "getBoundingClientRect", { configurable: true, value: () => ({ width: 800, height: 600 }) });
+    const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    img.dispatchEvent(new Event("load"));
+    viewer.zoomOriginal(); // overflows (1600x1200 at natural size)
+    viewer.panBy(-48, 0); // small step, image moves left
+    expect(viewer.getPan().x).toBeCloseTo(-48, 5);
+    viewer.panBy(999, 0); // overshoot — clamped to max |panX| = (1600-800)/2
+    expect(viewer.getPan().x).toBeCloseTo(400, 5);
+    // Image fits in a dimension → pan is forced to centered there.
+    viewer.zoomFit(); // back at fit — fits both axes, pan forced to 0
+    expect(viewer.getPan()).toEqual({ x: 0, y: 0 });
+    viewer.panBy(-48, 0); // inert: image fits — pan stays centered
+    expect(viewer.getPan()).toEqual({ x: 0, y: 0 });
+    viewer.destroy();
+  });
+
+  it("slideshow mode forces fit and pan, and zoom/pan are inert while active", () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    const root = document.getElementById("app");
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    const stage = root.querySelector(".viewer-stage");
+    Object.defineProperty(stage, "getBoundingClientRect", { configurable: true, value: () => ({ width: 800, height: 600 }) });
+    const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    img.dispatchEvent(new Event("load"));
+    viewer.zoomOriginal(); // zoom = 2 — image overflows and can pan
+    expect(viewer.getZoom()).toBeCloseTo(2, 5);
+    expect(viewer.getPan()).toEqual({ x: 0, y: 0 });
+
+    // Entering slideshow forces fit + centered pan.
+    viewer.setSlideshow(true);
+    expect(viewer.getZoom()).toBe(1); // forced fit
+    expect(viewer.getPan()).toEqual({ x: 0, y: 0 });
+
+    // Zoom and pan are inert while in slideshow mode.
+    viewer.zoomIn(); // no-op — always fits in slideshow mode
+    expect(viewer.getZoom()).toBe(1);
+    viewer.panBy(-48, 0); // no-op
+    expect(viewer.getPan()).toEqual({ x: 0, y: 0 });
     viewer.destroy();
   });
 });

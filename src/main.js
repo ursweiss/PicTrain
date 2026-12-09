@@ -54,6 +54,14 @@ const VIEWER_ONLY_COMMANDS = new Set([
   "zoomFit",
   "zoomOriginal",
   "toggleZoomLevel",
+  "panLeft",
+  "panRight",
+  "panUp",
+  "panDown",
+  "panLeftLarge",
+  "panRightLarge",
+  "panUpLarge",
+  "panDownLarge",
   "toggleSlideshow",
   "toggleThumbnails",
   "unloadImages",
@@ -119,6 +127,7 @@ async function showViewer() {
     theme: settings.theme,
     fullscreen: await currentFullscreen(),
     transition: settings.slideshow.transition,
+    zoomAnchor: settings.zoomAnchor,
     transitionDurationMs: Math.round(settings.slideshow.transitionDuration * 1000),
     resolveImageUrl,
   });
@@ -463,6 +472,16 @@ function dispatchCommand(commandId) {
     case "zoomFit": if (viewer) viewer.zoomFit(); break;
     case "zoomOriginal": if (viewer) viewer.zoomOriginal(); break;
     case "toggleZoomLevel": if (viewer) viewer.toggleZoomLevel(); break;
+    // Pan commands move the visible region toward that direction (the image content shifts
+    // opposite — like standard scrolling). Small step for Ctrl, large for Shift.
+    case "panLeft": if (viewer) viewer.panBy(settings.panStepSmall, 0); break;
+    case "panRight": if (viewer) viewer.panBy(-settings.panStepSmall, 0); break;
+    case "panUp": if (viewer) viewer.panBy(0, settings.panStepSmall); break;
+    case "panDown": if (viewer) viewer.panBy(0, -settings.panStepSmall); break;
+    case "panLeftLarge": if (viewer) viewer.panBy(settings.panStepLarge, 0); break;
+    case "panRightLarge": if (viewer) viewer.panBy(-settings.panStepLarge, 0); break;
+    case "panUpLarge": if (viewer) viewer.panBy(0, settings.panStepLarge); break;
+    case "panDownLarge": if (viewer) viewer.panBy(0, -settings.panStepLarge); break;
     case "toggleFullscreen":
       toggleFullscreenAction().catch(() => {
         // Fullscreen unavailable (e.g. outside the webview).
@@ -524,6 +543,21 @@ function onKeyDown(event) {
 
 // --- Wheel ----------------------------------------------------------------
 
+// The opposite of the configured wheel function (zoom ↔ next-previous) — used while
+// the configured modifier is held. Unknown modes fall back to zoom's other side.
+function oppositeWheelFunction(mode) {
+  return mode === "zoom" ? "next-previous" : "zoom";
+}
+
+// True while the configured modifier key is held — read directly off the wheel event,
+// so there is no state to track (and nothing that can get stuck when keys are released).
+function isWheelModifierHeld(event, modifier) {
+  if (modifier === "alt") return Boolean(event.altKey);
+  if (modifier === "shift") return Boolean(event.shiftKey);
+  // "ctrl" — the primary modifier (Ctrl on Linux/Windows, Cmd on macOS).
+  return Boolean(event.ctrlKey || event.metaKey);
+}
+
 function handleWheel(event) {
   if (!viewer) return;
   event.preventDefault();
@@ -531,7 +565,11 @@ function handleWheel(event) {
   if (!Number.isFinite(delta) || delta === 0) return;
 
   const now = Date.now();
-  if (settings.mouseWheelFunction === "zoom") {
+  // Hold the configured modifier to temporarily switch the wheel function to its opposite.
+  const effective = isWheelModifierHeld(event, settings.mouseWheelModifier)
+    ? oppositeWheelFunction(settings.mouseWheelFunction)
+    : settings.mouseWheelFunction;
+  if (effective === "zoom") {
     if (now - wheelZoomLastAt < WHEEL_ZOOM_THROTTLE_MS) return;
     wheelZoomLastAt = now;
     if (delta < 0) viewer.zoomIn();
@@ -590,6 +628,7 @@ async function applyAndPersist(localSettings, localShortcuts) {
       overlay.setIdleMs(settings.hideOverlayAfterSeconds * 1000);
       overlay.setHoldOnHover(settings.holdOverlayWhileHovered);
     }
+    if (viewer) viewer.setZoomAnchor(settings.zoomAnchor);
     if (slideshow) {
       slideshow.setSettings({
         intervalMs: intervalSecondsToMs(settings.slideshow.interval),

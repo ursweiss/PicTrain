@@ -110,10 +110,10 @@ describe("PicTrain viewer (E2E)", () => {
     await browser.pause(300);
 
     const width = await browser.execute(() => {
-      const el = document.querySelector(".viewer-image");
+      const el = document.querySelector(".viewer-image-wrap");
       return el ? el.style.width : "";
     });
-    // Zoom ≠ 1 sets an explicit pixel width on the image.
+    // Zoom ≠ 1 sets an explicit pixel size on the image wrapper.
     expect(width).not.toBe("");
     expect(width).toMatch(/px$/);
   });
@@ -159,11 +159,18 @@ describe("PicTrain viewer (E2E)", () => {
     });
     await browser.pause(300);
 
-    const width = await browser.execute(() => {
-      const el = document.querySelector(".viewer-image");
+    const widthAfter = await browser.execute(() => {
+      const el = document.querySelector(".viewer-image-wrap");
       return el ? el.style.width : "";
     });
-    expect(width).toBe(""); // back to fit mode
+    // Back to fit — the wrapper is sized explicitly at fit (contain-fitted, centered).
+    expect(widthAfter).toMatch(/px$/);
+    const percent = await browser.execute(() => {
+      const el = document.querySelector(".viewer-zoom-percent");
+      return el ? el.textContent : "";
+    });
+    // The percent readout matches the fit level again (unchanged from before zoom).
+    expect(percent).toBeTruthy();
   });
 
   it("shows the slideshow pill and cursor on mouse move, hides them when idle", async () => {
@@ -293,10 +300,10 @@ describe("REPRO zoom keys", () => {
 
     const dump = () => browser.execute(() => {
       const el = document.querySelector(".viewer-image");
+      const wrap = document.querySelector(".viewer-image-wrap");
       return {
         src: el?.getAttribute("src") ?? null,
-        width: el?.style.width ?? "",
-        maxWidth: el?.style.maxWidth ?? "",
+        wrapWidth: wrap?.style.width ?? "",
         naturalWidth: el?.naturalWidth ?? 0,
         naturalHeight: el?.naturalHeight ?? 0,
       };

@@ -14,6 +14,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   theme: "system",
   highlightColor: "#3b82f6",
   mouseWheelFunction: "next-previous",
+  mouseWheelModifier: "ctrl",
+  zoomAnchor: "mouse",
+  panStepSmall: 48,
+  panStepLarge: 192,
   restoreWindowSizePosition: true,
   hideOverlayAfterSeconds: 2,
   holdOverlayWhileHovered: true,
@@ -54,6 +58,17 @@ export const SLIDESHOW_TRANSITIONS = Object.freeze([
 
 const SLIDESHOW_TRANSITION_VALUES = SLIDESHOW_TRANSITIONS.map((t) => t.value);
 
+/** Zoom anchor modes: zoom toward the pointer (or center of the stage when
+ *  the pointer is outside the window), or always toward the center. */
+export const ZOOM_ANCHOR_MODES = Object.freeze(["mouse", "center"]);
+
+/** Modifier keys that can switch the wheel function to its opposite while held. */
+export const MOUSE_WHEEL_MODIFIERS = Object.freeze(["ctrl", "shift", "alt"]);
+
+/** Bounds for the keyboard-pan step sizes (pixels, whole numbers). */
+export const PAN_STEP_MIN = 10;
+export const PAN_STEP_MAX = 500;
+
 /** Bounds for the transition duration (seconds). */
 export const TRANSITION_DURATION_MIN = 0.1;
 export const TRANSITION_DURATION_MAX = 5;
@@ -81,6 +96,23 @@ function asTransitionDuration(value, fallback) {
   if (!Number.isFinite(n) || n <= 0) return fallback;
   // Round to 0.1 s so stepper-style arithmetic never yields 0.7999999999999999.
   return Math.min(Math.max(Math.round(n * 10) / 10, TRANSITION_DURATION_MIN), TRANSITION_DURATION_MAX);
+}
+
+/** Validates a wheel modifier key — unknown values fall back to the default. */
+function asMouseWheelModifier(value, fallback) {
+  return typeof value === "string" && MOUSE_WHEEL_MODIFIERS.includes(value) ? value : fallback;
+}
+
+/** Validates a zoom anchor mode — unknown values fall back to the default. */
+function asZoomAnchor(value, fallback) {
+  return typeof value === "string" && ZOOM_ANCHOR_MODES.includes(value) ? value : fallback;
+}
+
+/** Validates a pan step size (whole pixels, bounded) — invalid values fall back to `fallback`. */
+function asPanStep(value, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < PAN_STEP_MIN) return fallback;
+  return Math.min(Math.floor(n), PAN_STEP_MAX);
 }
 
 function asPositiveNumber(value, fallback) {
@@ -236,6 +268,10 @@ export function mergeSettings(partial = {}) {
       MOUSE_WHEEL_FUNCTIONS,
       DEFAULT_SETTINGS.mouseWheelFunction,
     ),
+    mouseWheelModifier: asMouseWheelModifier(raw.mouseWheelModifier, DEFAULT_SETTINGS.mouseWheelModifier),
+    zoomAnchor: asZoomAnchor(raw.zoomAnchor, DEFAULT_SETTINGS.zoomAnchor),
+    panStepSmall: asPanStep(raw.panStepSmall, DEFAULT_SETTINGS.panStepSmall),
+    panStepLarge: asPanStep(raw.panStepLarge, DEFAULT_SETTINGS.panStepLarge),
     restoreWindowSizePosition: asBoolean(
       raw.restoreWindowSizePosition,
       DEFAULT_SETTINGS.restoreWindowSizePosition,

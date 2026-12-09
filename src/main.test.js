@@ -599,6 +599,66 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     expect(viewerHandle.getZoom()).toBeGreaterThan(1); // zoomed in
   });
 
+  it("switches to the opposite wheel function while the configured modifier is held (ctrl default)", async () => {
+    // Default settings: wheel steps through images (prev/next). Hold Ctrl → zoom takes over.
+    setSettingsMock({ mouseWheelFunction: "next-previous" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    expect(viewerHandle.getZoom()).toBe(1); // fit
+    const stage = document.querySelector(".viewer-stage");
+    await tick(120); // let any earlier wheel event settle (30 ms coalesce window)
+
+    // Without the modifier: steps through images (unchanged behavior).
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+    await tick(120); // let the next-previous throttle settle (90 ms zoom window below is also covered)
+
+    // Holding Ctrl → zoom in/out instead (opposite of next-previous).
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(viewerHandle.getZoom()).toBeGreaterThan(1); // zoomed in — the modifier switched modes
+  });
+
+  it("switches the zoom function to next/previous while the configured modifier is held (zoom base)", async () => {
+    setSettingsMock({ mouseWheelFunction: "zoom" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    expect(viewerHandle.getZoom()).toBe(1); // fit
+    const stage = document.querySelector(".viewer-stage");
+    await tick(120); // let any earlier wheel event settle (90 ms zoom window is covered by this too)
+
+    // Holding Ctrl → steps through images (opposite of zoom). No modifier would stay zooming —
+    // this event uses the step path, so only one image steps (not a zoom).
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3"); // stepped, not zoomed
+    expect(viewerHandle.getZoom()).toBe(1); // zoom unchanged — the modifier switched modes
+  });
+
+  it("honors a non-default wheel modifier (alt) — only that key switches the mode", async () => {
+    setSettingsMock({ mouseWheelFunction: "next-previous", mouseWheelModifier: "alt" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    expect(viewerHandle.getZoom()).toBe(1); // fit
+    const stage = document.querySelector(".viewer-stage");
+    await tick(120); // let any earlier wheel event settle (30 ms coalesce window)
+
+    // Ctrl held but NOT the configured modifier → still steps through images.
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+    await tick(120); // let the step settle (90 ms zoom window below is also covered)
+    // The configured modifier held → switches to zoom.
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, altKey: true, bubbles: true, cancelable: true }));
+    expect(viewerHandle.getZoom()).toBeGreaterThan(1);
+  });
+
   it("wheel steps to the next image when the wheel function is next-previous", async () => {
     setSettingsMock({ mouseWheelFunction: "next-previous" });
     await bootstrap();
@@ -800,6 +860,40 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     expect(viewerHandle.getZoom()).toBeCloseTo(1.25);
     key("-");
     expect(viewerHandle.getZoom()).toBeCloseTo(1);
+  });
+
+  it("pans the image with Ctrl/Shift+Arrow shortcuts (small and large steps, settings-driven)", async () => {
+    setSettingsMock({ panStepSmall: 64, panStepLarge: 256 });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    // Zoom in until the image overflows (1600x1200 image, 800x600 stage).
+    const img = document.querySelector(".viewer-image");
+    const stage = document.querySelector(".viewer-stage");
+    Object.defineProperty(stage, "getBoundingClientRect", { configurable: true, value: () => ({ width: 800, height: 600 }) });
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+    img.dispatchEvent(new Event("load")); // teach the viewer the natural size
+    key("+"); // zoom 1 → 1.25 (rendered ~1000x750 — overflows)
+    key("+"); // zoom 1.25 → 1.5625 (rendered ~1250x938)
+    expect(viewerHandle.getZoom()).toBeCloseTo(1.5625, 5);
+    expect(viewerHandle.getPan()).toEqual({ x: 0, y: 0 }); // centered (pointer outside → center anchor)
+
+    // Convention: the arrow moves the visible region toward that direction (the image content
+    // shifts opposite — like standard scrolling). Small step for Ctrl, large for Shift.
+    key("ArrowLeft", { ctrlKey: true }); // small step — visible region moves left (content shifts right)
+    expect(viewerHandle.getPan().x).toBeCloseTo(64, 5);
+    key("ArrowRight", { shiftKey: true }); // large step — region moves right (64 - 256, within the ~225px clamp)
+    expect(viewerHandle.getPan().x).toBeCloseTo(-192, 5);
+    key("ArrowDown", { ctrlKey: true }); // small step — region moves down (content shifts up)
+    expect(viewerHandle.getPan().y).toBeCloseTo(-64, 5);
+    // Out-of-range pan is clamped by the edge constraint (never inside the window).
+    key("ArrowLeft", { ctrlKey: true }); // +64 → -128 (still within the ~225px clamp)
+    expect(viewerHandle.getPan().x).toBeCloseTo(-128, 5);
+    key("ArrowRight", { shiftKey: true }); // -256 → -384 → clamped to max |panX| (~225)
+    expect(viewerHandle.getPan().x).toBeCloseTo(-225, 1);
   });
 
   it("toggles fit/original zoom with the toggle shortcut (.)", async () => {

@@ -22,7 +22,7 @@ shortcuts.js     keybinding engine     slideshow.rs   slideshow rules (pure,
 slideshow.js     slideshow engine     thumbnails.rs   thumbnail gen + disk
                   (interval/order/                        cache (pure)
                   repeat/timer)        preview.rs      large-image preview gen
-viewer.js        image load, fit/zoom cache_policy.rs   cache sweeps/clearing
+viewer.js        image load, fit/zoom/pan cache_policy.rs   cache sweeps/clearing
                   fullscreen, arrows     + stats (pure) — shared by the commands
 thumbnails.js    lazy thumbnail strip   and the startup sweep in lib.rs
 components/      DOM components:       window_state.rs  window state save/load
@@ -160,6 +160,17 @@ applied at startup and after every settings save, with files for images on scree
   dimensions — the preview is downscaled, so the original size cannot be
   read off the loaded preview; the viewer uses it for fit/100%/zoom-percent
   math.
+
+**Zoom & pan (viewer):** zoom operations are anchored on the pointer when it is
+inside the window (falling back to stage center) or always on the stage center,
+per the `zoomAnchor` setting — every zoom path (wheel, buttons, keyboard, toggle)
+routes through one anchor-aware code path. The rendered image lives in a wrapper
+element that carries explicit size + translate (centered plus the pan offset); the
+slideshow enter/exit transforms stay on the img, so panning never fights the
+transition. Pan is clamped (`clampPan`) so no image edge can appear inside the
+window when it overflows; drag-to-move uses pointer capture with a grab cursor,
+and Ctrl/Shift+Arrow keys move the image in configurable small and large steps.
+Slideshow mode forces fit + centered pan, so zoom/pan are inert there.
 
 The asset protocol (`convertFileSrc`) is used for all image rendering — the
 frontend never reads files directly.
