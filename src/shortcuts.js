@@ -10,6 +10,20 @@
 // A binding is stored normalized (lowercase, modifiers in a canonical
 // order) so conflict detection is exact.
 //
+// Matching uses the PHYSICAL key (event.code), not the character produced:
+//   - top row letters/digits keep single-char tokens ("f", "1") — matched
+//     by their physical codes (KeyF / Digit1), so they never fire on a
+//     numpad press.
+//   - numpad keys carry explicit tokens ("numpad1", "numpadadd", …) matched
+//     by their Numpad* codes — a numpad press can never fire a top-row binding.
+//   - single-char symbols keep produced-character tokens ("+", ".") — the
+//     symbol is produced by a shifted keypress (e.g. "+" is Shift+=), so the
+//     shift state is implicit in the symbol itself. These match any event
+//     producing that character, on a NON-numpad physical key.
+//   - named keys (space, arrows, f1–f12, …) are matched by their codes.
+// Keys with an empty event.code (missing/unsupported) fall back to the
+// legacy produced-character matching for robustness.
+//
 // Each command may have MULTIPLE bindings. A command with an explicit empty
 // binding list is unbound (the key does nothing). A command missing from the
 // map gets its default bindings.
@@ -59,6 +73,11 @@ const KNOWN_KEYS = new Set([
   "equal", "minus", "add", "subtract", "multiply", "divide",
   "capslock", "numlock", "scrolllock", "pause", "printscreen", "screenshot",
   "contextmenu", "help", "volumeup", "volumedown", "volumemute",
+  // Numpad keys (distinct from top-row digits/symbols — matched by code)
+  "numpad0", "numpad1", "numpad2", "numpad3", "numpad4",
+  "numpad5", "numpad6", "numpad7", "numpad8", "numpad9",
+  "numpaddecimal", "numpadadd", "numpadsubtract", "numpadmultiply",
+  "numpaddivide", "numpadenter",
 ]);
 
 const KEY_ALIASES = new Map([
@@ -88,11 +107,6 @@ const KEY_ALIASES = new Map([
   ["bracketright", "]"],
   ["backquote", "`"],
   ["grave", "`"],
-  ["numpadadd", "+"],
-  ["numpadsubtract", "-"],
-  ["numpadmultiply", "*"],
-  ["numpaddivide", "/"],
-  ["numpaddecimal", "."],
   ["enter", "enter"],
   ["return", "enter"],
   ["arrowleft", "arrowleft"],
@@ -116,6 +130,79 @@ export function normalizeKey(key) {
   }
   const aliased = KEY_ALIASES.get(raw);
   return aliased ?? raw;
+}
+
+// --- Code-based key identity ------------------------------------------------
+// Physical codes (event.code) are layout-independent: "Digit1" is the key in
+// the top row producing "1" on a US keyboard, while "Numpad1" is its numpad
+// twin. Bindings are keyed by physical code so a top-row binding can never
+// fire on the numpad, and vice versa. Tokens are stored as canonical strings:
+//   - letters/digits keep single-char tokens ("f", "1") — top row only
+//   - symbols keep produced-character tokens ("+", ".") — the symbol is a
+//     shifted keypress (e.g. "+" is Shift+=), so the shift state is implicit
+//   - numpad keys keep their full code token ("numpad1", "numpadadd")
+//   - named keys keep their tokens ("space", "arrowleft") — matched by code
+// Keys with an empty event.code (missing/unsupported) fall back to the legacy
+// produced-character path for robustness.
+
+function isSymbolToken(token) {
+  return token.length === 1 && !/[a-z0-9]/.test(token);
+}
+
+/**
+ * Derives the binding token for an event from its PHYSICAL code (event.code):
+ *   - letters → lowercase letter char (KeyA–KeyZ) — top row/letter block
+ *   - digits → the digit char (Digit0–Digit9) — top row only; a shifted digit
+ *     produces a symbol (e.g. Shift+2 → "@"), recorded as the produced
+ *     character instead (symbols carry no shift state — it is implicit).
+ *   - numpad keys → the full lowercase code (e.g. "numpad1", "numpadadd")
+ *   - single-character symbols → the produced character (e.g. Shift+= produces "+")
+ *   - named keys → the normalized produced key, when it matches the code exactly
+ * Returns null for unsupported/unknown codes (e.g. modifier-only keys).
+ */
+function tokenFromCode(event, code) {
+  if (/^Key[A-Z]$/.test(code)) return code.charAt(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(code)) {
+    const produced = normalizeKey(event.key ?? "");
+    if (produced && !/^[0-9]$/.test(produced)) return produced; // shifted digit → symbol
+    return code.charAt(5);
+  }
+  if (code.startsWith("Numpad")) return code.toLowerCase();
+  const produced = normalizeKey(event.key ?? "");
+  if (!produced || MODIFIER_KEYS.has(produced)) return null;
+  if (isSymbolToken(produced)) return produced;
+  if (code.toLowerCase() === produced && KNOWN_KEYS.has(produced)) return produced;
+  return null;
+}
+
+/**
+ * Legacy fallback (no physical code — jsdom / legacy webviews): derives the
+ * token from the produced character alone. Same rule set as the physical path,
+ * minus code identity. Returns null for unsupported keys.
+ */
+function legacyTokenFromKey(event) {
+  const produced = normalizeKey(event.key ?? "");
+  if (!produced || MODIFIER_KEYS.has(produced)) return null;
+  if (isSymbolToken(produced) || /^[a-z0-9]$/.test(produced)) return produced;
+  if (KNOWN_KEYS.has(produced)) return produced;
+  return null;
+}
+
+/**
+ * Returns true when the binding `token` matches this event. Physical codes are
+ * authoritative; when event.code is missing the legacy produced-character
+ * path is used (the same comparison as before this change).
+ */
+function tokenMatchesEvent(token, event) {
+  const code = typeof event.code === "string" ? event.code : "";
+  if (!code) return normalizeKey(event.key ?? "") === token;
+  if (/^[a-z]$/.test(token)) return code === `Key${token.toUpperCase()}`;
+  if (/^[0-9]$/.test(token)) return code === `Digit${token}`;
+  if (isSymbolToken(token)) {
+    const produced = normalizeKey(event.key ?? "");
+    return produced === token && !code.startsWith("Numpad");
+  }
+  return code.toLowerCase() === token; // named keys + numpad tokens: exact code match
 }
 
 /**
@@ -210,39 +297,54 @@ export function normalizeBinding(str) {
  */
 export function bindingFromEvent(event) {
   if (!event) return null;
-  const key = normalizeKey(event.key);
+  const code = typeof event.code === "string" ? event.code : "";
+  const key = code ? tokenFromCode(event, code) : legacyTokenFromKey(event);
   if (!key || MODIFIER_KEYS.has(key)) return null;
   const parts = [];
   if (event.ctrlKey || event.metaKey) parts.push("ctrl");
-  if (event.shiftKey) parts.push("shift");
+  // Symbol tokens carry no shift state — the symbol IS the shifted keypress.
+  if (event.shiftKey && !isSymbolToken(key)) parts.push("shift");
   if (event.altKey) parts.push("alt");
   parts.push(key);
-  return parts.join("+");
+  return normalizeBinding(parts.join("+"));
 }
 
 /**
  * Returns true when `binding` matches `event`. The "ctrl" modifier matches
- * both Ctrl and Cmd (metaKey).
- *
- * A single-character symbol binding (e.g. "+", ",", ".") matches the event
- * whose normalized key is that symbol, regardless of the shift state: the
- * symbol is produced by a shifted keypress (e.g. "+" is Shift+=), so the
- * shift state is implicit in the symbol itself. Letter/digit bindings keep
- * the strict shift rule — the case of the produced character is what
- * distinguishes "a" from "A".
+ * both Ctrl and Cmd (metaKey). Matching uses the physical key (event.code):
+ * letters/digits are matched by their top-row codes (KeyF / Digit1) and never
+ * fire on a numpad press; single-character symbols match any event producing
+ * that character, on a NON-numpad physical key (the symbol is produced by a
+ * shifted keypress, so the shift state is implicit in the symbol itself);
+ * named keys and numpad tokens match by code equality. Only single-character
+ * symbols are exempt from the strict shift rule — they match on the produced char.
  */
 export function matchesEvent(binding, event) {
   const b = typeof binding === "string" ? parseBinding(binding) : binding;
   if (!b || !event) return false;
   const ctrl = Boolean(event.ctrlKey || event.metaKey);
   if (b.ctrl !== ctrl) return false;
-  const symbol = b.key.length === 1 && !/[a-z0-9]/.test(b.key);
+  const symbol = isSymbolToken(b.key);
   if (!symbol && b.shift !== Boolean(event.shiftKey)) return false;
   if (b.alt !== Boolean(event.altKey)) return false;
-  const key = normalizeKey(event.key);
-  if (!key) return false;
-  return b.key === key;
+  return tokenMatchesEvent(b.key, event);
 }
+
+// Numpad key tokens → their display labels ("Num <char>" — the top-row key is
+// shown as its bare character instead). The char is US-layout: other layouts may
+// produce a different character for the same physical key (documented).
+const NUMPAD_DISPLAY = new Map([
+  ["numpad0", "Num 0"], ["numpad1", "Num 1"], ["numpad2", "Num 2"],
+  ["numpad3", "Num 3"], ["numpad4", "Num 4"], ["numpad5", "Num 5"],
+  ["numpad6", "Num 6"], ["numpad7", "Num 7"], ["numpad8", "Num 8"],
+  ["numpad9", "Num 9"],
+  ["numpaddecimal", "Num ."],
+  ["numpadadd", "Num +"],
+  ["numpadsubtract", "Num -"],
+  ["numpadmultiply", "Num *"],
+  ["numpaddivide", "Num /"],
+  ["numpadenter", "Num Enter"],
+]);
 
 const DISPLAY_KEYS = new Map([
   ["space", "Space"],
@@ -263,6 +365,8 @@ const DISPLAY_KEYS = new Map([
 ]);
 
 function displayKey(key) {
+  const numpad = NUMPAD_DISPLAY.get(key);
+  if (numpad) return numpad;
   if (key.length === 1) return key.toUpperCase();
   const special = DISPLAY_KEYS.get(key);
   if (special) return special;

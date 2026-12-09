@@ -15,11 +15,33 @@ Bindings are stored as lowercase strings, modifiers in canonical order:
 - Modifiers: `ctrl` (or `cmd` / `meta` / `super` — all mean the *primary
   modifier*: Ctrl on Linux/Windows, Cmd on macOS), `shift`, `alt`.
 - Key: a single character (`f`, `0`, `,`, `+`, …) or a named key
-  (`space`, `escape`, `arrowleft`, `home`, `end`, `pageup`, `f1`–`f12`, …).
+  (`space`, `escape`, `arrowleft`, `home`, `end`, `pageup`, `f1`–`f12`, …) —
+  for keys on the normal keyboard. NumPad keys carry a `numpad`-prefixed
+  token (e.g. `numpad1`, `numpadadd`, `numpadenter`) so they are distinguishable
+  from the normal-keyboard keys that produce the same character.
 
-Examples: `ctrl+shift+f`, `f11`, `space`, `ctrl+,`, `ctrl+-`.
+Examples: `ctrl+shift+f`, `f11`, `space`, `ctrl+,`, `ctrl+-`, `numpad1`.
+
+Matching is **physical** (`event.code`), not character-based: a binding for the
+top-row key fires on that physical key only — pressing the NumPad twin of the
+same character (e.g. `1`) does not fire it, and vice versa. Single-character
+symbols (e.g. `+`) match any event producing that character on a non-NumPad
+physical key, and keep their `shift` implicit (a shifted keypress produces the
+symbol). Letter/digit bindings keep a strict shift rule; all other named keys
+and NumPad tokens match by code. If `event.code` is unavailable (missing or
+unsupported), matching falls back to the produced character — that fallback
+cannot distinguish NumPad from top-row keys.
+
+Display: normal-keyboard keys are shown as the character only (`1`, `+`);
+NumPad keys are shown with a `Num` prefix (`Num 1`, `Num +`). The character is
+US-layout — other layouts may produce a different character for the same
+physical key.
 
 ## Default bindings
+
+All defaults use **normal-keyboard keys** (not NumPad). Bindings recorded via
+Settings → Shortcuts keep that convention; the engine enforces it by matching
+on physical codes — a default can never fire on a NumPad press.
 
 | Command | Default binding |
 | --- | --- |
@@ -81,6 +103,15 @@ direction is a separate command, so every binding is configurable independently.
   intercept them first.
 - Focused buttons keep their native behavior: pressing `Space` on a focused
   button activates it instead of toggling the slideshow.
+- **NumPad bindings are inert on keyboards without a NumPad** (e.g. laptop
+  keyboards) — the key physically cannot be pressed, so such bindings never fire.
+- **Physical matching is layout-independent but US-centric in display**: a
+  binding for the top-row letter key fires on that physical position (the US
+  layout), even if your keyboard produces a different character there — the
+  display shows the US-layout character (e.g. `F`) rather than your layout's
+  produced character. Single-character symbol bindings (e.g. `+`) instead keep
+  the produced character as their token, so they display what was actually
+  pressed.
 - The shortcuts engine replaces the fixed Phase 1 defaults; the keydown
   handler is `src/main.js` and the engine is `src/shortcuts.js`.
 

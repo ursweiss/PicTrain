@@ -116,7 +116,9 @@ arguments opens them immediately:
 
 ## Keyboard shortcuts
 
-All defaults (fully customizable in Settings → Shortcuts):
+All defaults use normal-keyboard keys (not the NumPad). Every binding is
+fully customizable in Settings → Shortcuts — including distinct NumPad keys,
+shown with a `Num` prefix (e.g. `Num 1`):
 
 | Action | Default binding |
 | --- | --- |

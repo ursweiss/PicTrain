@@ -19,8 +19,27 @@ import {
   normalizeKey,
 } from "./shortcuts.js";
 
+// Builds a keydown-like fixture. Physical codes are derived from the key so
+// most tests exercise the code-based path; pass `code: ""` to force the
+// legacy (produced-character) fallback path, or an explicit code for a key
+// whose physical layout differs from its produced character.
 function evt(key, opts = {}) {
-  return { key, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...opts };
+  const code = opts.code === undefined ? defaultCodeForKey(key) : opts.code;
+  return { key, code, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...opts };
+}
+
+function defaultCodeForKey(key) {
+  const k = String(key).trim();
+  if (k === " ") return "Space";
+  if (/^[a-z]$/i.test(k)) return `Key${k.toUpperCase()}`;
+  if (/^[0-9]$/.test(k)) return `Digit${k}`;
+  if (/^f\d+$/i.test(k)) return k.toUpperCase();
+  if (["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(k)) return k;
+  if (["Enter", "Escape"].includes(k)) return k;
+  if (["Tab", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown"].includes(k)) return k;
+  if (["Control", "Shift"].includes(k) || k === "Alt" || k === "Meta") return `${k}Left`;
+  // Symbols and unknown keys: leave code undefined (legacy fallback path).
+  return "";
 }
 
 describe("COMMANDS", () => {
@@ -173,15 +192,15 @@ describe("matchesEvent", () => {
   });
 
   it("matches the + key", () => {
-    expect(matchesEvent("ctrl++", evt("+", { ctrlKey: true }))).toBe(true);
+    expect(matchesEvent("ctrl++", evt("+", { ctrlKey: true, code: "Equal" }))).toBe(true);
   });
 
   it("matches symbol keys regardless of the shift state", () => {
     // "+", "." and "," are produced by shifted keypresses (Shift+=,
     // Shift+;, Shift+,) — the symbol is the shifted state itself.
-    expect(matchesEvent("+", evt("+", { shiftKey: true }))).toBe(true);
-    expect(matchesEvent(".", evt(".", { shiftKey: true }))).toBe(true);
-    expect(matchesEvent(",", evt(",", { shiftKey: true }))).toBe(true);
+    expect(matchesEvent("+", evt("+", { shiftKey: true, code: "Equal" }))).toBe(true);
+    expect(matchesEvent(".", evt(".", { shiftKey: true, code: "Period" }))).toBe(true);
+    expect(matchesEvent(",", evt(",", { shiftKey: true, code: "Comma" }))).toBe(true);
   });
 
   it("keeps the strict shift rule for letters and digits", () => {
@@ -362,5 +381,112 @@ describe("reset-to-defaults", () => {
     const reset = resetAllToDefaults();
     expect(reset.prev).toEqual(["arrowleft", "arrowup"]);
     expect(reset.next).toEqual(["arrowright", "arrowdown"]);
+  });
+});
+
+describe("physical codes (event.code) — top row vs numpad", () => {
+  it("captures numpad keys as distinct bindings", () => {
+    expect(bindingFromEvent(evt("1", { code: "Numpad1" }))).toBe("numpad1");
+    expect(bindingFromEvent(evt("Enter", { code: "NumpadEnter" }))).toBe("numpadenter");
+    expect(bindingFromEvent(evt("+", { code: "NumpadAdd" }))).toBe("numpadadd");
+    expect(bindingFromEvent(evt(".", { code: "NumpadDecimal" }))).toBe("numpaddecimal");
+  });
+
+  it("captures top-row keys as the bare single character", () => {
+    expect(bindingFromEvent(evt("1"))).toBe("1"); // code Digit1 (derived)
+    expect(bindingFromEvent(evt("f", { code: "KeyF" }))).toBe("f");
+  });
+
+  it("keeps the top row and numpad distinct, both ways", () => {
+    // Top-row binding must NOT fire on the numpad…
+    expect(matchesEvent("1", evt("1", { code: "Numpad1" }))).toBe(false);
+    // …and a numpad binding must NOT fire on the top row.
+    expect(matchesEvent("numpad1", evt("1"))).toBe(false); // code Digit1 (derived)
+  });
+
+  it("matches numpad bindings on their own key", () => {
+    expect(matchesEvent("numpad1", evt("1", { code: "Numpad1" }))).toBe(true);
+    expect(matchesEvent("numpadenter", evt("Enter", { code: "NumpadEnter" }))).toBe(true);
+    expect(matchesEvent("numpadadd", evt("+", { code: "NumpadAdd" }))).toBe(true);
+    expect(matchesEvent("numpad1", evt("5", { code: "Numpad1" }))).toBe(true); // produced char irrelevant
+  });
+
+  it("rejects a top-row symbol binding for a numpad press producing the same char", () => {
+    // "+" is Shift+= on the top row — it must not fire for NumpadAdd.
+    expect(matchesEvent("+", evt("+", { code: "NumpadAdd" }))).toBe(false);
+    expect(matchesEvent("+", evt("+", { code: "Equal" }))).toBe(true);
+  });
+
+  it("distinguishes numpad Enter from top-row Enter", () => {
+    expect(matchesEvent("enter", evt("Enter", { code: "NumpadEnter" }))).toBe(false);
+    expect(matchesEvent("enter", evt("Enter"))).toBe(true); // code Enter (derived)
+    expect(matchesEvent("numpadenter", evt("Enter"))).toBe(false); // code Enter (derived)
+  });
+
+  it("displays numpad tokens with a Num prefix, top row as the character only", () => {
+    expect(formatBindingForDisplay("numpad1")).toBe("Num 1");
+    expect(formatBindingForDisplay("numpadadd")).toBe("Num +");
+    expect(formatBindingForDisplay("numpaddecimal")).toBe("Num .");
+    expect(formatBindingForDisplay("numpadenter")).toBe("Num Enter");
+    expect(formatBindingForDisplay({ ctrl: true, shift: false, alt: false, key: "numpad1" })).toBe("Ctrl+Num 1");
+    expect(formatBindingForDisplay("1")).toBe("1");
+    expect(formatBindingForDisplay("+")).toBe("+");
+  });
+
+  it("parses numpad tokens as canonical strings", () => {
+    expect(normalizeBinding("numpad1")).toBe("numpad1");
+    expect(parseBinding("ctrl+numpadadd")).toEqual({ ctrl: true, shift: false, alt: false, key: "numpadadd" });
+    expect(normalizeBinding("ctrl+shift+numpadenter")).toBe("ctrl+shift+numpadenter");
+  });
+
+  it("keeps no default binding on a numpad key", () => {
+    const map = defaultShortcuts();
+    for (const id of COMMAND_IDS) {
+      for (const binding of map[id]) {
+        expect(binding.startsWith("numpad") || binding.includes("+numpad")).toBe(false);
+      }
+    }
+  });
+
+  it("detects conflicts between numpad bindings like any other binding", () => {
+    const merged = mergeShortcuts({ prev: ["numpad1"], next: ["numpad1"] });
+    const conflicts = findConflicts(merged);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].binding).toBe("numpad1");
+    expect(conflicts[0].commands.sort()).toEqual(["next", "prev"]);
+  });
+});
+
+describe("capture behavior changes (symbols record no shift state)", () => {
+  it("captures Shift+= as the symbol token (not shift++)", () => {
+    expect(bindingFromEvent(evt("+", { shiftKey: true, code: "Equal" }))).toBe("+");
+  });
+
+  it("captures a shifted digit key as the produced symbol token (not shift+digit)", () => {
+    // Shift+2 produces "@" — the produced character defines the symbol.
+    expect(bindingFromEvent(evt("@", { shiftKey: true, code: "Digit2" }))).toBe("@");
+  });
+
+  it("still records shift for letter captures (physical keys)", () => {
+    expect(bindingFromEvent(evt("f", { shiftKey: true }))).toBe("shift+f");
+  });
+});
+
+describe("legacy fallback (missing event.code — D2 robustness net)", () => {
+  it("captures via the produced character when code is missing", () => {
+    expect(bindingFromEvent(evt("f", { code: "" }))).toBe("f");
+    expect(bindingFromEvent(evt("1", { code: "" }))).toBe("1");
+  });
+
+  it("matches via the produced character when code is missing", () => {
+    expect(matchesEvent("1", evt("1", { code: "" }))).toBe(true);
+    expect(matchesEvent("f", evt("f", { code: "" }))).toBe(true);
+  });
+
+  it("cannot distinguish a top-row digit from numpad (legacy behavior — documented)", () => {
+    // No code → both produce "1" and match a top-row binding; the physical
+    // distinction only exists once code is present.
+    expect(matchesEvent("1", evt("1", { code: "" }))).toBe(true);
+    expect(matchesEvent("numpad1", evt("1", { code: "" }))).toBe(false); // produced char is not a numpad token
   });
 });

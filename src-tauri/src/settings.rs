@@ -292,9 +292,11 @@ pub struct Settings {
     /// Cache cleanup policy (mode + per-folder age/size limits).
     pub cache_policy: CachePolicy,
     /// Keyboard shortcuts: command id -> list of normalized binding strings
-    /// (e.g. `"ctrl+shift+f"`). Unknown command ids are kept for forward
-    /// compatibility; the frontend is the authority on known commands and
-    /// default bindings.
+    /// (e.g. `"ctrl+shift+f"`). Keys on the normal keyboard use single-char or
+    /// named tokens; NumPad keys carry `numpad`-prefixed tokens (e.g.
+    /// `"numpad1"`) so they are distinguishable from top-row keys. Unknown
+    /// command ids are kept for forward compatibility; the frontend is the
+    /// authority on known commands and default bindings.
     pub shortcuts: HashMap<String, Vec<String>>,
 }
 

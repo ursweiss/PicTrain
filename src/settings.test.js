@@ -257,6 +257,18 @@ describe("shortcuts", () => {
     expect(merged.shortcuts.prev).toEqual(["ctrl+p", "ctrl+shift+p"]);
     expect(merged.shortcuts.zoomIn).toEqual(["ctrl++"]);
   });
+
+  it("accepts numpad bindings through the merge path (valid + deduped)", () => {
+    const merged = mergeSettings({ shortcuts: { zoomFit: ["numpad0", "numpad0", "bogus+binding"] } });
+    expect(merged.shortcuts.zoomFit).toEqual(["numpad0"]);
+  });
+
+  it("keeps legacy (top-row) stored strings unchanged through the merge path", () => {
+    // Bindings captured before code-based matching (and legacy captures that
+    // stored e.g. "shift++") remain valid and keep their meaning: top-row keys.
+    const merged = mergeSettings({ shortcuts: { toggleSlideshow: ["shift++", "space"] } });
+    expect(merged.shortcuts.toggleSlideshow).toEqual(["shift++", "space"]);
+  });
 });
 
 describe("applyTheme", () => {
