@@ -160,7 +160,7 @@ PicTrain/
 │       ├── image_list.rs      # folder scan, natural sort, wrap-around (pure)
 │       ├── settings.rs        # settings model + JSON persistence (pure)
 │       ├── slideshow.rs       # slideshow rules (interval, order, repeat) (pure)
-│       ├── thumb_worker.rs    # serial single-threaded generation worker + LRU
+│       ├── thumb_worker.rs    # bounded generation pool (auto-sized) + LRU
 │       ├── thumbnails.rs      # thumbnail gen + atomic disk cache (pure)
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
 │       ├── window_state.rs    # window size/position persistence (pure)
@@ -184,7 +184,7 @@ commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives 
 `slideshow` / `viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
 unit-tested without a webview. Heavy commands are `async`: cache cleanup runs
 its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail
-generation queues onto the single serial `thumb_worker` thread (bounded LRU over
+generation queues onto the bounded `thumb_worker` pool (~half the available logical CPUs, capped at 4; bounded LRU over
 the disk cache) — no per-call spawn_blocking, nothing blocks the main thread.
 
 ## GUI testing (Wayland / KDE Plasma 6.8, no X11)

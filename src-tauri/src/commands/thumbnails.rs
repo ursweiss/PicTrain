@@ -1,9 +1,10 @@
-//! Thumbnail Tauri commands (serial worker).
+//! Thumbnail Tauri commands (bounded worker pool).
 //!
 //! `ensure_thumbnail` generates (or returns) the cached thumbnail for an image
 //! file and grants the asset protocol scope for the thumbnail cache directory,
 //! so the frontend can render the thumbnail via `convertFileSrc`. All heavy work
-//! goes through the single serial worker in `thumb_worker` — one thread, no
+//! goes through the bounded worker pool in `thumb_worker` (sized to ~half the
+//! available logical CPUs, capped at 4) — one job per worker thread, no
 //! per-call blocking tasks. The command itself only queues the job and waits
 //! on its result (never an OS thread), so thumbnail generation never freezes
 //! the main thread and never bursts.

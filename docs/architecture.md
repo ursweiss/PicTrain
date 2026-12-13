@@ -19,7 +19,7 @@ settings.js      defaults + merge      settings.rs    settings model + JSON
                   + theme application                  persistence (pure)
 shortcuts.js     keybinding engine     slideshow.rs   slideshow rules (pure,
                   (pure)                                not wired to a command)
-slideshow.js     slideshow engine     thumb_worker.rs   serial generation worker + LRU
+slideshow.js     slideshow engine     thumb_worker.rs   bounded generation pool + LRU
                   (interval/order/        thumbnails.rs   gen + atomic disk
                   repeat/timer)             cache (pure)
 viewer.js        image load (full-size) cache_policy.rs   cache sweeps/clearing
@@ -31,7 +31,7 @@ components/      DOM components:       window_state.rs  window state save/load
   overlay.js      activity bar + chrome commands/       thin #[tauri::command]
   settings-modal.js  tabbed settings (General /            wrappers over the pure
                      Slideshow / File & Folder / Cache       logic — async, cache cleanup via
-                     / Shortcuts)                        spawn_blocking; thumbnails via the worker
+                     / Shortcuts)                        spawn_blocking; thumbnails via the pool
   slideshow-pill.js  floating pill     style.css       themes, chrome, layout
 ```
 
@@ -123,7 +123,7 @@ still is (the saved position is `(0, 0)` on Wayland).
 ## IPC surface
 
 All commands return `Result<_, String>` and are thin wrappers over the pure
-modules. Cache cleanup runs its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto a single serial worker thread — the main thread is never blocked:
+modules. Cache cleanup runs its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto a bounded worker pool (~half the logical CPUs, capped at 4) — the main thread is never blocked:
 
 | Command | Payload | Heavy work |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ modules. Cache cleanup runs its blocking work via `tauri::async_runtime::spawn_b
 | `scan_folder` | `{ path }` → `Vec<{ path, name }>` | folder scan + natural sort |
 | `get_startup_paths` | `[]` → `string[]` | — |
 | `get_settings` / `save_settings` | `{ settings }` | — |
-| `ensure_thumbnail` | `{ path }` → `{ path } \| { dataUri }` | decode + resize in the serial worker (+ disk write) |
+| `ensure_thumbnail` | `{ path }` → `{ path } \| { dataUri }` | decode + resize in the worker pool (+ disk write) |
 | `get_cache_info` | — → per-folder bytes + files | folder scan (cheap) |
 | `clear_cache` / `cleanup_cache` | optional `{ keepSources }` → bytes/files removed | file delete + folder scan |
 
@@ -144,7 +144,7 @@ Thumbnails are generated and cached on disk in the app cache directory
 (`<cache_dir>/pictrain/thumbnails/`), keyed by the source path hash +
 modification time. The cache is bounded by age/size limits (see `cachePolicy` in [settings.md](settings.md)) — applied at startup and after every settings save, with files for images on screen kept. In `neverCache` mode nothing is written (thumbnails are returned as in-memory data URIs); in `onExit` mode the cache is additionally wiped on window close.
 
-- **Generation** (`thumbnails.rs` + `thumb_worker.rs`): the command is async and queues onto a single serial worker thread — jobs carry an epoch, and stale (superseded) epochs are dropped with error replies before any decode happens. The worker reads memory-first (bounded LRU, ~1024 entries) — a hit returns an in-memory data URI; a disk hit returns the cached path; a cold miss decodes + resizes (≤160px height, never upscaled) → LRU insert → atomic disk write (temp + rename, disk modes only). Writes are small (~5–10 KB) and happen on the worker thread, so generation never blocks the UI.
+- **Generation** (`thumbnails.rs` + `thumb_worker.rs`): the command is async and queues onto a bounded worker pool (~half the available logical CPUs, never below one and capped at 4; `PICTRAIN_THUMB_WORKERS` overrides) — jobs carry an epoch, and stale (superseded) epochs are dropped with error replies at pop time, before any decode happens. The worker reads memory-first (bounded LRU, ~1024 entries) — a hit returns an in-memory data URI; a disk hit returns the cached path; a cold miss decodes + resizes (≤160px height, never upscaled) → LRU insert → atomic disk write (temp + rename, disk modes only). Writes are small (~5–10 KB) and happen on the pool threads, so generation never blocks the UI.
 - **The strip** (`thumbnails.js`): renders the visible window + margin immediately; fires requests only for cold items after a ~400 ms settle debounce (visible-first ordering), never per frame. Once the visible batch resolves a persistent fill chain keeps filling everything cold — bounded chunks (`FILL_CHUNK = 24`, nearest-first) re-fired as each resolves — until nothing cold remains; window changes never abort it (stale in-flight fill jobs are dropped cheaply at the backend and re-requested fresh later). Failed items are skipped for the session; cached URLs are bounded (1024 entries, oldest evicted first). Cached thumbs paint instantly at rebuild time — no request, no wait. The same continuous fill applies to `neverCache` mode — memory stays bounded by the frontend cache (1024 entries) and the worker's LRU (1024 entries), never by list size.
 - **The viewer** renders the original image directly (fit and zoom alike) — there is no backend preview pipeline; every navigation pays a WebKit full-size decode (~60 ms release, accepted trade).
 - The stale `previews/` folder left by older versions is removed once at startup (best effort).

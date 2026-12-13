@@ -7,18 +7,31 @@ magnitude, not benchmarks. **Debug builds are ~10–12× slower than release**
 (a real 4000×3000 photo decodes in ~60–75 ms release vs ~5 s debug), so
 judge the pipeline against a **release build**.
 
-## What changed (thumbnails: serial worker + in-memory LRU, 2026-12)
+## What changed (thumbnails: bounded worker pool + in-memory LRU, 2026-12)
 
 Previously every cold ensure_thumbnail was a separate `spawn_blocking` job —
 a fast scroll fired ~10–17 concurrent decode jobs at once (RSS +1.7 GiB on a
 36-job burst), and the per-ensure directory sweep added an O(N) scan.
-Thumbnails are now produced by **one serial worker thread**:
+Thumbnails are now produced by a **bounded worker pool** (auto-sized, capped):
 
 - `ensure_thumbnail` (async command) queues a job with an epoch and awaits
-  the oneshot reply — no per-call thread pool.
-- The worker drains the queue after every job and drops jobs whose epoch is
-  stale (superseded by a newer view) with an error reply — work for
-  scrolled-away views never starts.
+  the oneshot reply — no per-call thread pool, never an OS thread.
+- The pool is sized to **~half the available logical CPUs** — `clamp(logical/2,
+  1, MAX_WORKERS)` with `MAX_WORKERS = 4`: a small machine gets one worker, an
+  8-core/16-thread machine four. Concurrent decode memory (~70–100 MB per
+  in-flight large photo, ≤ ~400 MB with four workers) and bursts of reads on
+  network drives stay bounded, and no more than half the physical cores are
+  ever busy on thumbnails. The `PICTRAIN_THUMB_WORKERS` environment variable
+  overrides the pool size as-is (benchmarks and debugging). Each worker thread
+  processes one job at a time — decodes are independent, CPU-bound units of work
+  (the `image` crate's thumbnail path is single-threaded per image), so the pool
+  scales near-linearly up to its cap. One LRU instance is shared by every worker
+  thread behind a short-held mutex (the decode runs outside the lock); commands
+  never touch it directly.
+- `ensure()` bumps a process-wide epoch watermark before the job lands; a worker
+  drops any job whose epoch is older than that watermark at pop time — superseded
+  (scrolled-away) views never start decoding. In-flight stale decodes cannot be
+  cancelled; that waste is bounded by the pool size and one image each.
 - Cache reads are **memory-first**: a bounded LRU (~1024 entries, JPEG
   bytes keyed by path + mtime) serves repeat reads with no file access.
   Disk hits return the cached path; cold misses generate → LRU insert →
@@ -28,7 +41,7 @@ Thumbnails are now produced by **one serial worker thread**:
   items first) — no per-frame requests. Once the visible batch resolves, a
   persistent fill chain keeps going: bounded chunks of `FILL_CHUNK` items (nearest
   to the current view first), re-fired as each chunk resolves until nothing cold
-  remains — the serial worker keeps working, so scrolling into an unrendered stretch
+  remains — the worker pool keeps working, so scrolling into an unrendered stretch
   lands on cached thumbs. The chain is NOT aborted by window changes: stale in-flight
   fill jobs are dropped cheaply at the backend (error replies, no decode — items they
   were for remain cold and are re-requested fresh in a later pass), so navigation
@@ -93,7 +106,7 @@ The scan is effectively free — no folder-size pathology.
 
 ## Known limitations
 
-- **Debug builds are slow**: ~5 s per cold thumb (full decode, serial worker).
+- **Debug builds are slow**: ~5 s per cold thumb (full decode, pool of up to 4).
   A release build is the right way to judge real performance; scaled-decode
   via `zune-jpeg` is a possible follow-up (not adopted — it pulls an RC
   dependency). Large real photos therefore still feel slow in debug builds —

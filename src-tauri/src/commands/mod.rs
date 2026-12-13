@@ -3,7 +3,7 @@
 //!
 //! Heavy commands are `async`: cache cleanup runs its blocking work via
 //! `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto
-//! the serial worker in `thumb_worker` — none of them freeze the main thread.
+//! the bounded worker pool in `thumb_worker` — none of them freeze the main thread.
 
 pub mod cache;
 pub mod images;

@@ -14,7 +14,7 @@
 // persistent fill chain keeps filling everything cold beyond the window: bounded chunks
 // (FILL_CHUNK), nearest to the current view first, re-fired as each chunk resolves until
 // nothing is missing — so scrolling into an unrendered stretch lands on cached thumbs,
-// and the serial worker keeps working until every image in the list is rendered (or fails
+// and the worker pool keeps working until every image in the list is rendered (or fails
 // permanently). Window changes never abort the chain: stale in-flight fill jobs are dropped
 // cheaply at the backend (error replies, no decode) and re-requested fresh in a later pass. The
 // active thumbnail is highlighted in the highlight color and auto-scrolls into view.
@@ -29,7 +29,7 @@ export const REQUEST_DEBOUNCE_MS = 400;
 // Max items requested per fill pass (bounded in-flight work). A pass fires up
 // to this many cold items — nearest to the current view first — then waits for
 // them before requesting the next pass, so the frontend never queues more than
-// one bounded chunk at a time. The serial backend worker is still the bottleneck;
+// one bounded chunk at a time. The backend worker pool is still the bottleneck;
 // this only bounds how much work the frontend can have in flight.
 export const FILL_CHUNK = 24;
 
@@ -140,7 +140,7 @@ export function createThumbnailStrip(root, {
   let renderScheduled = false;
   // Monotonic epoch, bumped on every window change. Requests carry the current
   // epoch; the backend drops stale jobs (older epochs) at pop time — that is
-  // what keeps a fast fling's stale requests from consuming the serial worker.
+  // what keeps a fast fling's stale requests from consuming the worker pool.
   let epoch = 0;
   // Single-shot timer for deferred ensure requests (see scheduleRequests).
   let requestTimer = null;
