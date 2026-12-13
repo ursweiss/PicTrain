@@ -1,7 +1,7 @@
 # Architecture
 
 PicTrain is a Tauri v2 application: a thin **Rust backend** (image scanning,
-thumbnail/preview generation, settings persistence) and a **vanilla-JS
+thumbnail generation, settings persistence) and a **vanilla-JS
 frontend** (rendering, keyboard, slideshow, thumbnail strip). No frameworks,
 no TypeScript.
 
@@ -19,25 +19,26 @@ settings.js      defaults + merge      settings.rs    settings model + JSON
                   + theme application                  persistence (pure)
 shortcuts.js     keybinding engine     slideshow.rs   slideshow rules (pure,
                   (pure)                                not wired to a command)
-slideshow.js     slideshow engine     thumbnails.rs   thumbnail gen + disk
-                  (interval/order/                        cache (pure)
-                  repeat/timer)        preview.rs      large-image preview gen
-viewer.js        image load, fit/zoom/pan cache_policy.rs   cache sweeps/clearing
+slideshow.js     slideshow engine     thumb_worker.rs   serial generation worker + LRU
+                  (interval/order/        thumbnails.rs   gen + atomic disk
+                  repeat/timer)             cache (pure)
+viewer.js        image load (full-size) cache_policy.rs   cache sweeps/clearing
                   fullscreen, arrows     + stats (pure) — shared by the commands
-thumbnails.js    lazy thumbnail strip   and the startup sweep in lib.rs
+thumbnails.js    lazy visible-range     and the startup sweep in lib.rs
+                  strip (debounced)
 components/      DOM components:       window_state.rs  window state save/load
   landing.js       landing screen                       (pure)
   overlay.js      activity bar + chrome commands/       thin #[tauri::command]
   settings-modal.js  tabbed settings (General /            wrappers over the pure
-                     Slideshow / File & Folder / Cache       logic — async + spawn_blocking
-                     / Shortcuts)                        for heavy commands
+                     Slideshow / File & Folder / Cache       logic — async, cache cleanup via
+                     / Shortcuts)                        spawn_blocking; thumbnails via the worker
   slideshow-pill.js  floating pill     style.css       themes, chrome, layout
 ```
 
 **Pure logic stays free of Tauri/I/O** so it can be unit-tested without a
 webview: `state.js`, `settings.js`, `shortcuts.js`, `slideshow.js` (frontend);
 `image_list.rs`, `settings.rs`, `slideshow.rs`, `thumbnails.rs`,
-`preview.rs`, `cache_policy.rs`, `window_state.rs` (backend). DOM/Tauri-touching code lives in
+`thumb_worker.rs`, `cache_policy.rs`, `window_state.rs` (backend). DOM/Tauri-touching code lives in
 `main.js` and the `components/` modules (frontend) and in `commands/` (backend).
 
 ## State flow
@@ -54,7 +55,7 @@ main.js ──► state.js (next/prev/goTo/setList/appendToList/setSlideshow)
       │
       ▼
 renderCurrent()
-      ├── viewer.setItem(item, { index, total, direction })   ← lazy preview resolution
+      ├── viewer.setItem(item, { index, total, direction })   ← full-size image set directly
       │     (slideshow mode only: "fade"/"slide" animate the swap on the img load event)
       ├── viewer.setSlideshow(state.slideshow)
       ├── overlay.setSlideshow(state.slideshow)    (chrome visibility)
@@ -122,8 +123,7 @@ still is (the saved position is `(0, 0)` on Wayland).
 ## IPC surface
 
 All commands return `Result<_, String>` and are thin wrappers over the pure
-modules. Heavy work runs via `tauri::async_runtime::spawn_blocking` so the
-main thread is never blocked:
+modules. Cache cleanup runs its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto a single serial worker thread — the main thread is never blocked:
 
 | Command | Payload | Heavy work |
 | --- | --- | --- |
@@ -131,35 +131,23 @@ main thread is never blocked:
 | `scan_folder` | `{ path }` → `Vec<{ path, name }>` | folder scan + natural sort |
 | `get_startup_paths` | `[]` → `string[]` | — |
 | `get_settings` / `save_settings` | `{ settings }` | — |
-| `ensure_thumbnail` | `{ path }` → `{ path } \| { dataUri }` | image decode + resize (+ disk write) |
-| `ensure_preview` | `{ path }` → `{ path, width, height } \| null` | image decode + resize + disk write |
+| `ensure_thumbnail` | `{ path }` → `{ path } \| { dataUri }` | decode + resize in the serial worker (+ disk write) |
 | `get_cache_info` | — → per-folder bytes + files | folder scan (cheap) |
 | `clear_cache` / `cleanup_cache` | optional `{ keepSources }` → bytes/files removed | file delete + folder scan |
 
 The frontend calls these through `@tauri-apps/api`'s `invoke`, wrapped in
 `try/catch` with a user-visible fallback (`showError()` in `main.js`).
 
-### Thumbnails and previews
+### Thumbnails
 
-Both are generated and cached on disk in the app cache directory
-(`<cache_dir>/pictrain/thumbnails/` and `<cache_dir>/pictrain/previews/`),
-keyed by the source path hash + modification time (+ target size for
-previews). Stale variants are swept on regeneration, and the whole cache is
-bounded by age/size limits (see `cachePolicy` in [settings.md](settings.md)) —
-applied at startup and after every settings save, with files for images on screen kept. In `neverCache` mode nothing is written (thumbnails are returned as in-memory data URIs and previews come from the original image); in `onExit` mode the cache is additionally wiped on window close.
+Thumbnails are generated and cached on disk in the app cache directory
+(`<cache_dir>/pictrain/thumbnails/`), keyed by the source path hash +
+modification time. The cache is bounded by age/size limits (see `cachePolicy` in [settings.md](settings.md)) — applied at startup and after every settings save, with files for images on screen kept. In `neverCache` mode nothing is written (thumbnails are returned as in-memory data URIs); in `onExit` mode the cache is additionally wiped on window close.
 
-- **Thumbnails** (`thumbnails.rs`): generated at a target height of 160px
-  (never upscaled); the frontend renders only the visible window of the
-  strip and loads URLs lazily.
-- **Previews** (`preview.rs`): images whose long edge exceeds 2560px are
-  downscaled to a JPEG at that size and cached; the viewer loads the preview
-  whenever it is not zoomed in (fit and below-fit), so a zoom out never
-  reloads the full-size image. Images at or below 2560px are served as-is
-  (`ensure_preview` returns `null`). The
-  command returns the preview's cache path plus the ORIGINAL image's
-  dimensions — the preview is downscaled, so the original size cannot be
-  read off the loaded preview; the viewer uses it for fit/100%/zoom-percent
-  math.
+- **Generation** (`thumbnails.rs` + `thumb_worker.rs`): the command is async and queues onto a single serial worker thread — jobs carry an epoch, and stale (superseded) epochs are dropped with error replies before any decode happens. The worker reads memory-first (bounded LRU, ~1024 entries) — a hit returns an in-memory data URI; a disk hit returns the cached path; a cold miss decodes + resizes (≤160px height, never upscaled) → LRU insert → atomic disk write (temp + rename, disk modes only). Writes are small (~5–10 KB) and happen on the worker thread, so generation never blocks the UI.
+- **The strip** (`thumbnails.js`): renders the visible window + margin immediately; fires requests only for cold items after a ~400 ms settle debounce (visible-first ordering), never per frame. Once the visible batch resolves a persistent fill chain keeps filling everything cold — bounded chunks (`FILL_CHUNK = 24`, nearest-first) re-fired as each resolves — until nothing cold remains; window changes never abort it (stale in-flight fill jobs are dropped cheaply at the backend and re-requested fresh later). Failed items are skipped for the session; cached URLs are bounded (1024 entries, oldest evicted first). Cached thumbs paint instantly at rebuild time — no request, no wait. The same continuous fill applies to `neverCache` mode — memory stays bounded by the frontend cache (1024 entries) and the worker's LRU (1024 entries), never by list size.
+- **The viewer** renders the original image directly (fit and zoom alike) — there is no backend preview pipeline; every navigation pays a WebKit full-size decode (~60 ms release, accepted trade).
+- The stale `previews/` folder left by older versions is removed once at startup (best effort).
 
 **Zoom & pan (viewer):** zoom operations are anchored on the pointer when it is
 inside the window (falling back to stage center) or always on the stage center,
@@ -188,7 +176,7 @@ back to DOM-level events.
 
 - The frontend never writes files; persistence goes through the backend.
 - The asset protocol scope is granted at runtime only for the opened paths
-  (`open_images` / `scan_folder`) and the thumbnail/preview cache directories.
+  (`open_images` / `scan_folder`) and the thumbnail cache directory.
 - Capabilities (`src-tauri/capabilities/default.json`) are minimal: window
   operations, dialog open, default Tauri permissions. No `fs` read permission
   — images are rendered via the asset protocol, not the fs plugin.

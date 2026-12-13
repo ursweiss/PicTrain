@@ -1,6 +1,6 @@
 //! Cache cleanup policy logic: folder statistics, size/age sweeps and clearing.
 //!
-//! Pure file-system operations over the thumbnail/preview cache folders — no
+//! Pure file-system operations over the thumbnail cache folder — no
 //! Tauri types. The commands (`get_cache_info`, `clear_cache`,
 //! `cleanup_cache`) and the startup sweep in `lib.rs` use these; the exit-time
 //! clear reuses [`clear_folder`] too. Everything here is best-effort: a file
@@ -31,14 +31,6 @@ pub struct CleanupOutcome {
     pub removed_bytes: u64,
     /// Files removed.
     pub removed_files: u64,
-}
-
-impl CleanupOutcome {
-    /// Adds the other outcome's removals to this one.
-    fn add(&mut self, other: CleanupOutcome) {
-        self.removed_bytes += other.removed_bytes;
-        self.removed_files += other.removed_files;
-    }
 }
 
 /// A regular file's identity in a cache folder (flat scan).
@@ -206,28 +198,19 @@ pub fn clear_folder(dir: &Path, keep_prefixes: &[String]) -> CleanupOutcome {
     outcome
 }
 
-/// Applies `policy` to both cache folders. In modes that use limits (limited,
-/// onExit) each folder is swept with its own policy; in neverCache mode both
-/// folders are cleared (keeping on-screen files).
+/// Applies `policy` to the thumbnail cache folder. In modes that use limits
+/// (limited, onExit) it is swept with the folder policy; in neverCache mode
+/// everything is cleared (keeping on-screen files).
 pub fn apply_policy(
     thumbnails: &Path,
-    previews: &Path,
     policy: &crate::settings::CachePolicy,
     keep_prefixes: &[String],
 ) -> CleanupOutcome {
-    let mut outcome = CleanupOutcome::default();
     if policy.uses_limits() {
-        let thumbs = sweep_folder(thumbnails, &policy.thumbnails, keep_prefixes);
-        let prevs = sweep_folder(previews, &policy.previews, keep_prefixes);
-        outcome.add(thumbs);
-        outcome.add(prevs);
+        sweep_folder(thumbnails, &policy.thumbnails, keep_prefixes)
     } else {
-        let thumbs = clear_folder(thumbnails, keep_prefixes);
-        let prevs = clear_folder(previews, keep_prefixes);
-        outcome.add(thumbs);
-        outcome.add(prevs);
+        clear_folder(thumbnails, keep_prefixes)
     }
-    outcome
 }
 
 #[cfg(test)]
@@ -478,13 +461,9 @@ mod tests {
     fn apply_policy_sweeps_in_limited_mode() {
         let dir = make_temp_dir("apply-limited");
         let thumbs = dir.join("thumbnails");
-        let previews = dir.join("previews");
         fs::create_dir_all(&thumbs).expect("mkdir thumbs");
-        fs::create_dir_all(&previews).expect("mkdir previews");
         make_file(&thumbs, "stale.jpg", 10, 30 * 24 * 3600);
-        make_file(&previews, "stale.jpg", 10, 30 * 24 * 3600);
         make_file(&thumbs, "fresh.jpg", 10, 0);
-        make_file(&previews, "fresh.jpg", 10, 0);
 
         let policy = crate::settings::CachePolicy {
             mode: crate::settings::CachePolicyMode::Limited,
@@ -492,15 +471,12 @@ mod tests {
                 max_age_hours: Some(24),
                 max_size_bytes: None,
             },
-            previews: crate::settings::FolderCachePolicy {
-                max_age_hours: Some(24),
-                max_size_bytes: None,
-            },
         };
-        let outcome = apply_policy(&thumbs, &previews, &policy, &[]);
+        let outcome = apply_policy(&thumbs, &policy, &[]);
 
-        assert_eq!(outcome.removed_files, 2); // both stale files
-        assert!(thumbs.join("fresh.jpg").exists() && previews.join("fresh.jpg").exists());
+        assert_eq!(outcome.removed_files, 1); // only the stale file
+        assert!(thumbs.join("fresh.jpg").exists());
+        assert!(!thumbs.join("stale.jpg").exists());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -519,12 +495,8 @@ mod tests {
                 max_age_hours: Some(24),
                 max_size_bytes: None,
             },
-            previews: crate::settings::FolderCachePolicy {
-                max_age_hours: Some(24),
-                max_size_bytes: None,
-            },
         };
-        let outcome = apply_policy(&thumbs, &dir.join("previews"), &policy, &[]);
+        let outcome = apply_policy(&thumbs, &policy, &[]);
 
         assert_eq!(outcome.removed_files, 2); // everything gone — limits ignored
         assert_eq!(folder_info(&thumbs).files, 0);

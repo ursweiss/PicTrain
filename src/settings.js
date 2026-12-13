@@ -35,7 +35,6 @@ export const DEFAULT_SETTINGS = Object.freeze({
   cachePolicy: Object.freeze({
     mode: "limited",
     thumbnails: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
-    previews: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
   }),
   shortcuts: Object.freeze(defaultShortcuts()),
 });
@@ -163,18 +162,16 @@ function hasLimit(folder) {
   return (Number.isFinite(age) && age > 0) || (Number.isFinite(size) && size > 0);
 }
 
-/** Validates the whole cache policy: limited/onExit modes require at least one limit per folder (invalid folders fall back to the defaults); neverCache keeps stored values. */
+/** Validates the whole cache policy: limited/onExit modes require at least one limit (invalid folders fall back to the defaults); neverCache keeps stored values. */
 function asCachePolicy(value) {
   const raw = value && typeof value === "object" ? value : {};
   const mode = asEnum(raw.mode, CACHE_POLICY_MODES, DEFAULT_SETTINGS.cachePolicy.mode);
   const policy = {
     mode,
     thumbnails: asFolderPolicy(raw.thumbnails),
-    previews: asFolderPolicy(raw.previews),
   };
   if (mode === "neverCache") return policy; // limits are ignored in neverCache mode — keep the stored values
   if (!hasLimit(policy.thumbnails)) policy.thumbnails = { ...DEFAULT_FOLDER_POLICY };
-  if (!hasLimit(policy.previews)) policy.previews = { ...DEFAULT_FOLDER_POLICY };
   return policy;
 }
 

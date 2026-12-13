@@ -135,13 +135,9 @@ export async function toggleFullscreen() {
  * - `onPrev` / `onNext`: called when the on-screen arrow buttons are clicked.
  * - `onError`: called with the image path when the image fails to load.
  * - `toUrl`: converts a file path into a webview URL (default: convertFileSrc).
- * - `resolveImageUrl`: optional async function `(item) => { url, width, height } | null`
- *   returning a downscaled preview for the item (or null when none applies).
- *   `url` is the preview's webview URL; `width`/`height` are the ORIGINAL
- *   image's natural size (the preview is downscaled, so the original
- *   dimensions cannot be read off the loaded preview). In fit mode the
- *   preview is used instead of the full-size image; zoomed-in mode always
- *   loads the full-size image.
+ * The full-size image is always loaded (there is no backend preview pipeline) —
+ * fit mode and zoomed-in mode render the same source. The original dimensions
+ * are read off the loaded image itself; WebKit applies EXIF orientation.
  * - `onToggleTheme`: called when the theme quick-cycle button is clicked.
  * - `theme`: the theme shown on the quick-cycle button (default "system").
  * - `fullscreen`: whether the window is currently in fullscreen (default
@@ -159,7 +155,7 @@ export async function toggleFullscreen() {
  *   always on the stage center. Ignored while in slideshow mode — slideshow
  *   always shows images fitted, so zoom and pan are inert there.
  */
-export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, resolveImageUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500, zoomAnchor: initialZoomAnchor = "mouse" } = {}) {
+export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500, zoomAnchor: initialZoomAnchor = "mouse" } = {}) {
   if (!root) throw new Error("Missing viewer root element");
 
   const converter = toUrl ?? defaultToUrl;
@@ -236,11 +232,9 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // The leaving image (a stacked clone of the old image) and its cleanup timer.
   let exitImg = null;
   let exitTimer = null;
-  // The full-size URL of the current item and the (lazily resolved) preview
-  // URL. `zoom === 1` means "fit": the preview is used when available.
+  // The full-size URL of the current item (always — there is no preview pipeline).
   let currentItemPath = null;
   let currentFullUrl = null;
-  let currentPreviewUrl = null;
   let loadGeneration = 0;
 
   function clearExitImg() {
@@ -251,26 +245,6 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     if (exitImg) {
       exitImg.remove();
       exitImg = null;
-    }
-  }
-
-  /**
-   * Sets the <img> source for the current zoom mode and item.
-   * Zoom > 1 (zoomed in) always uses the full-size image — that is the only
-   * mode that needs the original detail. Zoom <= 1 (fit, or smaller than
-   * fit) keeps the downscaled preview when one is available: rendering at
-   * or below fit never needs more detail than the preview provides. The src
-   * is only reassigned when it would actually change, so the browser never
-   * re-loads the same URL.
-   */
-  function applyImageSource() {
-    const target = zoom <= 1 && currentPreviewUrl ? currentPreviewUrl : currentFullUrl;
-    if (!target) {
-      img.removeAttribute("src");
-      return;
-    }
-    if (img.getAttribute("src") !== target) {
-      img.src = target;
     }
   }
 
@@ -346,10 +320,8 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   }
 
   img.addEventListener("load", () => {
-    // The loaded image only teaches the ORIGINAL size when it IS the full
-    // image (small images, or zoomed-in mode). In fit mode the preview is
-    // loaded — its natural size is the preview's, not the original's — so
-    // the original dimensions from the preview resolution are kept.
+    // The loaded image always teaches its original size (it is the full-size
+    // source — there is no downscaled preview anymore).
     if (img.getAttribute("src") === currentFullUrl && currentFullUrl) {
       natural = { width: img.naturalWidth, height: img.naturalHeight };
     }
@@ -388,7 +360,6 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       zoom = 1;
       panX = 0;
       panY = 0;
-      if (currentItemPath) applyImageSource();
       render();
       return zoom;
     }
@@ -418,8 +389,6 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       }
     }
     zoom = next;
-    // Zoomed-in mode needs the full-size image; fit mode prefers the preview.
-    if (currentItemPath) applyImageSource();
     render();
     return zoom;
   }
@@ -481,9 +450,9 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     name.textContent = item ? item.name ?? "" : "";
 
     // Same item re-set (slideshow play/pause, a setting change, a render
-    // triggered by an unrelated update): keep the zoom, the loaded image and
-    // the preview — only the counter/name changed. Resetting zoom here would
-    // snap the image back to fit every time the caller re-renders.
+    // triggered by an unrelated update): keep the zoom and the loaded image —
+    // only the counter/name changed. Resetting zoom here would snap the
+    // image back to fit every time the caller re-renders.
     if (!itemChanged) {
       return item;
     }
@@ -497,7 +466,6 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     panY = 0;
     currentItemPath = item ? item.path : null;
     currentFullUrl = item ? converter(item.path) : null;
-    currentPreviewUrl = null;
 
     const generation = ++loadGeneration;
     // Animate the swap only when the item actually changed, we are in
@@ -568,38 +536,11 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       img.removeAttribute("src");
       return item;
     }
-    if (!resolveImageUrl) {
-      img.src = currentFullUrl;
-      return item;
-    }
-    // Lazy preview: resolve the downscaled preview first; fall back to the
-    // full-size image when the preview is unavailable. The src is only set
-    // once the resolution settles, so a large image never decodes at full
-    // size just to be immediately discarded.
-    img.removeAttribute("src");
-    Promise.resolve()
-      .then(() => resolveImageUrl(item))
-      .then((info) => {
-        if (generation !== loadGeneration) return; // item changed meanwhile
-        if (info && info.url) {
-          currentPreviewUrl = info.url;
-          // The original dimensions come from the backend (the preview is
-          // downscaled, so the loaded preview cannot teach them).
-          if (info.width > 0 && info.height > 0) {
-            natural = { width: info.width, height: info.height };
-          }
-        } else {
-          currentPreviewUrl = null;
-        }
-        applyImageSource();
-        render();
-      })
-      .catch(() => {
-        if (generation !== loadGeneration) return; // item changed meanwhile
-        currentPreviewUrl = null;
-        applyImageSource();
-        render();
-      });
+    // Always load the full-size image (no backend preview pipeline). The src
+    // is set synchronously — there is no async resolution to race with, but a
+    // slow load of an older item must never clobber the current one.
+    img.removeAttribute("src"); // cancel any in-flight load of the previous item
+    img.src = currentFullUrl;
     return item;
   }
 
@@ -614,7 +555,6 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       zoom = 1;
       panX = 0;
       panY = 0;
-      if (currentItemPath) applyImageSource();
       render();
     }
     isSlideshow = next;
@@ -766,7 +706,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     suppressNextDblClick = false;
     pendingSwap = null;
     clearExitImg();
-    loadGeneration++; // invalidate any pending async preview resolution
+    loadGeneration++; // invalidate any in-flight transitions/loads from a previous item
   }
 
   return {

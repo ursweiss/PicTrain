@@ -129,7 +129,6 @@ async function showViewer() {
     transition: settings.slideshow.transition,
     zoomAnchor: settings.zoomAnchor,
     transitionDurationMs: Math.round(settings.slideshow.transitionDuration * 1000),
-    resolveImageUrl,
   });
 
   const viewerRoot = viewer.getRoot();
@@ -381,38 +380,21 @@ function toggleThumbnails() {
   return overlay.toggleThumbnails();
 }
 
-async function resolveThumbUrl(item) {
+async function resolveThumbUrl(item, epoch) {
   if (!item || !item.path) return null;
   try {
-    const result = await invoke("ensure_thumbnail", { path: item.path });
-    // Disk mode returns a cache path (rendered through the asset protocol);
-    // neverCache mode returns an in-memory data URI instead.
+    const args = { path: item.path };
+    // The strip's monotonic epoch travels to the backend, which drops stale jobs
+    // for views that are no longer current (a fast fling must not burn the worker).
+    if (epoch !== undefined && epoch !== null) args.epoch = epoch;
+    const result = await invoke("ensure_thumbnail", args);
+    // Disk modes return a cache path (rendered through the asset protocol);
+    // memory hits and neverCache mode return an in-memory data URI instead.
     if (result && typeof result === "object") {
       if (result.dataUri) return result.dataUri;
       if (result.path) return convertFileSrc(result.path);
     }
     return null;
-  } catch {
-    return null;
-  }
-}
-
-// Resolves a downscaled preview for the main image (large images only).
-// Returns { url, width, height } — the preview's webview URL plus the
-// ORIGINAL image's natural size (the preview is downscaled, so the viewer
-// cannot read the original dimensions off the loaded preview) — or null for
-// small images or when the preview cannot be generated, in which case the
-// viewer loads the full-size image.
-async function resolveImageUrl(item) {
-  if (!item || !item.path) return null;
-  try {
-    const info = await invoke("ensure_preview", { path: item.path });
-    if (!info || !info.path) return null;
-    return {
-      url: convertFileSrc(info.path),
-      width: info.width,
-      height: info.height,
-    };
   } catch {
     return null;
   }

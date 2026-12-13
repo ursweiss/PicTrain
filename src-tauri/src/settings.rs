@@ -143,7 +143,7 @@ impl Default for FolderHandlingSettings {
 pub enum CachePolicyMode {
     /// Keep a bounded disk cache during the session and delete everything on exit.
     OnExit,
-    /// Never write to disk: thumbnails are generated in memory and previews are skipped.
+    /// Never write to disk: thumbnails are generated in memory.
     NeverCache,
     /// Keep a bounded disk cache (age + size limits). Default — fastest.
     /// Unknown values fall back to this (catch-all, same pattern as Theme).
@@ -152,7 +152,7 @@ pub enum CachePolicyMode {
     Limited,
 }
 
-/// Age/size limits for one cache folder (thumbnails or previews). `None` means
+/// Age/size limits for the thumbnail cache folder. `None` means
 /// unlimited; at least one of the two must be set in modes that use limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -189,8 +189,6 @@ pub struct CachePolicy {
     pub mode: CachePolicyMode,
     /// Thumbnail cache limits. Ignored in neverCache mode (still stored).
     pub thumbnails: FolderCachePolicy,
-    /// Preview cache limits. Ignored in neverCache mode (still stored).
-    pub previews: FolderCachePolicy,
 }
 
 impl Default for CachePolicy {
@@ -198,7 +196,6 @@ impl Default for CachePolicy {
         Self {
             mode: CachePolicyMode::Limited,
             thumbnails: FolderCachePolicy::default(),
-            previews: FolderCachePolicy::default(),
         }
     }
 }
@@ -219,9 +216,6 @@ impl CachePolicy {
         if !out.thumbnails.has_limit() {
             out.thumbnails = FolderCachePolicy::default();
         }
-        if !out.previews.has_limit() {
-            out.previews = FolderCachePolicy::default();
-        }
         out
     }
 
@@ -232,9 +226,6 @@ impl CachePolicy {
         }
         if !self.thumbnails.has_limit() {
             return Err("cache policy: set an age or size limit for the thumbnails cache (or switch to never cache)".to_string());
-        }
-        if !self.previews.has_limit() {
-            return Err("cache policy: set an age or size limit for the previews cache (or switch to never cache)".to_string());
         }
         Ok(())
     }
@@ -619,10 +610,9 @@ mod tests {
     fn cache_policy_defaults_are_documented_values() {
         let s = Settings::default();
         assert_eq!(s.cache_policy.mode, CachePolicyMode::Limited);
-        for folder in [&s.cache_policy.thumbnails, &s.cache_policy.previews] {
-            assert_eq!(folder.max_age_hours, Some(168));
-            assert_eq!(folder.max_size_bytes, Some(256 * 1024 * 1024));
-        }
+        let folder = &s.cache_policy.thumbnails;
+        assert_eq!(folder.max_age_hours, Some(168));
+        assert_eq!(folder.max_size_bytes, Some(256 * 1024 * 1024));
     }
 
     #[test]
@@ -636,10 +626,6 @@ mod tests {
                 thumbnails: FolderCachePolicy {
                     max_age_hours: Some(24),
                     max_size_bytes: None, // unlimited size with a 1-day age limit
-                },
-                previews: FolderCachePolicy {
-                    max_age_hours: None,
-                    max_size_bytes: Some(1024 * 1024),
                 },
             },
             ..Default::default()
@@ -664,6 +650,26 @@ mod tests {
     }
 
     #[test]
+    fn cache_policy_old_file_with_previews_field_still_loads() {
+        // Older versions stored a `previews` folder policy — the field no longer
+        // exists, but serde ignores unknown fields and loading must not fail.
+        let dir = make_temp_dir("cache-old-field");
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"cachePolicy":{"mode":"limited","thumbnails":{"maxAgeHours":24},"previews":{"maxAgeHours":12}}}"#,
+        )
+        .expect("write");
+
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.cache_policy.mode, CachePolicyMode::Limited);
+        assert_eq!(loaded.cache_policy.thumbnails.max_age_hours, Some(24));
+        assert!(loaded.cache_policy.thumbnails.has_limit());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn cache_policy_partial_file_merges_with_defaults() {
         let dir = make_temp_dir("cache-partial");
         let path = dir.join("settings.json");
@@ -673,7 +679,6 @@ mod tests {
         assert_eq!(loaded.cache_policy.mode, CachePolicyMode::NeverCache);
         // Missing folders fall back to the default folder policy.
         assert_eq!(loaded.cache_policy.thumbnails, FolderCachePolicy::default());
-        assert_eq!(loaded.cache_policy.previews, FolderCachePolicy::default());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -685,7 +690,7 @@ mod tests {
         // Both limits unlimited in a mode that uses limits: invalid on disk.
         fs::write(
             &path,
-            r#"{"cachePolicy":{"mode":"limited","thumbnails":{"maxAgeHours":null,"maxSizeBytes":null},"previews":{"maxAgeHours":12}}}"#,
+            r#"{"cachePolicy":{"mode":"limited","thumbnails":{"maxAgeHours":null,"maxSizeBytes":null}}}"#,
         )
         .expect("write");
 
@@ -693,16 +698,7 @@ mod tests {
         assert_eq!(loaded.cache_policy.mode, CachePolicyMode::Limited);
         // The invalid thumbnails folder is replaced with the default policy.
         assert_eq!(loaded.cache_policy.thumbnails, FolderCachePolicy::default());
-        // The valid previews folder is kept, with the missing size limit filled
-        // from the default (absent fields use the struct default, explicit null stays unlimited).
-        assert_eq!(
-            loaded.cache_policy.previews,
-            FolderCachePolicy {
-                max_age_hours: Some(12),
-                max_size_bytes: Some(256 * 1024 * 1024)
-            }
-        );
-        assert!(loaded.cache_policy.previews.has_limit());
+        assert!(loaded.cache_policy.thumbnails.has_limit());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -752,7 +748,6 @@ mod tests {
                     max_age_hours: None,
                     max_size_bytes: None,
                 },
-                ..CachePolicy::default()
             },
             ..Default::default()
         };
@@ -770,10 +765,6 @@ mod tests {
             cache_policy: CachePolicy {
                 mode: CachePolicyMode::NeverCache,
                 thumbnails: FolderCachePolicy {
-                    max_age_hours: None,
-                    max_size_bytes: None,
-                },
-                previews: FolderCachePolicy {
                     max_age_hours: None,
                     max_size_bytes: None,
                 },

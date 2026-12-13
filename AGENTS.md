@@ -138,10 +138,10 @@ PicTrain/
 │   ├── settings.js            # defaults + merge + theme/highlight application
 │   ├── shortcuts.js           # keybinding engine (multiple keys per command)
 │   ├── slideshow.js           # slideshow engine (interval, order, repeat, timer)
-│   ├── viewer.js              # image load (lazy preview), fit/zoom, fullscreen, arrows, counter
+│   ├── viewer.js              # image load (full-size), fit/zoom, fullscreen, arrows, counter
 │   ├── icons.js               # single source of truth for SVG icons (?raw imports)
 │   ├── assets/icons/*.svg     # SVG icon files (one per icon)
-│   ├── thumbnails.js          # lazy visible-range thumbnail strip (rAF-coalesced)
+│   ├── thumbnails.js          # visible-range strip; fill loop after settle (bounded chunks, nearest-first)
 │   ├── components/landing.js  # landing screen markup + wiring
 │   ├── components/overlay.js  # activity bar + chrome visibility (idle timer)
 │   ├── components/settings-modal.js  # tabbed settings window
@@ -160,12 +160,12 @@ PicTrain/
 │       ├── image_list.rs      # folder scan, natural sort, wrap-around (pure)
 │       ├── settings.rs        # settings model + JSON persistence (pure)
 │       ├── slideshow.rs       # slideshow rules (interval, order, repeat) (pure)
-│       ├── thumbnails.rs      # thumbnail gen + disk cache (pure)
-│       ├── preview.rs         # large-image preview gen + disk cache (pure)
+│       ├── thumb_worker.rs    # serial single-threaded generation worker + LRU
+│       ├── thumbnails.rs      # thumbnail gen + atomic disk cache (pure)
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
 │       ├── window_state.rs    # window size/position persistence (pure)
 │       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
-│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, preview)
+│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails)
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
@@ -177,13 +177,15 @@ The frontend is plain JS loaded by Vite; `main.js` wires settings/theme,
 the landing screen, the viewer, keyboard controls, drag & drop and CLI
 arguments. The backend also creates, restores and saves the main window
 (`create: false` in `tauri.conf.json` — the window is created hidden,
-restored, then shown). Rust exposes the image/settings/thumbnail/preview
+restored, then shown). Rust exposes the image/settings/cache/thumbnail
 commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
-`image_list` / `settings` / `slideshow` / `thumbnails` / `preview` /
-`window_state` (Rust) and `state` / `settings` / `shortcuts` / `slideshow` /
-`viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
-unit-tested without a webview. Heavy commands are `async` and run their
-blocking work via `tauri::async_runtime::spawn_blocking`.
+`image_list` / `settings` / `slideshow` / `thumbnails` / `thumb_worker` /
+`cache_policy` / `window_state` (Rust) and `state` / `settings` / `shortcuts` /
+`slideshow` / `viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
+unit-tested without a webview. Heavy commands are `async`: cache cleanup runs
+its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail
+generation queues onto the single serial `thumb_worker` thread (bounded LRU over
+the disk cache) — no per-call spawn_blocking, nothing blocks the main thread.
 
 ## GUI testing (Wayland / KDE Plasma 6.8, no X11)
 

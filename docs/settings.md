@@ -167,29 +167,29 @@ are re-applied on every save.
 
 ## `cachePolicy`
 
-The disk cache (thumbnails and previews, both under `<cache_dir>/pictrain/`)
+The disk cache (thumbnails under `<cache_dir>/pictrain/`)
 is bounded so it can never grow without limit. The policy is stored in camelCase
-JSON as `{ "mode": ..., "thumbnails": {...}, "previews": {...} }` — one mode plus a separate age/size limit per folder.
+JSON as `{ "mode": ..., "thumbnails": {...} }` — one mode plus a single age/size limit.
 
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `mode` | string | `"limited"` | `"limited"` (Fast, default): bounded on-disk cache. `"onExit"` (Secure): the same bounded cache, deleted entirely when the app closes. `"neverCache"` (Very secure): nothing is written to disk — thumbnails are generated in memory and previews come from the original image |
-| `thumbnails` / `previews` | object | see below | Per-folder limits (ignored in neverCache mode, but stored and restored). Each has `maxAgeHours` (number, hours — null = unlimited) and `maxSizeBytes` (number, bytes — null = unlimited) |
-| Default limits | object | `{ "maxAgeHours": 168, "maxSizeBytes": 268435456 }` | Both folders start at **7 days / 256 MiB** — small, generous, and easy to raise in Settings → Cache |
+| `mode` | string | `"limited"` | `"limited"` (Fast, default): bounded on-disk cache. `"onExit"` (Secure): the same bounded cache, deleted entirely when the app closes. `"neverCache"` (Very secure): nothing is written to disk — thumbnails are generated in memory |
+| `thumbnails` | object | see below | Limits (ignored in neverCache mode, but stored and restored). Has `maxAgeHours` (number, hours — null = unlimited) and `maxSizeBytes` (number, bytes — null = unlimited) |
+| Default limits | object | `{ "maxAgeHours": 168, "maxSizeBytes": 268435456 }` | The cache starts at **7 days / 256 MiB** — small, generous, and easy to raise in Settings → Cache |
 
 ### Behavior
 
-- **Fast (default)** — the thumbnail/preview caches are bounded by age and size.
-- **Secure** — same boundaries as Fast, plus the whole cache is deleted on app exit (window close; crashes and forced kills are not hooked — see note below).
-- **Very secure** — nothing is written to disk: `ensure_thumbnail` returns an in-memory JPEG data URI and previews are skipped entirely (the original image is served, like small images).
+- **Fast (default)** — the thumbnail cache is bounded by age and size.
+- **Secure** — same boundaries as Fast, plus the cache is deleted on app exit (window close; crashes and forced kills are not hooked — see note below).
+- **Very secure** — nothing is written to disk: `ensure_thumbnail` returns an in-memory JPEG data URI.
 
-The boundaries are applied at startup (before the window is shown — nothing is in use) and after every settings save. In **Secure** mode, the cache folders are also cleared on exit; in **Very secure** mode, leftover files from an earlier Fast/Secure session are removed at startup and nothing is ever written.
+The boundaries are applied at startup (before the window is shown — nothing is in use) and after every settings save. In **Secure** mode, the cache folder is also cleared on exit; in **Very secure** mode, leftover files from an earlier Fast/Secure session are removed at startup and nothing is ever written.
 
 - Age is measured from the cache file's modification time (oldest files go first).
 - Size is measured across the whole folder; over-budget folders evict oldest files first.
-- In both limited modes at least one limit must be set per folder — the settings modal refuses to apply and the backend rejects an invalid save. Explicit `null` means unlimited (one of age/size may still be set).
+- In both limited modes at least one limit must be set — the settings modal refuses to apply and the backend rejects an invalid save. Explicit `null` means unlimited (one of age/size may still be set).
 - Files for images currently on screen are never evicted by a cleanup (the frontend passes the current list's source paths; a cache file matching one is kept).
-- **Clear cache** (Settings → Cache) deletes everything in both folders except files for images currently on screen. The current size is shown per folder next to the button and refreshes after clearing.
+- **Clear cache** (Settings → Cache) deletes everything in the thumbnail folder except files for images currently on screen. The current size is shown next to the button and refreshes after clearing.
 
 ### Units and storage format
 

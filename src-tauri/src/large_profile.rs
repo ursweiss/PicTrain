@@ -2,8 +2,8 @@
 //!
 //! Generates a synthetic folder of 1200 tiny PNGs in a temp dir and measures:
 //! 1. The folder scan + natural sort (`items_for_paths`),
-//! 2. Thumbnail generation throughput (`ensure_thumbnail`, cold cache),
-//! 3. The preview cache for a large image (`ensure_preview`).
+//! 2. Thumbnail generation throughput (generate + atomic write, cold cache)
+//!    and warm-cache reads.
 //!
 //! Timings are printed (run with `cargo test -- --nocapture` to see them);
 //! the assertions are generous guards against pathological regressions.
@@ -13,8 +13,7 @@ mod tests {
     use std::time::Instant;
 
     use crate::image_list::items_for_paths;
-    use crate::preview::{ensure_preview, PREVIEW_MAX_DIM};
-    use crate::thumbnails::ensure_thumbnail;
+    use crate::thumbnails::{cache_path, file_mtime_secs, generate_thumbnail, write_cache_file};
 
     const IMAGE_COUNT: usize = 1200;
 
@@ -65,9 +64,12 @@ mod tests {
         let started = Instant::now();
         let mut total = 0usize;
         for item in &items {
-            let thumb =
-                ensure_thumbnail(Path::new(&item.path), &cache_dir).expect("thumb should generate");
-            assert!(thumb.exists());
+            let path = Path::new(&item.path);
+            let bytes = generate_thumbnail(path).expect("thumb should generate");
+            let mtime = file_mtime_secs(path).expect("mtime should be readable");
+            let out = cache_path(&cache_dir, path, mtime);
+            write_cache_file(&bytes, &out).expect("thumb should be written");
+            assert!(out.exists());
             total += 1;
         }
         let thumb_ms = started.elapsed().as_millis();
@@ -79,9 +81,10 @@ mod tests {
         // --- Thumbnail cache hits (warm cache) ────────────────────────
         let started = Instant::now();
         for item in &items {
-            let thumb = ensure_thumbnail(Path::new(&item.path), &cache_dir)
-                .expect("thumb should be cached");
-            assert!(thumb.exists());
+            let path = Path::new(&item.path);
+            let mtime = file_mtime_secs(path).expect("mtime should be readable");
+            let out = cache_path(&cache_dir, path, mtime);
+            assert!(out.exists(), "thumb should be cached: {out:?}");
         }
         let warm_ms = started.elapsed().as_millis();
         println!(
@@ -98,35 +101,6 @@ mod tests {
             thumb_ms < 300_000,
             "thumbnails took {thumb_ms} ms — suspiciously slow"
         );
-
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn large_image_preview_generation() {
-        let dir = make_temp_dir("preview");
-        let src = dir.join("big.png");
-        let img = image::DynamicImage::new_rgb8(4000, 3000);
-        img.save(&src).expect("PNG should be written");
-        let cache_dir = dir.join("cache");
-
-        let started = Instant::now();
-        let preview = ensure_preview(&src, &cache_dir).expect("preview should generate");
-        let cold_ms = started.elapsed().as_millis();
-        let preview = preview.expect("large image must produce a preview");
-        assert!(preview.path.exists());
-        let (w, h) = image::image_dimensions(&preview.path).expect("preview should be readable");
-        println!(
-            "[profile] 4000x3000 preview (cold): {cold_ms} ms -> {}x{} (long edge <= {PREVIEW_MAX_DIM})",
-            w, h
-        );
-        assert!(w.max(h) <= PREVIEW_MAX_DIM);
-
-        let started = Instant::now();
-        let cached = ensure_preview(&src, &cache_dir).expect("preview should be cached");
-        let warm_ms = started.elapsed().as_millis();
-        println!("[profile] preview cache hit: {warm_ms} ms");
-        assert_eq!(Some(preview), cached);
 
         std::fs::remove_dir_all(&dir).ok();
     }

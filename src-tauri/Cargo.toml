@@ -24,6 +24,10 @@ wdio = ["dep:tauri-plugin-wdio-webdriver"]
 tauri = { version = "=2.13.0", features = ["protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Already in the tree via tauri — declared directly for the serial thumbnail worker's
+# oneshot replies (async commands must not block OS threads). Only the `sync`
+# feature is needed; tauri's own features (rt, etc.) unify as before.
+tokio = { version = "1", features = ["sync"] }
 dirs = "7"
 image = "0.25"
 # XDG Desktop Portal backend (native on KDE Plasma / Wayland) — the GTK3

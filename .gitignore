@@ -1,7 +1,5 @@
-# Plan documents (local reference only — never committed or pushed)
 plans/
-
-# Design reference screenshots (local only — never committed or pushed)
+debug/
 tmp/
 
 # Rust

@@ -49,10 +49,10 @@ Never run the E2E suites for Tier 0/1 changes — they build the release binary
   settings-modal branch coverage.
 - **Backend (Rust)** — `npm run coverage:backend` — `cargo llvm-cov` (installed
   as an explicit opt-in, pinned + `--locked` — see AGENTS.md). Current level
-  (86 tests): **84.7% lines / 85.8% regions / 72.9% functions** (TOTAL).
+  (124 tests, latest run): **84.7% lines / 86.3% regions / 76.1% functions** (TOTAL).
   Threshold: `--fail-under-lines 70`. Per file (lines): `image_list` 97.8%,
-  `large_profile` 100%, `settings` 96.8%, `slideshow` 95.5%, `thumbnails`
-  95.2%, `window_state` 92.4%, `preview` 92.5% — all above the floor. The thin
+  `large_profile` 100%, `settings` 98.3%, `slideshow` 95.5%, `thumb_worker`
+  93.9%, `thumbnails` 90.3%, `window_state` 95.4% — all above the floor. The thin
   `commands/` wrappers report **0%** (no unit tests; exercised via the E2E
   path, which is not instrumented — llvm-cov makes that gap visible, not
   fixed). `lib.rs` (the app entry: CLI args, command registration, GTK
@@ -68,8 +68,7 @@ numbers (visible with `-- --nocapture`):
 - scan + natural sort of 1200 images — **~2 ms** (1.7 µs/image)
 - 1200 cold-cache thumbnails — **~1.1 s** (~1.0 ms/thumbnail, tiny 64×48 PNGs)
 - 1200 warm-cache thumbnails — **~7 ms** (~0.01 ms/thumbnail)
-- 4000×3000 preview generation (cold) — **~2.6 s** → 2560×1920 JPEG
-- preview cache hit — **~0 ms**
+- (Preview profiling was removed along with the preview pipeline.)
 
 The assertions are generous guards against pathological regressions; the
 timings are the actual deliverable. Re-run with:
@@ -102,7 +101,7 @@ npm run test:e2e          # both
 - OS light/dark appearance changes (the theme attribute is asserted as a
   valid value instead).
 - Raw format decoding (not implemented yet — postponed).
-- The thin `commands/` wrappers (`images`, `settings`, `thumbnails`,
-  `preview`, `window`) have **no unit tests** — they report 0% coverage in
+- The thin `commands/` wrappers (`images`, `settings`, `cache`, `thumbnails`)
+  have **no unit tests** — they report 0% coverage in
   the `cargo llvm-cov` report. Their only coverage is the E2E path (the real
   binary, driven by the embedded WebDriver), which is not instrumented.

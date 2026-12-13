@@ -2836,6 +2836,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-wdio-webdriver",
+ "tokio",
 ]
 
 [[package]]

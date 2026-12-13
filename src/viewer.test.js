@@ -669,7 +669,7 @@ describe("toggleZoomLevel (fit/original toggle)", () => {
   });
 });
 
-describe("createViewer with resolveImageUrl (lazy preview)", () => {
+describe("createViewer (full-size images — no preview pipeline)", () => {
   let root;
 
   beforeEach(() => {
@@ -677,151 +677,78 @@ describe("createViewer with resolveImageUrl (lazy preview)", () => {
     root = document.getElementById("app");
   });
 
-  function tick(ms = 10) {
-    return new Promise((r) => setTimeout(r, ms));
-  }
-
-  it("uses the preview URL in fit mode once resolved", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => ({ url: "preview:///cache/big.jpg", width: 1600, height: 1200 }),
-    });
-    viewer.setItem({ path: "/photos/big.jpg", name: "big.jpg" }, { index: 0, total: 1 });
-    // The src is not set synchronously — the preview is resolved first.
-    await tick();
-    expect(root.querySelector(".viewer-image").getAttribute("src")).toBe("preview:///cache/big.jpg");
-    viewer.destroy();
-  });
-
-  it("falls back to the full-size image when the preview is unavailable", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => null,
-    });
+  it("sets the full-size src immediately — no async preview resolution", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
-    await tick();
+    // Synchronous — the full image is set right away, with no preview wait.
     expect(root.querySelector(".viewer-image").getAttribute("src")).toBe("test:///photos/a.jpg");
     viewer.destroy();
   });
 
-  it("falls back to the full-size image when resolution fails", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => { throw new Error("boom"); },
-    });
-    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
-    await tick();
-    expect(root.querySelector(".viewer-image").getAttribute("src")).toBe("test:///photos/a.jpg");
-    viewer.destroy();
-  });
-
-  it("switches to the full-size image when zoomed in", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => ({ url: "preview:///cache/big.jpg", width: 1600, height: 1200 }),
-    });
-    viewer.setItem({ path: "/photos/big.jpg", name: "big.jpg" }, { index: 0, total: 1 });
-    await tick();
+  it("loads the full-size image for every item change (a stale load never applies to the new image)", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     const img = root.querySelector(".viewer-image");
-    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg");
-
-    viewer.zoomIn();
-    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg");
-    viewer.destroy();
-  });
-
-  it("returns to the preview when zooming back to fit", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => ({ url: "preview:///cache/big.jpg", width: 1600, height: 1200 }),
-    });
-    viewer.setItem({ path: "/photos/big.jpg", name: "big.jpg" }, { index: 0, total: 1 });
-    await tick();
-
-    viewer.zoomIn();
-    expect(root.querySelector(".viewer-image").getAttribute("src")).toBe("test:///photos/big.jpg");
-
-    viewer.zoomFit();
-    expect(root.querySelector(".viewer-image").getAttribute("src")).toBe("preview:///cache/big.jpg");
-    viewer.destroy();
-  });
-
-  it("ignores a stale preview resolution after the item changes", async () => {
-    let resolveFirst;
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: (item) => {
-        if (item.name === "first.jpg") {
-          return new Promise((r) => { resolveFirst = () => r({ url: "preview:///first.jpg", width: 1600, height: 1200 }); });
-        }
-        return Promise.resolve({ url: "preview:///second.jpg", width: 1600, height: 1200 });
-      },
-    });
+    // A load for the OLD item must never teach natural size to the NEW image.
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 4000 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 3000 });
     viewer.setItem({ path: "/photos/first.jpg", name: "first.jpg" }, { index: 0, total: 2 });
-    viewer.setItem({ path: "/photos/second.jpg", name: "second.jpg" }, { index: 1, total: 2 });
-    await tick();
-    const img = root.querySelector(".viewer-image");
-    expect(img.getAttribute("src")).toBe("preview:///second.jpg");
+    img.dispatchEvent(new Event("load")); // first image loads — natural size is now known
+    expect(viewer.getRoot()).toBeTruthy();
 
-    // The stale first-item resolution must not clobber the current image.
-    resolveFirst();
-    await tick();
-    expect(img.getAttribute("src")).toBe("preview:///second.jpg");
+    viewer.setItem({ path: "/photos/second.jpg", name: "second.jpg" }, { index: 1, total: 2 });
+    const imgAfter = root.querySelector(".viewer-image");
+    expect(imgAfter.getAttribute("src")).toBe("test:///photos/second.jpg");
+    // The new src is the full-size second image — its load event (the only
+    // one that can happen now) will teach the new size. The first image's
+    // natural width (4000) is irrelevant to the second.
+    imgAfter.dispatchEvent(new Event("load")); // second image loads (same synthetic size here)
     viewer.destroy();
   });
 
-  it("keeps the counter and name even while the preview is pending", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: () => new Promise(() => {}), // never resolves
-    });
+  it("keeps the counter and name immediately — no async preview wait", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 2, total: 5 });
     expect(root.querySelector(".viewer-counter").textContent).toBe("3 / 5");
     expect(root.querySelector(".viewer-name").textContent).toBe("a.jpg");
     viewer.destroy();
   });
 
-  it("zoomOriginal renders at the ORIGINAL size, not the preview's", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => ({ url: "preview:///cache/big.jpg", width: 6000, height: 4000 }),
-    });
+  it("zoomOriginal renders at the natural size read off the loaded image", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     const stage = root.querySelector(".viewer-stage");
     Object.defineProperty(stage, "getBoundingClientRect", {
       configurable: true,
       value: () => ({ width: 800, height: 600 }),
     });
     const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 6000 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 4000 });
     viewer.setItem({ path: "/photos/big.jpg", name: "big.jpg" }, { index: 0, total: 1 });
-    await tick();
+    img.dispatchEvent(new Event("load")); // the full image loads — natural size is known
 
-    // The preview is loaded (src = preview URL); natural stays the ORIGINAL
-    // size from the resolution, not the preview's.
-    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg");
-
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg"); // always full-size
     // Fit: 800x600 stage, 6000x4000 image → fit = 0.1333. 100% → zoom = 7.5.
     viewer.zoomOriginal();
     expect(viewer.getZoom()).toBeCloseTo(7.5, 1);
-    // The image is rendered at its natural size (6000x4000).
     expect(wrapOf(root).style.width).toBe("6000px");
     expect(wrapOf(root).style.height).toBe("4000px");
     viewer.destroy();
   });
 
-  it("shows the zoom percent from the original size", async () => {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => ({ url: "preview:///cache/big.jpg", width: 6000, height: 4000 }),
-    });
+  it("shows the zoom percent from the loaded image's natural size", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     const stage = root.querySelector(".viewer-stage");
     Object.defineProperty(stage, "getBoundingClientRect", {
       configurable: true,
       value: () => ({ width: 800, height: 600 }),
     });
+    const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 6000 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 4000 });
     viewer.setItem({ path: "/photos/big.jpg", name: "big.jpg" }, { index: 0, total: 1 });
-    await tick();
+    img.dispatchEvent(new Event("load")); // the full image loads — natural size is known
 
-    // Fit: fit = 0.1333 → 13% (the actual rendered scale, not the preview's).
+    // Fit: fit = 0.1333 → 13% (the actual rendered scale).
     expect(root.querySelector(".viewer-zoom-percent").textContent).toBe("13%");
 
     viewer.zoomIn();
@@ -898,7 +825,7 @@ describe("zoom with a small image (never upscaled)", () => {
   });
 });
 
-describe("zoom with a large image (preview) — below-fit keeps the preview", () => {
+describe("zoom with a large image — full-size source, always", () => {
   let root;
 
   beforeEach(() => {
@@ -906,66 +833,54 @@ describe("zoom with a large image (preview) — below-fit keeps the preview", ()
     root = document.getElementById("app");
   });
 
-  function tick(ms = 10) {
-    return new Promise((r) => setTimeout(r, ms));
-  }
-
   async function setup() {
-    const viewer = createViewer(root, {
-      toUrl: (p) => `test://${p}`,
-      resolveImageUrl: async () => ({ url: "preview:///cache/big.jpg", width: 1600, height: 1200 }),
-    });
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     const stage = root.querySelector(".viewer-stage");
     Object.defineProperty(stage, "getBoundingClientRect", {
       configurable: true,
       value: () => ({ width: 800, height: 600 }),
     });
     const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
     viewer.setItem({ path: "/photos/big.jpg", name: "big.jpg" }, { index: 0, total: 1 });
-    await tick();
+    img.dispatchEvent(new Event("load")); // the full image loads — natural size is known
     return { viewer, img };
   }
 
   const percent = () => root.querySelector(".viewer-zoom-percent").textContent;
 
-  it("keeps the preview and shrinks below fit when zooming out (no full-image reload)", async () => {
+  it("keeps the full-size src and shrinks below fit when zooming out (no source swap)", async () => {
     const { viewer, img } = await setup();
     expect(percent()).toBe("50%"); // fit = 0.5 — the actual rendered scale
-    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg");
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg"); // always full-size
 
     viewer.zoomOut(); // fit → below fit (0.8)
     expect(percent()).toBe("40%"); // 0.5 * 0.8 — smaller than the window, honest percent
-    // The image must shrink (explicit size) while KEEPING the downscaled preview —
-    // a zoomed-out image never needs the full-size source.
+    // The image must shrink (explicit size) while KEEPING the full-size src —
+    // a zoomed-out image never changes source.
     expect(wrapOf(root).style.width).toBe("640px"); // 1600 * 0.5 * 0.8 — smaller than fit
-    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg");
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg");
   });
 
-  it("returns to the preview when zooming back to fit", async () => {
+  it("keeps the full-size src when zooming in and back to fit (no reloads)", async () => {
     const { viewer, img } = await setup();
-    viewer.zoomIn();
-    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg"); // zoomed in → full image
-    viewer.zoomOut();
-    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg"); // back at fit → preview
-    viewer.zoomOut();
-    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg"); // below fit → preview too
-    expect(percent()).toBe("40%");
+    viewer.zoomIn(); // → 1.25 (zoomed in — src is the full image, same as fit now)
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg"); // still full — no swap
+    viewer.zoomOut(); // → fit (1) — still full-size
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg"); // still full — no swap
+    expect(percent()).toBe("50%"); // back at fit — the actual rendered scale
   });
 
   it("keeps full-size src and correct rendered size across load events when zooming in", async () => {
-    const { viewer, img } = await setup(); // preview path: 800x600 stage, 1600x1200 original
-    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => 1600 });
-    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => 1200 });
+    const { viewer, img } = await setup(); // 800x600 stage, 1600x1200 original
+    expect(img.getAttribute("src")).toBe("test:///photos/big.jpg");
+    expect(percent()).toBe("50%"); // fit: 0.5 * zoom 1, from the loaded image's size
 
-    // A preview load event must NOT clobber the original size from resolution.
-    img.dispatchEvent(new Event("load"));
-    expect(img.getAttribute("src")).toBe("preview:///cache/big.jpg");
-    expect(percent()).toBe("50%"); // still fit: 0.5 * zoom 1, from the ORIGINAL size
-
-    // Zoom in twice (fit → 1.25 → 1.5625): src swaps to the full image and
-    // each load event re-reads natural size from it (same values here).
-    viewer.zoomIn(); // → full src
-    img.dispatchEvent(new Event("load")); // browser loads the full image
+    // Zoom in twice (fit → 1.25 → 1.5625): the src never changes (always full)
+    // and each load event re-reads natural size from it (same values here).
+    viewer.zoomIn(); // → full src (unchanged — same URL, no reload)
+    img.dispatchEvent(new Event("load")); // browser loads the image again
     viewer.zoomIn();
     img.dispatchEvent(new Event("load"));
     expect(viewer.getZoom()).toBeCloseTo(1.5625);
@@ -974,7 +889,7 @@ describe("zoom with a large image (preview) — below-fit keeps the preview", ()
     expect(wrapOf(root).style.width).toBe("1250px");
     expect(percent()).toBe("78%"); // Math.round(0.78125 * 100)
 
-    // Zoom out one step and let the full image load again.
+    // Zoom out one step and let the image load again.
     viewer.zoomOut(); // → 1.25 — still zoomed in, stays full-size
     img.dispatchEvent(new Event("load"));
     expect(viewer.getZoom()).toBeCloseTo(1.25);

@@ -1,13 +1,12 @@
 //! Tauri commands: thin wrappers around the pure logic in `image_list`,
-//! `settings`, `thumbnails` and `preview`.
+//! `settings`, `thumbnails` and `cache_policy`.
 //!
-//! Heavy commands (folder scans, thumbnail/preview generation) are `async`
-//! and run their blocking work via `tauri::async_runtime::spawn_blocking`,
-//! so they never freeze the main thread.
+//! Heavy commands are `async`: cache cleanup runs its blocking work via
+//! `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto
+//! the serial worker in `thumb_worker` — none of them freeze the main thread.
 
 pub mod cache;
 pub mod images;
-pub mod preview;
 pub mod settings;
 pub mod thumbnails;
 

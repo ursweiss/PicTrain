@@ -34,14 +34,12 @@ vanilla-JS frontend — no frameworks, no TypeScript.
   large steps, configurable — arrows move the visible region toward that
   direction). Pan is always clamped so no image edge can appear inside the window
   when it overflows; slideshow mode always shows images fitted.
-- **Large images** — images larger than 2560px on the long edge are downscaled
-  to a cached preview for fit/below-fit display; the full-resolution image is
-  loaded when you zoom in.
+- **Large images** — the original file is rendered directly in fit and zoom
+  alike (no backend preview pipeline); WebKit decodes it per navigation.
 - **Bounded cache** — the disk cache is capped by age and size (Settings → Cache,
-  default 7 days / 256 MB per folder), cleared automatically at startup and after
-  saves; a Secure mode deletes everything on exit, and a Very secure mode keeps no
-  cache at all. The current size per folder is shown in Settings → Cache next to a
-  Clear cache button.
+  default 7 days / 256 MB), cleared automatically at startup and after saves; a
+  Secure mode deletes everything on exit, and a Very secure mode keeps no cache at all.
+  The current size is shown in Settings → Cache next to a Clear cache button.
 - **Slideshow mode** — floating pill with play/pause, order (sequential /
   random, no immediate repeats), repeat (once / endless) and a transition
   menu (simple / fade / slide); adjustable interval and transition duration;

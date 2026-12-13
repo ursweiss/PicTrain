@@ -3,7 +3,12 @@
 //! Thumbnails are generated with the `image` crate and cached on disk in the
 //! app cache directory (`<cache_dir>/pictrain/thumbnails/`). Each cached file
 //! is keyed by the source file's canonical path and modification time, so a
-//! replaced or re-saved image regenerates its thumbnail.
+//! replaced or re-saved image regenerates its thumbnail. Disk writes are done
+//! atomically (temp file + rename) — a crash never leaves a corrupt cache.
+//!
+//! The generation itself is deliberately serial: all heavy work goes through
+//! the single worker in `thumb_worker` — this module only holds pure,
+//! unit-tested pieces (cache paths, decode + resize + encode, atomic write).
 
 use std::path::{Path, PathBuf};
 
@@ -55,28 +60,23 @@ pub fn cache_path(cache_dir: &Path, path: &Path, mtime_secs: u64) -> PathBuf {
     thumbnails_dir(cache_dir).join(format!("{}.jpg", cache_key(path, mtime_secs)))
 }
 
-/// Removes stale cached files for `source` in `dir` (same path, different
-/// mtime). The `keep` file is never removed. Best effort: errors are ignored.
-pub(crate) fn sweep_stale(source: &Path, dir: &Path, keep: &Path) {
-    if !dir.is_dir() {
-        return;
+/// Encodes a thumbnail to JPEG bytes in memory (no disk write), matching what
+/// `write_cache_file` writes — quality 75 via the crate's default encoder.
+fn encode_jpeg(img: &image::DynamicImage) -> Result<Vec<u8>, String> {
+    let mut bytes: Vec<u8> = Vec::new();
+    {
+        let writer: &mut dyn std::io::Write = &mut bytes;
+        let encoder = image::codecs::jpeg::JpegEncoder::new(writer);
+        img.write_with_encoder(encoder)
+            .map_err(|e| format!("cannot encode thumbnail: {e}"))?;
     }
-    let prefix = format!("{:016x}-", path_hash(source));
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(&prefix) && path != keep {
-            let _ = std::fs::remove_file(&path);
-        }
-    }
+    Ok(bytes)
 }
 
-/// Decodes `source` and scales it to the target thumbnail size (never upscaled).
-/// Shared by the on-disk and in-memory generation paths so both apply identical rules.
-fn load_and_resize(source: &Path) -> Result<image::DynamicImage, String> {
+/// Decodes `source` and scales it to the target thumbnail size (never upscaled),
+/// returning JPEG bytes. Shared by both disk and in-memory generation paths so
+/// both apply identical rules. Pure: no I/O beyond the source read.
+pub fn generate_thumbnail(source: &Path) -> Result<Vec<u8>, String> {
     let img = image::open(source)
         .map_err(|e| format!("cannot decode image {}: {e}", source.display()))?;
     let (w, h) = (img.width(), img.height());
@@ -90,25 +90,72 @@ fn load_and_resize(source: &Path) -> Result<image::DynamicImage, String> {
         let new_w = new_w.min(u64::from(u32::MAX)) as u32;
         img.thumbnail(new_w, THUMB_HEIGHT)
     };
-    Ok(thumb)
+    encode_jpeg(&thumb)
 }
 
-/// Encodes a thumbnail to JPEG bytes in memory (no disk write), matching what
-/// `save()` writes — quality 75 via the crate's default encoder.
-fn encode_jpeg_bytes(img: &image::DynamicImage) -> Result<Vec<u8>, String> {
-    let mut bytes: Vec<u8> = Vec::new();
-    {
-        let writer: &mut dyn std::io::Write = &mut bytes;
-        let encoder = image::codecs::jpeg::JpegEncoder::new(writer);
-        img.write_with_encoder(encoder)
-            .map_err(|e| format!("cannot encode thumbnail: {e}"))?;
+/// Writes `bytes` to `out` atomically — a temp file in the same folder, then
+/// rename (same filesystem, so the swap is atomic). A crash mid-write leaves
+/// only a stray temp file, never a corrupt cache entry. The parent folder is
+/// created if needed. On error the temp file is removed best-effort and nothing
+/// partial is left behind at `out`.
+pub fn write_cache_file(bytes: &[u8], out: &Path) -> Result<(), String> {
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create thumbnails folder {}: {e}", parent.display()))?;
     }
-    Ok(bytes)
+    let tmp = out.with_extension(format!("tmp-{}-{}", std::process::id(), nanos_now()));
+    if let Err(e) = std::fs::write(&tmp, bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("cannot write thumbnail {}: {e}", out.display()));
+    }
+    if let Err(e) = std::fs::rename(&tmp, out) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("cannot write thumbnail {}: {e}", out.display()));
+    }
+    Ok(())
+}
+
+/// Nanosecond timestamp for the temp-file name (collision avoidance only).
+fn nanos_now() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+/// Result of the `ensure_thumbnail` command — either a disk cache path (disk modes)
+/// or an in-memory JPEG data URI (neverCache mode, memory hits and the LRU).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThumbnailResult {
+    /// Absolute path of the cached thumbnail (disk modes). Omitted when `data_uri` is set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
+    /// In-memory JPEG thumbnail as a data URI (neverCache mode). Omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data_uri: Option<String>,
+}
+
+impl ThumbnailResult {
+    /// Disk-mode result.
+    pub fn file(path: PathBuf) -> Self {
+        Self {
+            path: Some(path),
+            data_uri: None,
+        }
+    }
+    /// neverCache/memory-mode result.
+    pub fn memory(data_uri: String) -> Self {
+        Self {
+            path: None,
+            data_uri: Some(data_uri),
+        }
+    }
 }
 
 /// Minimal RFC 4648 base64 encoder (kept local to avoid a new dependency).
 /// Tested with known vectors; not suitable for anything security-critical.
-fn base64_encode(bytes: &[u8]) -> String {
+pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -132,69 +179,9 @@ fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Generates a JPEG thumbnail for `source` at `out`.
-fn generate_thumbnail(source: &Path, out: &Path) -> Result<(), String> {
-    let thumb = load_and_resize(source)?;
-    if let Some(parent) = out.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create thumbnails folder {}: {e}", parent.display()))?;
-    }
-    thumb
-        .save(out)
-        .map_err(|e| format!("cannot write thumbnail {}: {e}", out.display()))
-}
-
-/// Generates a JPEG thumbnail for `source` in memory (no disk write) and
-/// returns it as a data URI — the neverCache path. Returns `data:image/jpeg;base64,<payload>`.
-pub fn generate_thumbnail_data_uri(source: &Path) -> Result<String, String> {
-    let thumb = load_and_resize(source)?;
-    let bytes = encode_jpeg_bytes(&thumb)?;
-    Ok(format!("data:image/jpeg;base64,{}", base64_encode(&bytes)))
-}
-
-/// Result of the `ensure_thumbnail` command — either a disk cache path (default)
-/// or an in-memory JPEG data URI (neverCache mode, no disk write).
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThumbnailResult {
-    /// Absolute path of the cached thumbnail (disk modes). Omitted when `data_uri` is set.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub path: Option<PathBuf>,
-    /// In-memory JPEG thumbnail as a data URI (neverCache mode). Omitted otherwise.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data_uri: Option<String>,
-}
-
-impl ThumbnailResult {
-    /// Disk-mode result.
-    pub fn file(path: PathBuf) -> Self {
-        Self {
-            path: Some(path),
-            data_uri: None,
-        }
-    }
-    /// neverCache-mode result.
-    pub fn memory(data_uri: String) -> Self {
-        Self {
-            path: None,
-            data_uri: Some(data_uri),
-        }
-    }
-}
-
-/// Ensures a thumbnail exists for `source` and returns its cache path.
-///
-/// Generates the thumbnail when it is missing (or stale for a replaced
-/// source image). Returns the absolute cache path.
-pub fn ensure_thumbnail(source: &Path, cache_dir: &Path) -> Result<PathBuf, String> {
-    let mtime = file_mtime_secs(source)?;
-    let out = cache_path(cache_dir, source, mtime);
-    if out.exists() {
-        return Ok(out);
-    }
-    sweep_stale(source, &thumbnails_dir(cache_dir), &out);
-    generate_thumbnail(source, &out)?;
-    Ok(out)
+/// Returns `data:image/jpeg;base64,<payload>` for the given JPEG bytes.
+pub(crate) fn data_uri(bytes: &[u8]) -> String {
+    format!("data:image/jpeg;base64,{}", base64_encode(bytes))
 }
 
 #[cfg(test)]
@@ -206,10 +193,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "pictrain-thumb-test-{tag}-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
+            nanos_now()
         ));
         fs::create_dir_all(&dir).expect("temp dir should be created");
         dir
@@ -263,60 +247,89 @@ mod tests {
     }
 
     #[test]
-    fn ensure_thumbnail_generates_and_reuses_a_cache_file() {
-        let dir = make_temp_dir("ensure");
+    fn generate_thumbnail_produces_jpeg_under_target_height() {
+        let dir = make_temp_dir("gen-large");
         let src = dir.join("big.png");
-        make_png(&src, 400, 200);
+        make_png(&src, 4000, 3000);
 
-        let cache_dir = dir.join("cache");
-        let out = ensure_thumbnail(&src, &cache_dir).expect("thumbnail should generate");
-        assert!(out.exists(), "cache file should exist");
-        assert!(out.starts_with(thumbnails_dir(&cache_dir)));
-
-        // A second call returns the same path (no regeneration).
-        let out2 = ensure_thumbnail(&src, &cache_dir).expect("thumbnail should be cached");
-        assert_eq!(out, out2);
-
+        let bytes = generate_thumbnail(&src).expect("thumbnail should generate");
+        assert!(
+            bytes.len() > 100,
+            "JPEG payload too small: {} bytes",
+            bytes.len()
+        );
+        // The payload is a valid JPEG of the expected size (height <= 160).
+        let img = image::load_from_memory(&bytes).expect("JPEG should decode");
+        assert!(
+            img.height() <= THUMB_HEIGHT,
+            "height must be <= {THUMB_HEIGHT}"
+        );
+        let (w, h) = (img.width() as u64, img.height() as u64);
+        assert!(
+            w >= h,
+            "landscape image keeps its aspect ratio ({}x{})",
+            w,
+            h
+        );
         fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
-    fn ensure_thumbnail_sweeps_stale_variants_for_the_same_path() {
-        let dir = make_temp_dir("sweep");
-        let src = dir.join("photo.png");
-        make_png(&src, 400, 200);
-        let cache_dir = dir.join("cache");
-        let thumbs = thumbnails_dir(&cache_dir);
-        fs::create_dir_all(&thumbs).expect("thumbnails dir");
-
-        // Stale variant with the same path hash but an older mtime.
-        let prefix = format!("{:016x}-", path_hash(&src));
-        let stale = thumbs.join(format!("{prefix}0000000000.jpg"));
-        fs::write(&stale, b"stale").expect("stale file");
-
-        let out = ensure_thumbnail(&src, &cache_dir).expect("thumbnail should generate");
-        assert!(!stale.exists(), "stale thumbnail should be swept");
-        assert!(out.exists());
-
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn ensure_thumbnail_keeps_small_images_as_is() {
-        let dir = make_temp_dir("small");
+    fn generate_thumbnail_keeps_small_images_as_is() {
+        let dir = make_temp_dir("gen-small");
         let src = dir.join("tiny.png");
-        make_png(&src, 32, 24);
+        make_png(&src, 32, 24); // h <= THUMB_HEIGHT: no downscale
 
-        let cache_dir = dir.join("cache");
-        let out = ensure_thumbnail(&src, &cache_dir).expect("thumbnail should generate");
-        assert!(out.exists());
+        let bytes = generate_thumbnail(&src).expect("small thumbnail should generate");
+        let img = image::load_from_memory(&bytes).expect("JPEG should decode");
+        assert_eq!(img.height(), 24, "small image must not be re-sized");
+        fs::remove_dir_all(&dir).ok();
+    }
 
+    #[test]
+    fn generate_thumbnail_errors_on_unsupported_source() {
+        let dir = make_temp_dir("gen-bad");
+        let src = dir.join("notes.txt");
+        fs::write(&src, b"not an image").expect("file");
+
+        let err = generate_thumbnail(&src).unwrap_err();
+        assert!(!err.is_empty());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_cache_file_writes_bytes_and_leaves_no_temp_files() {
+        let dir = make_temp_dir("write-ok");
+        let out = dir.join("cache").join("thumb.jpg");
+        let bytes = b"fake jpeg bytes";
+
+        write_cache_file(bytes, &out).expect("write should succeed");
+        assert_eq!(fs::read(&out).expect("file should exist"), bytes);
+        let leftovers: Vec<_> = fs::read_dir(out.parent().unwrap())
+            .expect("read dir")
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("thumb.tmp-"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "temp files must not linger: {leftovers:?}"
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn write_cache_file_errors_when_parent_is_not_creatable() {
+        let dir = make_temp_dir("write-bad");
+        let blocker = dir.join("blocker");
+        fs::write(&blocker, b"a file that is a directory here").expect("blocker");
+        let out = blocker.join("thumbs").join("x.jpg"); // parent is a file → mkdir fails
+        let err = write_cache_file(b"x", &out).unwrap_err();
+        assert!(!err.is_empty());
         fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn base64_encode_matches_known_vectors() {
-        // RFC 4648 test vectors.
         assert_eq!(base64_encode(b""), "");
         assert_eq!(base64_encode(b"f"), "Zg==");
         assert_eq!(base64_encode(b"fo"), "Zm8=");
@@ -328,53 +341,9 @@ mod tests {
     }
 
     #[test]
-    fn generate_thumbnail_data_uri_returns_jpeg_payload() {
-        let dir = make_temp_dir("data-uri");
-        let src = dir.join("big.png");
-        make_png(&src, 400, 200);
-
-        let uri = generate_thumbnail_data_uri(&src).expect("data URI should be generated");
-        assert!(
-            uri.starts_with("data:image/jpeg;base64,"),
-            "unexpected URI prefix: {uri}"
-        );
-        // The payload is a non-trivial JPEG (real bytes, not padding).
-        let payload = &uri["data:image/jpeg;base64,".len()..];
-        assert!(
-            payload.len() > 100,
-            "JPEG payload too small: {} bytes",
-            payload.len()
-        );
-        // No disk file is written — the folder stays empty.
-        assert!(
-            fs::read_dir(&dir).expect("read dir").count() == 1,
-            "only the source file may exist: {dir:?}"
-        );
-
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn generate_thumbnail_data_uri_errors_on_unsupported_source() {
-        let dir = make_temp_dir("data-uri-bad");
-        let src = dir.join("notes.txt");
-        fs::write(&src, b"not an image").expect("file");
-
-        let err = generate_thumbnail_data_uri(&src).unwrap_err();
-        assert!(!err.is_empty());
-
-        fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn ensure_thumbnail_errors_on_unsupported_source() {
-        let dir = make_temp_dir("bad");
-        let src = dir.join("notes.txt");
-        fs::write(&src, b"not an image").expect("file");
-
-        let err = ensure_thumbnail(&src, &dir.join("cache")).unwrap_err();
-        assert!(!err.is_empty());
-
-        fs::remove_dir_all(&dir).ok();
+    fn data_uri_prefixes_base64_payload() {
+        let uri = data_uri(b"hello world");
+        assert!(uri.starts_with("data:image/jpeg;base64,"));
+        assert!(uri.ends_with("aGVsbG8gd29ybGQ="));
     }
 }

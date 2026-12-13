@@ -17,9 +17,9 @@ pub(crate) mod settings;
 pub(crate) mod cache_policy;
 #[cfg(test)]
 mod large_profile;
-pub(crate) mod preview;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod slideshow;
+pub(crate) mod thumb_worker;
 pub(crate) mod thumbnails;
 pub(crate) mod window_state;
 
@@ -136,8 +136,8 @@ fn create_main_window(app: &tauri::App) -> Result<(), String> {
     Ok(())
 }
 
-/// Applies the cache policy at startup: sweeps both cache folders (or clears
-/// them entirely in neverCache mode). Runs before the window is created, so no
+/// Applies the cache policy at startup: sweeps the thumbnail cache folder (or
+/// clears it entirely in neverCache mode). Runs before the window is created, so no
 /// files are in use yet — this is where the age/size boundaries are enforced.
 ///
 /// Skipped in E2E mode (`TAURI_WEBDRIVER_PORT` set): the embedded-WebDriver
@@ -156,11 +156,15 @@ fn apply_cache_policy_on_startup() {
         return;
     };
     let thumbs = crate::thumbnails::thumbnails_dir(&cache_dir);
-    let previews = crate::preview::previews_dir(&cache_dir);
-    let _ = crate::cache_policy::apply_policy(&thumbs, &previews, &settings.cache_policy, &[]);
+    let _ = crate::cache_policy::apply_policy(&thumbs, &settings.cache_policy, &[]);
+    // Previews were removed (no backend preview pipeline anymore) — delete the
+    // stale previews folder left behind by older versions. Best effort; it is
+    // only ever PicTrain's own regenerable cache, so removing it is safe.
+    let previews = cache_dir.join("pictrain").join("previews");
+    let _ = std::fs::remove_dir_all(&previews);
 }
 
-/// Deletes everything in both cache folders on exit (secure/onExit mode).
+/// Deletes everything in the thumbnail cache on exit (secure/onExit mode).
 /// Called from the window close handler — nothing is in use at that point, so
 /// no files are kept. Best effort: a failure logs and never blocks the close.
 fn clear_cache_on_exit() {
@@ -175,9 +179,7 @@ fn clear_cache_on_exit() {
         return;
     };
     let thumbs = crate::thumbnails::thumbnails_dir(&cache_dir);
-    let previews = crate::preview::previews_dir(&cache_dir);
     let _ = crate::cache_policy::clear_folder(&thumbs, &[]);
-    let _ = crate::cache_policy::clear_folder(&previews, &[]);
 }
 
 /// Saves the window size/position/fullscreen state on close.
@@ -235,10 +237,6 @@ pub fn run() {
             if let Some(cache_dir) = dirs::cache_dir() {
                 let thumbs_dir = crate::thumbnails::thumbnails_dir(&cache_dir);
                 let _ = app.asset_protocol_scope().allow_directory(thumbs_dir, true);
-                let previews_dir = crate::preview::previews_dir(&cache_dir);
-                let _ = app
-                    .asset_protocol_scope()
-                    .allow_directory(previews_dir, true);
             }
             // Create the main window hidden and restore it before it is
             // shown — the user never sees it flash in the default position
@@ -267,7 +265,6 @@ pub fn run() {
             commands::cache::cleanup_cache,
             commands::settings::get_settings,
             commands::settings::save_settings,
-            commands::preview::ensure_preview,
             commands::thumbnails::ensure_thumbnail,
         ])
         .on_window_event(|window, event| {

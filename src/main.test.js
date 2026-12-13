@@ -25,10 +25,9 @@ vi.mock("@tauri-apps/api/core", () => {
       }
       if (name === "scan_folder") return items;
       if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
-      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      if (name === "ensure_preview") return null; // small images: serve as-is
       throw new Error(`unexpected command ${name}`);
     }),
   };
@@ -327,10 +326,9 @@ describe("Fullscreen buttons", () => {
         ];
       }
       if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
-      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      if (name === "ensure_preview") return null;
       throw new Error(`unexpected command ${name}`);
     });
     const calls = __getWindowCalls();
@@ -434,10 +432,9 @@ describe("Unload images", () => {
         ];
       }
       if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
-      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      if (name === "ensure_preview") return null;
       throw new Error(`unexpected command ${name}`);
     });
     const calls = __getWindowCalls();
@@ -541,10 +538,9 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
       if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
-      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      if (name === "ensure_preview") return null; // small images: serve as-is
       if (name === "open_images") {
         if (args && args.paths && args.paths.includes("/missing")) {
           throw new Error("no supported images found in the selected paths");
@@ -1194,10 +1190,9 @@ describe("Theme quick-cycle", () => {
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
       if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
-      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, previews: { bytes: 0, files: 0 } };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      if (name === "ensure_preview") return null;
       if (name === "open_images") return [
         { path: "/photos/a.jpg", name: "a.jpg" },
         { path: "/photos/b.jpg", name: "b.jpg" },

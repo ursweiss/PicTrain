@@ -35,7 +35,6 @@ describe("DEFAULT_SETTINGS", () => {
     expect(DEFAULT_SETTINGS.cachePolicy).toEqual({
       mode: "limited",
       thumbnails: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
-      previews: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
     });
   });
 });
@@ -162,7 +161,6 @@ describe("mergeSettings", () => {
     expect(merged.cachePolicy.mode).toBe("onExit");
     // Absent fields fall back to the default folder policy.
     expect(merged.cachePolicy.thumbnails).toEqual({ maxAgeHours: 48, maxSizeBytes: 256 * 1024 * 1024 });
-    expect(merged.cachePolicy.previews).toEqual({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 });
   });
 
   it("treats explicit null limits as unlimited and requires at least one limit per folder", () => {

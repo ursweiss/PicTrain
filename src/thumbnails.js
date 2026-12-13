@@ -3,14 +3,35 @@
 //
 // The strip is a horizontally scrollable track of thumbnail buttons. Only
 // the visible window (plus a small margin) is rendered in the DOM, so the
-// strip stays smooth with 1k+ images. Thumbnail URLs are resolved lazily via
-// an injected `resolveThumbUrl` callback (typically `ensure_thumbnail` +
-// `convertFileSrc`); the active thumbnail is highlighted in the highlight
-// color and auto-scrolls into view.
+// strip stays smooth with 1k+ images. Cached thumbs are painted immediately
+// (a DOM rebuild after a scroll is instant — no request, no wait); cold
+// thumbs are resolved lazily via an injected `resolveThumbUrl` callback
+// (typically `ensure_thumbnail` + `convertFileSrc`) — but only after the strip
+// settles: requests are debounced (~400 ms) so a fast fling or window resize
+// never fires one per frame, and only the currently rendered items are requested
+// first (viewport-visible — margin/near items after), each request carrying an
+// epoch so stale jobs are dropped at the worker. Once that batch resolves, a
+// persistent fill chain keeps filling everything cold beyond the window: bounded chunks
+// (FILL_CHUNK), nearest to the current view first, re-fired as each chunk resolves until
+// nothing is missing — so scrolling into an unrendered stretch lands on cached thumbs,
+// and the serial worker keeps working until every image in the list is rendered (or fails
+// permanently). Window changes never abort the chain: stale in-flight fill jobs are dropped
+// cheaply at the backend (error replies, no decode) and re-requested fresh in a later pass. The
+// active thumbnail is highlighted in the highlight color and auto-scrolls into view.
 
 export const THUMB_ITEM_WIDTH = 112;
 export const THUMB_HEIGHT = 96;
 export const RENDER_MARGIN = 3;
+// Time after which pending ensure requests are fired once the strip settles.
+// Matches Gwenview's single-shot deferred generation (~500 ms): during a
+// scroll fling or resize nothing is requested, so stale positions never do work.
+export const REQUEST_DEBOUNCE_MS = 400;
+// Max items requested per fill pass (bounded in-flight work). A pass fires up
+// to this many cold items — nearest to the current view first — then waits for
+// them before requesting the next pass, so the frontend never queues more than
+// one bounded chunk at a time. The serial backend worker is still the bottleneck;
+// this only bounds how much work the frontend can have in flight.
+export const FILL_CHUNK = 24;
 
 /**
  * Returns the index window that should be rendered for the current scroll
@@ -48,13 +69,32 @@ export function scrollToIndex({ scrollLeft, viewportWidth, itemWidth, index }) {
   return Math.max(0, next);
 }
 
+// Cap on cached URLs kept in the strip (index -> url). Disk-mode entries are
+// short paths, neverCache entries are data URIs — either way a bounded cache is
+// what keeps the strip's memory flat over long sessions. Evicting an entry only
+// costs a re-request (a disk/LRU hit — no decode), never a visible change.
+const URL_CACHE_CAP = 1024;
+
+/** Inserts into the bounded URL cache, evicting the oldest quarter when full. */
+function setCachedUrl(urlCache, i, url) {
+  if (!urlCache.has(i) && urlCache.size >= URL_CACHE_CAP) {
+    let toRemove = Math.ceil(URL_CACHE_CAP / 4);
+    for (const key of urlCache.keys()) {
+      if (toRemove <= 0) break;
+      urlCache.delete(key); // oldest insertion first — re-requests are cheap
+      toRemove -= 1;
+    }
+  }
+  urlCache.set(i, url); // re-insert so recently used entries stay at the back
+}
+
 /**
  * Creates the thumbnail strip inside `root`.
  *
  * Options:
  * - `resolveThumbUrl(item)`: async function returning a URL for the item's
  *   thumbnail (null when it cannot be resolved). Called lazily, one call per
- *   rendered item, with results cached per item index.
+ *   rendered item and (via the fill pass) cold items beyond the window — results cached per item index.
  * - `onSelect(index)`: called when a thumbnail is clicked.
  * - `itemWidth` / `height`: layout constants.
  *
@@ -69,6 +109,7 @@ export function createThumbnailStrip(root, {
   itemWidth = THUMB_ITEM_WIDTH,
   height = THUMB_HEIGHT,
   onScroll,
+  requestDebounceMs = REQUEST_DEBOUNCE_MS,
 } = {}) {
   if (!root) throw new Error("Missing thumbnails root element");
 
@@ -82,13 +123,27 @@ export function createThumbnailStrip(root, {
   const track = root.querySelector(".thumb-strip-track");
   track.style.height = `${height}px`;
 
+  const debounceMs = Number.isFinite(requestDebounceMs) && requestDebounceMs >= 0 ? requestDebounceMs : REQUEST_DEBOUNCE_MS;
   let items = [];
   let index = 0;
   let rendered = new Map(); // index -> element
-  let urlCache = new Map(); // index -> url
-  let pending = new Map(); // index -> Promise<url>
+  let urlCache = new Map(); // index -> url (bounded — see setCachedUrl)
+  // index -> { promise, epoch } — creation epoch travels with the request.
+  // A stale entry (superseded by a newer view) is abandoned and replaced: visible items
+  // must always get a fresh job, otherwise they can be dropped by the worker as stale
+  // and never re-requested (blank thumbs on demand).
+  let pending = new Map();
+  // Indexes that failed to resolve in this session — skipped by every batch and
+  // fill pass so a corrupt/unreadable image is never re-requested forever.
+  let failed = new Set();
   let destroyed = false;
   let renderScheduled = false;
+  // Monotonic epoch, bumped on every window change. Requests carry the current
+  // epoch; the backend drops stale jobs (older epochs) at pop time — that is
+  // what keeps a fast fling's stale requests from consuming the serial worker.
+  let epoch = 0;
+  // Single-shot timer for deferred ensure requests (see scheduleRequests).
+  let requestTimer = null;
 
   function layout() {
     track.style.width = `${items.length * itemWidth}px`;
@@ -123,6 +178,8 @@ export function createThumbnailStrip(root, {
     }
 
     updateActiveClasses();
+    epoch += 1; // invalidate any requests fired from a previous window state
+    scheduleRequests();
   }
 
   function buildThumb(i) {
@@ -145,30 +202,64 @@ export function createThumbnailStrip(root, {
     img.loading = "lazy";
     btn.appendChild(img);
 
-    loadUrl(i, img);
+    // A cached thumb is instant — paint it immediately, never re-requested.
+    const cached = urlCache.get(i);
+    if (cached !== undefined) img.src = cached;
+    // No ensure request here — requests are fired from scheduleRequests() after the strip settles.
     return btn;
   }
 
-  async function loadUrl(i, img) {
+  function setImgSrc(el, url) {
+    const img = el ? el.querySelector("img") : null;
+    if (img && img.getAttribute("src") !== url) img.src = url;
+  }
+
+  /** True when `i` needs a fresh job for the current view: not cached, not
+   *  permanently failed, and either never requested or stale-in-flight. A
+   *  FRESH in-flight entry (current epoch) is skipped — the existing job
+   *  handles it. */
+  function isCold(i) {
+    if (failed.has(i)) return false; // permanently failed this session — never re-request
+    if (urlCache.has(i)) return false; // generated — a stale in-flight job is harmless
+    const entry = pending.get(i);
+    if (entry && entry.epoch === epoch) return false; // fresh in flight — handled
+    return true; // never requested or stale-in-flight — needs a current job
+  }
+
+  /** Returns the promise to await for `i` — reusing a fresh in-flight entry,
+   *  or firing a NEW request for the current epoch (replacing any stale one).
+   *  The old promise still resolves in the background (same item — its URL is
+   *  cached and painted when it lands). */
+  function requestFor(i, item) {
+    const entry = pending.get(i);
+    if (entry && entry.epoch === epoch) return { promise: entry.promise, epoch: entry.epoch };
+    const requestEpoch = epoch; // the job enqueued carries this epoch — stale jobs drop at the worker
+    const promise = Promise.resolve()
+      .then(() => resolveThumbUrl(item, requestEpoch))
+      .catch(() => null);
+    pending.set(i, { promise, epoch: requestEpoch }); // replace — the stale entry is abandoned
+    return { promise, epoch: requestEpoch };
+  }
+
+  async function loadUrl(i) {
     if (!resolveThumbUrl || destroyed) return;
-    if (urlCache.has(i)) {
-      img.src = urlCache.get(i);
-      return;
-    }
-    let pendingUrl = pending.get(i);
-    if (!pendingUrl) {
-      pendingUrl = Promise.resolve()
-        .then(() => resolveThumbUrl(items[i]))
-        .catch(() => null);
-      pending.set(i, pendingUrl);
-    }
-    const url = await pendingUrl;
-    pending.delete(i);
+    const item = items[i]; // captured — setItems replaces the array, so stale completions are discarded
+    const { promise, epoch: requestEpoch } = requestFor(i, item);
+    const url = await promise;
+    // Delete the pending entry only if this is still the current one — a newer request
+    // (a fresh epoch) may have replaced it while we were awaiting.
+    if (pending.get(i)?.promise === promise) pending.delete(i);
     if (destroyed) return;
+    // Discard completions for stale items — the list was replaced while in flight.
+    if (items[i] !== item) return;
     if (url) {
-      urlCache.set(i, url);
+      setCachedUrl(urlCache, i, url);
+      // Paint the CURRENT element (it may differ from the one that triggered it).
       const el = rendered.get(i);
-      if (el && el.contains(img)) img.src = url;
+      if (el) setImgSrc(el, url);
+    } else if (epoch === requestEpoch) {
+      // A genuine failure for the CURRENT view — never re-request this index.
+      failed.add(i);
     }
   }
 
@@ -187,6 +278,122 @@ export function createThumbnailStrip(root, {
       renderScheduled = false;
       if (!destroyed) renderWindow();
     });
+  }
+
+  /** Cancels a pending settle — called synchronously on scroll/resize. */
+  function cancelRequestTimer() {
+    if (requestTimer !== null) {
+      clearTimeout(requestTimer);
+      requestTimer = null;
+    }
+  }
+
+  /**
+   * Defers the ensure requests until the strip settles: rendering arms a single-shot
+   * timer (re-armed on every render — scroll, resize); the requests fire only when
+   * rendering has stopped — mirroring Gwenview's removePendingItems + single-shot
+   * timer. The listener cancels the pending timer synchronously, so a settle can
+   * never fire for stale window state.
+   * Only the currently rendered (visible+near) items are ever requested first, so a
+   * fast fling never queues work for positions the user has already left. Once that
+   * batch fully resolves, a persistent fill chain keeps filling the rest of the
+   * list (see ensureFill) — every cold item, nearest to the current view first.
+   */
+  function scheduleRequests() {
+    if (destroyed) return;
+    if (requestTimer !== null) clearTimeout(requestTimer);
+    requestTimer = setTimeout(() => {
+      requestTimer = null;
+      if (destroyed) return;
+      // Fire requests for the non-cached rendered items, viewport-visible first
+      // (ascending) — the thumbs you can actually see get generated first; margin/
+      // near items follow. Items already in flight are skipped (their promise paints the
+      // current element when they resolve). Cached or failed items are skipped too —
+      // their src is painted at build time. Every non-cached item is tracked so the
+      // fill pass below waits for the whole batch to resolve.
+      const viewport = strip.clientWidth; // 0 in jsdom — treat everything rendered as visible
+      const left = strip.scrollLeft;
+      const bandStart = viewport > 0 ? Math.floor(left / itemWidth) : -Infinity;
+      const bandEnd = viewport > 0 ? Math.ceil((left + viewport) / itemWidth) : Infinity;
+      const visible = [];
+      const margin = [];
+      for (const [i] of rendered) {
+        if (!isCold(i)) continue; // cached / fresh-in-flight / failed — skip
+        (i >= bandStart && i < bandEnd ? visible : margin).push(i);
+      }
+      const batch = [...visible, ...margin]; // visible first, ascending within each side
+      const jobs = batch.map((i) => loadUrl(i).catch(() => {}));
+      // After the visible batch resolves, spend idle time filling in everything cold —
+      // nearest to the current view first, continuing until nothing is missing. This is
+      // deliberately NOT gated on the window being unchanged: arrow-key navigation must
+      // not stop filling, so each pass re-derives its chunk from fresh state and the
+      // backend drops stale in-flight jobs cheaply (error replies, no decode).
+      Promise.allSettled(jobs).then(() => startFillFromSettle());
+    }, debounceMs);
+  }
+
+  /**
+   * The nearest cold items beyond the rendered window, ordered by distance from it.
+   * Items inside the window (visible batch owns them), already cached, in flight or
+   * permanently failed are excluded. Bounded — returns at most FILL_CHUNK items so
+   * the frontend never has more than one bounded chunk in flight.
+   */
+  function computeFillChunk() {
+    const total = items.length;
+    if (total === 0) return [];
+    const win = visibleWindow({
+      scrollLeft: strip.scrollLeft,
+      viewportWidth: viewportWidth(),
+      itemWidth,
+      total,
+    });
+    // A window fully beyond the list (an invalid scroll position — browsers clamp, but
+    // do not rely on that) has nothing to fill around.
+    if (win.start >= total || win.end <= 0) return [];
+    const start = Math.max(0, win.start);
+    const end = Math.min(total, win.end);
+    const cold = [];
+    for (let i = 0; i < total; i++) {
+      if (i >= start && i < end) continue; // inside the rendered window — visible batch owns it
+      if (!isCold(i)) continue; // cached / fresh-in-flight / failed — skip
+      const distance = i < start ? start - i : i - end + 1; // nearest edge first
+      cold.push([distance, i]);
+    }
+    cold.sort((a, b) => a[0] - b[0] || a[1] - b[1]); // nearest first, ties ascending
+    return cold.slice(0, FILL_CHUNK).map((c) => c[1]);
+  }
+
+  /**
+   * Continuously fills the rest of the list — every cold item, nearest to the
+   * current view first. Each pass fires at most FILL_CHUNK requests and waits for
+   * them; the next pass fires as soon as that one resolves, until nothing cold is
+   * left (the strip idles). The loop never aborts on window changes: stale in-flight
+   * jobs are dropped at the backend (cheap error replies, no decode — items they were
+   * for remain cold and are re-requested fresh by a later pass), so each pass simply
+   * recomputes its chunk from fresh state and keeps going. A single persistent chain
+   * is kept in flight — re-entrant settles are no-ops while it runs.
+   */
+  let fillRunning = false;
+
+  function ensureFill() {
+    if (destroyed || fillRunning) return; // already filling — it owns the rest
+    fillRunning = true;
+    (async () => {
+      for (;;) {
+        if (destroyed || items.length === 0) return; // strip gone or list empty — idle forever
+        const chunk = computeFillChunk(); // fresh window state, nearest-first
+        if (chunk.length === 0) return; // nothing cold left beyond the window — strip idles
+        await Promise.allSettled(chunk.map((i) => loadUrl(i).catch(() => {})));
+        if (destroyed) return; // strip torn down mid-chunk — stop
+      }
+    })().catch(() => {}).finally(() => { fillRunning = false; });
+  }
+
+  /** Starts the fill after the visible batch has resolved — or immediately when the
+   *  batch was empty. Never gated on the window being unchanged. */
+  function startFillFromSettle() {
+    if (destroyed || items.length === 0) return; // nothing to fill
+    ensureFill(); // persistent chain — runs until nothing cold remains
   }
 
   function updateActiveClasses() {
@@ -211,6 +418,10 @@ export function createThumbnailStrip(root, {
 
   strip.addEventListener("scroll", () => {
     scheduleRender();
+    // A scroll means the strip is not settled — cancel any pending settle
+    // synchronously. renderWindow re-arms the timer when it runs (rAF), so a
+    // settle can never fire for stale window state.
+    cancelRequestTimer();
     if (onScroll) onScroll(strip.scrollLeft);
   });
 
@@ -221,7 +432,13 @@ export function createThumbnailStrip(root, {
   }
   strip.addEventListener("wheel", onWheel, { passive: false });
 
-  window.addEventListener("resize", renderWindow);
+  // Resize handler: cancel any pending settle synchronously — rendering stays
+  // rAF-coalesced. renderWindow re-arms the timer when it runs (rAF).
+  function onResize() {
+    cancelRequestTimer();
+    scheduleRender();
+  }
+  window.addEventListener("resize", onResize);
 
   return {
     setItems(newItems, newIndex = 0) {
@@ -229,6 +446,7 @@ export function createThumbnailStrip(root, {
       index = clampIndex(items.length, newIndex);
       urlCache.clear();
       pending.clear();
+      failed.clear();
       for (const [, el] of rendered) el.remove();
       rendered.clear();
       layout();
@@ -241,9 +459,13 @@ export function createThumbnailStrip(root, {
     },
     destroy() {
       destroyed = true;
+      if (requestTimer !== null) {
+        clearTimeout(requestTimer);
+        requestTimer = null;
+      }
       strip.removeEventListener("wheel", onWheel);
       strip.remove();
-      window.removeEventListener("resize", renderWindow);
+      window.removeEventListener("resize", onResize);
     },
     getItems() {
       return items.slice();
