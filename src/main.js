@@ -73,6 +73,12 @@ const VIEWER_ONLY_COMMANDS = new Set([
 // single step; it never collapses a fast flick, so each click lands.
 const WHEEL_ZOOM_THROTTLE_MS = 90;
 const WHEEL_STEP_THROTTLE_MS = 30;
+// A gap larger than this ends the current wheel gesture — a new direction is
+// established from the first event of the next burst. The burst window matches
+// the step throttle: dense trackpad streams (a few ms between events) hold one
+// direction for the whole flick, while deliberate per-click reversals (a gap of
+// ~30 ms or more between clicks) re-establish the direction per click.
+const WHEEL_GESTURE_GAP_MS = 30;
 
 let state = createState([]);
 let settings = mergeSettings(DEFAULT_SETTINGS);
@@ -92,6 +98,10 @@ let modal = null;
 let modalOpen = false;
 let wheelZoomLastAt = 0;
 let wheelStepLastAt = 0;
+// Wheel gesture direction (-1 | +1 while a burst is in progress, 0 between
+// bursts) and the timestamp of the last wheel event — see gestureDirection().
+let wheelGestureDir = 0;
+let wheelGestureLastAt = 0;
 
 const appRoot = () => document.getElementById("app");
 
@@ -183,6 +193,10 @@ function destroyViewer() {
     viewer.destroy();
     viewer = null;
   }
+  // A fresh viewer starts with no in-flight wheel gesture — a stale direction
+  // or timestamp from the previous view must never leak into the new one.
+  wheelGestureDir = 0;
+  wheelGestureLastAt = 0;
   // The engine is tied to the viewer lifecycle: rebuilding the viewer
   // (open / drop / landing) stops the engine, so a stale timer never
   // survives a list change.
@@ -540,6 +554,32 @@ function isWheelModifierHeld(event, modifier) {
   return Boolean(event.ctrlKey || event.metaKey);
 }
 
+// Resolves the direction of a wheel gesture — one image per click, held for
+// the whole burst. A real trackpad stream mixes small events of variable
+// magnitude, and the opposite sign at deceleration/jitter; reading prev/next
+// off each individual event flips the direction mid-burst and makes the images
+// flap back and forth. The gesture's direction is established by the first
+// event of a burst and held for the rest of it — an opposite-sign event inside
+// the same burst is ignored (deceleration/jitter, not a reversal). The
+// direction re-establishes after a pause (a new gesture), so deliberate
+// per-click reversals — one image per click on a mechanical wheel — still work.
+// Returns the established direction (-1 | +1), or 0 when the event is ignored
+// as deceleration/jitter inside the burst. Ignored events are still registered
+// as gesture activity, so a deceleration tail never ends the burst early.
+function gestureDirection(delta, now) {
+  if (now - wheelGestureLastAt > WHEEL_GESTURE_GAP_MS) {
+    wheelGestureDir = 0; // burst over — a new direction may be established
+  }
+  wheelGestureLastAt = now; // any event proves the gesture is alive — even a deceleration tail
+  const sign = delta < 0 ? -1 : +1;
+  if (wheelGestureDir === 0) { // establish the burst's direction from its first event
+    wheelGestureDir = sign;
+    return sign;
+  }
+  if (sign !== wheelGestureDir) return 0; // deceleration/jitter inside the burst — ignore
+  return wheelGestureDir;
+}
+
 function handleWheel(event) {
   if (!viewer) return;
   event.preventDefault();
@@ -547,14 +587,20 @@ function handleWheel(event) {
   if (!Number.isFinite(delta) || delta === 0) return;
 
   const now = Date.now();
+  const modifierHeld = isWheelModifierHeld(event, settings.mouseWheelModifier);
+  // Establish (or hold) the burst's direction — a mixed-sign stream must not
+  // flip navigation back and forth. Ignored events neither step nor touch the
+  // gesture clocks — a deceleration tail cannot reset the burst.
+  const dir = gestureDirection(delta, now);
+  if (dir === 0) return;
+
   // Hold the configured modifier to temporarily switch the wheel function to its opposite.
-  const effective = isWheelModifierHeld(event, settings.mouseWheelModifier)
-    ? oppositeWheelFunction(settings.mouseWheelFunction)
-    : settings.mouseWheelFunction;
+  const effective = modifierHeld ? oppositeWheelFunction(settings.mouseWheelFunction) : settings.mouseWheelFunction;
+
   if (effective === "zoom") {
     if (now - wheelZoomLastAt < WHEEL_ZOOM_THROTTLE_MS) return;
     wheelZoomLastAt = now;
-    if (delta < 0) viewer.zoomIn();
+    if (dir < 0) viewer.zoomIn();
     else viewer.zoomOut();
     return;
   }
@@ -563,7 +609,7 @@ function handleWheel(event) {
   // moves three images (only a burst of browser-split events is coalesced).
   if (now - wheelStepLastAt < WHEEL_STEP_THROTTLE_MS) return;
   wheelStepLastAt = now;
-  if (delta < 0) navigate(-1);
+  if (dir < 0) navigate(-1);
   else navigate(1);
 }
 

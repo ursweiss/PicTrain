@@ -717,6 +717,56 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
   });
 
+  it("holds one direction through a mixed-sign burst (deceleration cannot flip the gesture)", async () => {
+    setSettingsMock({ mouseWheelFunction: "next-previous" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const stage = document.querySelector(".viewer-stage");
+    // A trackpad flick with a deceleration tail: small same-direction events
+    // mixed with opposite-sign ones inside one burst. The direction must be
+    // established once and held — the images may not flap back and forth.
+    const stream = [40, 42, -6, 14, -8, 10];
+    for (const deltaY of stream) {
+      stage.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+    }
+    // One forward step (first event in the burst, throttled) — and nothing back.
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+  });
+
+  it("re-establishes the direction after a pause — deliberate reversals still work", async () => {
+    setSettingsMock({ mouseWheelFunction: "next-previous" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const stage = document.querySelector(".viewer-stage");
+    // Forward burst, then a pause long enough to end the gesture — reversing
+    // is deliberate and must land.
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+    await tick(120); // end the burst (the gesture gap is 30 ms)
+    stage.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+  });
+
+  it("holds the zoom direction through a mixed-sign burst (no alternating zoom)", async () => {
+    setSettingsMock({ mouseWheelFunction: "zoom" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewerHandle = __getViewer();
+    expect(viewerHandle.getZoom()).toBe(1); // fit mode
+    const stage = document.querySelector(".viewer-stage");
+    // Dense burst of mixed signs — the zoom must hold its direction, never flip.
+    for (const deltaY of [-40, 8, -42, 6]) {
+      stage.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
+    }
+    expect(viewerHandle.getZoom()).toBeGreaterThan(1); // zoomed in once, never back out
+  });
+
   it("opens the settings modal with the settings button in the viewer", async () => {
     await bootstrap();
     document.querySelector(".landing-open").click();

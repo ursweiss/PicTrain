@@ -503,20 +503,14 @@ html[data-theme="light"] .viewer-thumbnails {
   display: block;
   box-sizing: border-box;
   height: 112px;
-  overflow-x: auto;
+  /* No horizontal overflow — in WebKitGTK an auto-overflow region on this strip
+     triggers flicker of the main image (the whole wide-overflow region repaints
+     with stale content). Thumbs are scrolled programmatically — wheel-over-strip
+     and auto-scroll to the active thumb both set scrollLeft directly, which still
+     works here; there is no native drag-to-scroll on the strip. */
+  overflow-x: hidden;
   overflow-y: hidden;
   padding: 8px 10px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
-}
-
-.thumb-strip::-webkit-scrollbar {
-  height: 6px;
-}
-
-.thumb-strip::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 3px;
 }
 
 .thumb-strip-track {
