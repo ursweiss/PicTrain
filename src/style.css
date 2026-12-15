@@ -288,10 +288,16 @@ html[data-theme="light"] .app-error {
 }
 
 /* Grab cursor when the image can be panned (it overflows the stage);
-   grabbing while a drag is in flight. The cinema-mode `cursor: none` rule
-   stays higher specificity — the chrome (and the cursor) reappear on movement. */
+   grabbing while a drag is in flight. The explicit cursor on the stage
+   overrides the cinema-mode `cursor: none` on `.viewer` (it is inherited
+   down), so cinema mode gets its own higher-specificity rule that hides the
+   hand too — the chrome (and the hand) reappear on movement. */
 .viewer-stage.can-pan { cursor: grab; }
 .viewer-stage.is-panning, .viewer-stage.can-pan.is-panning { cursor: grabbing; }
+.viewer:not(.overlay-visible):not(.thumbnails-pinned) .viewer-stage.can-pan,
+.viewer:not(.overlay-visible):not(.thumbnails-pinned) .viewer-stage.is-panning {
+  cursor: none;
+}
 
 /* The leaving image — a stacked clone of the old image, created for the
    duration of the animation. Position and size are copied from the wrapper

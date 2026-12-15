@@ -285,6 +285,40 @@ describe("PicTrain viewer (E2E)", () => {
     );
     expect(exited).toBe(false);
   });
+
+  it("hides the grab hand too when the chrome hides (zoomed in)", async () => {
+    // Zoom in until the image overflows the stage — the fixture is larger
+    // than the window, so one zoom step is enough.
+    await browser.execute(() => {
+      const btn = document.querySelector(".viewer-zoom-in");
+      const stage = document.querySelector(".viewer-stage");
+      for (let i = 0; i < 20 && !stage.classList.contains("can-pan"); i++) btn.click();
+    });
+
+    const stageCursor = () =>
+      browser.execute(() => {
+        const el = document.querySelector(".viewer-stage");
+        return el ? getComputedStyle(el).cursor : null;
+      });
+
+    // The chrome is visible while the pointer moves — the grab hand shows.
+    await showChrome();
+    await browser.pause(300);
+    expect(await chromeVisible()).toBe(true);
+    expect(await stageCursor()).toBe("grab");
+
+    // After the idle timeout the chrome hides and the grab hand hides with it.
+    await browser.pause(2600);
+    expect(await chromeVisible()).toBe(false);
+    expect(await stageCursor()).toBe("none");
+
+    // Back to fit so the following tests start from the browsing fit state.
+    await browser.execute(() => {
+      const el = document.querySelector(".viewer-stage");
+      el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    await browser.pause(300);
+  });
 });
 
 describe("REPRO zoom keys", () => {

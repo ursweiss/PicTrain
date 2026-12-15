@@ -1,4 +1,4 @@
-// Generates tiny, valid RGBA PNGs for the E2E fixture folder.
+// Generates valid RGBA PNGs for the E2E fixture folder.
 //
 // The app is launched with this folder as a CLI argument (see wdio.conf.js)
 // and the spec asserts on the rendered viewer. Generating the fixture at
@@ -79,10 +79,13 @@ function makePng(width, height, [r, g, b]) {
 }
 
 // --- Fixture -------------------------------------------------------------
+// Bigger than the 1280x800 window — at fit the image exactly fills the
+// height, so a single zoom step overflows and the grab hand (move mode) is
+// exercised. Tiny fixtures can never overflow even at max zoom (10x).
 const FIXTURES = [
-  { name: "photo1.png", rgb: [210, 70, 70], width: 32, height: 24 },
-  { name: "photo2.png", rgb: [70, 160, 70], width: 32, height: 24 },
-  { name: "photo3.png", rgb: [70, 100, 210], width: 32, height: 24 },
+  { name: "photo1.png", rgb: [210, 70, 70], width: 2000, height: 1500 },
+  { name: "photo2.png", rgb: [70, 160, 70], width: 2000, height: 1500 },
+  { name: "photo3.png", rgb: [70, 100, 210], width: 2000, height: 1500 },
 ];
 
 rmSync(FIXTURE_DIR, { recursive: true, force: true });
