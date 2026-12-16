@@ -24,8 +24,8 @@ moves through the three themes and persists the choice immediately.
 | `mouseWheelFunction` | string | `"next-previous"` | `"next-previous"`, `"zoom"` | What the mouse wheel does while viewing |
 | `mouseWheelModifier` | string | `"ctrl"` | `"ctrl"`, `"shift"`, `"alt"` | Modifier key held to temporarily switch the wheel function to its opposite (see below) |
 | `zoomAnchor` | string | `"mouse"` | `"mouse"`, `"center"` | Where zoom operations are anchored (see below) |
-| `panStepSmall` | number (px, whole pixels) | `48` | integer 10–500; invalid values fall back to the default | Small keyboard-pan step (Ctrl+Arrows) |
-| `panStepLarge` | number (px, whole pixels) | `192` | integer 10–500; invalid values fall back to the default | Large keyboard-pan step (Shift+Arrows) |
+| `panStepSmall` | number (px, whole pixels) | `250` | integer 10–2000; invalid values fall back to the default; must be smaller than `panStepLarge` | Small keyboard-pan step (Ctrl+Arrows) |
+| `panStepLarge` | number (px, whole pixels) | `500` | integer 10–2000; invalid values fall back to the default; must be larger than `panStepSmall` | Large keyboard-pan step (Shift+Arrows) |
 | `restoreWindowSizePosition` | boolean | `true` | — | Save/restore window size, position & fullscreen state |
 | `hideOverlayAfterSeconds` | number (seconds) | `2` | integer, `0`–`300`; `0` = never hide | How long the overlay chrome stays visible after the last pointer move (see below) |
 | `holdOverlayWhileHovered` | boolean | `true` | — | Hold the overlay visible while hovering an overlay element (see below) |
@@ -92,8 +92,13 @@ image edge can appear inside the window.
 
 The keyboard-pan step sizes in whole pixels, used by the pan commands (Ctrl+Arrows
 for small, Shift+Arrows for large — see Keyboard Shortcuts). Valid values are whole
-integers from 10 to 500 px; invalid or missing values fall back to the defaults
-(48 / 192), and oversized values are clamped to the maximum. Pan is always clamped
+integers from 10 to 2000 px; invalid or missing values fall back to the defaults
+(250 / 500), and oversized values are clamped to the maximum. The small step must
+always be strictly smaller than the large one: the settings modal blocks saving a
+pair that violates it, and `mergeSettings` repairs an inconsistent pair (e.g. a
+hand-edited file) by clamping the small step below the kept large value — if no
+smaller step exists under a minimum-sized large value, both fields fall back to the
+defaults. Pan is always clamped
 so no image edge can appear inside the window when it overflows; pan is forced to
 centered (0) for any dimension in which the image fits. Slideshow mode is always
 fitted, so pan commands are inert there.

@@ -1281,7 +1281,8 @@ html[data-theme="light"] .viewer-thumbnails {
   color: var(--muted);
 }
 
-.settings-cache-error {
+.settings-cache-error,
+.settings-pan-error {
   margin: 0;
   padding: 0.5rem 0.65rem;
   border: 1px solid #7f1d1d;
@@ -1291,7 +1292,8 @@ html[data-theme="light"] .viewer-thumbnails {
   font-size: 0.82rem;
 }
 
-.settings-cache-error[hidden] {
+.settings-cache-error[hidden],
+.settings-pan-error[hidden] {
   display: none;
 }
 
@@ -1309,7 +1311,8 @@ html[data-theme="light"] .viewer-thumbnails {
 }
 
 html[data-theme="light"] .settings-conflicts,
-html[data-theme="light"] .settings-cache-error {
+html[data-theme="light"] .settings-cache-error,
+html[data-theme="light"] .settings-pan-error {
   background: #fff1f2;
   color: #7f1d1d;
 }

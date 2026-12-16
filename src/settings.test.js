@@ -43,8 +43,8 @@ describe("zoomAnchor + pan step validation", () => {
   it("defaults zoomAnchor to mouse and pan steps to the documented values", () => {
     const merged = mergeSettings();
     expect(merged.zoomAnchor).toBe("mouse");
-    expect(merged.panStepSmall).toBe(48);
-    expect(merged.panStepLarge).toBe(192);
+    expect(merged.panStepSmall).toBe(250);
+    expect(merged.panStepLarge).toBe(500);
   });
 
   it("keeps valid values and falls back to the default for invalid ones", () => {
@@ -57,14 +57,42 @@ describe("zoomAnchor + pan step validation", () => {
     expect(mergeSettings({ panStepSmall: 64 }).panStepSmall).toBe(64);
     expect(mergeSettings({ panStepLarge: 256 }).panStepLarge).toBe(256);
     // Below the minimum / non-numeric → default, never a silent zero.
-    expect(mergeSettings({ panStepSmall: 0 }).panStepSmall).toBe(48);
-    expect(mergeSettings({ panStepLarge: 5 }).panStepLarge).toBe(192);
-    expect(mergeSettings({ panStepSmall: "lots" }).panStepSmall).toBe(48);
-    // Above the maximum → clamped, not dropped.
-    expect(mergeSettings({ panStepSmall: 99999 }).panStepSmall).toBe(500);
-    expect(mergeSettings({ panStepLarge: 99999 }).panStepLarge).toBe(500);
+    expect(mergeSettings({ panStepSmall: 0 }).panStepSmall).toBe(250);
+    expect(mergeSettings({ panStepLarge: 5 }).panStepLarge).toBe(500);
+    expect(mergeSettings({ panStepSmall: "lots" }).panStepSmall).toBe(250);
+    // Above the maximum → clamped, not dropped (range is now 10–2000).
+    expect(mergeSettings({ panStepSmall: 99999 }).panStepSmall).toBe(499); // repaired below the default large (500)
+    expect(mergeSettings({ panStepLarge: 99999 }).panStepLarge).toBe(2000);
+    // Boundary values are kept as-is (small < large is required — see below).
+    expect(mergeSettings({ panStepSmall: 10, panStepLarge: 2000 }).panStepLarge).toBe(2000);
     // Fractional steps are floored (whole pixels — no half-px jumps).
     expect(mergeSettings({ panStepSmall: 48.9 }).panStepSmall).toBe(48);
+  });
+
+  it("keeps small strictly below large: a violating pair is repaired (small clamps below the kept large)", () => {
+    // Individually valid but small >= large — the large value is kept and the
+    // small step is clamped just below it.
+    expect(mergeSettings({ panStepSmall: 600 }).panStepSmall).toBe(499); // default large is 500
+    expect(mergeSettings({ panStepSmall: 600 }).panStepLarge).toBe(500);
+    // Small clamped to the maximum can still be repaired when large leaves room.
+    expect(mergeSettings({ panStepSmall: 2000, panStepLarge: 2500 }).panStepLarge).toBe(2000); // large clamped to the bound
+    expect(mergeSettings({ panStepSmall: 2000, panStepLarge: 2500 }).panStepSmall).toBeLessThan(2000);
+    // Individually valid AND consistent → untouched, including at the edges.
+    expect(mergeSettings({ panStepSmall: 300, panStepLarge: 400 }).panStepSmall).toBe(300);
+    expect(mergeSettings({ panStepSmall: 10, panStepLarge: 2000 }).panStepSmall).toBe(10);
+    expect(mergeSettings({ panStepSmall: 10, panStepLarge: 2000 }).panStepLarge).toBe(2000);
+  });
+
+  it("falls back to the documented default pair when no valid small step exists under large (large at minimum)", () => {
+    // Large sits at the range minimum (10) — nothing smaller than it can be
+    // used, so both fields fall back to the documented defaults.
+    expect(mergeSettings({ panStepSmall: 250, panStepLarge: 10 }).panStepSmall).toBe(250);
+    expect(mergeSettings({ panStepSmall: 250, panStepLarge: 10 }).panStepLarge).toBe(500);
+    expect(mergeSettings({ panStepSmall: 10, panStepLarge: 10 }).panStepSmall).toBe(250);
+    expect(mergeSettings({ panStepSmall: 10, panStepLarge: 10 }).panStepLarge).toBe(500);
+    // ...but a valid pair at the edges is untouched.
+    expect(mergeSettings({ panStepSmall: 10, panStepLarge: 2000 }).panStepSmall).toBe(10);
+    expect(mergeSettings({ panStepSmall: 10, panStepLarge: 2000 }).panStepLarge).toBe(2000);
   });
 });
 

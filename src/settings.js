@@ -16,8 +16,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   mouseWheelFunction: "next-previous",
   mouseWheelModifier: "ctrl",
   zoomAnchor: "mouse",
-  panStepSmall: 48,
-  panStepLarge: 192,
+  panStepSmall: 250,
+  panStepLarge: 500,
   restoreWindowSizePosition: true,
   hideOverlayAfterSeconds: 2,
   holdOverlayWhileHovered: true,
@@ -66,7 +66,7 @@ export const MOUSE_WHEEL_MODIFIERS = Object.freeze(["ctrl", "shift", "alt"]);
 
 /** Bounds for the keyboard-pan step sizes (pixels, whole numbers). */
 export const PAN_STEP_MIN = 10;
-export const PAN_STEP_MAX = 500;
+export const PAN_STEP_MAX = 2000;
 
 /** Bounds for the transition duration (seconds). */
 export const TRANSITION_DURATION_MIN = 0.1;
@@ -112,6 +112,19 @@ function asPanStep(value, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < PAN_STEP_MIN) return fallback;
   return Math.min(Math.floor(n), PAN_STEP_MAX);
+}
+
+/**
+ * Enforces the small < large invariant on an already-validated pair. If the
+ * values are individually valid but small is not strictly smaller than large,
+ * the small step is clamped below the (kept) large value. That repair is
+ * impossible only when the large step sits at the minimum (no room for a
+ * smaller one) — then both fields fall back to the documented defaults.
+ */
+function repairPanStepPair(small, large) {
+  if (small < large) return [small, large];
+  if (large > PAN_STEP_MIN) return [large - 1, large];
+  return [DEFAULT_SETTINGS.panStepSmall, DEFAULT_SETTINGS.panStepLarge];
 }
 
 function asPositiveNumber(value, fallback) {
@@ -249,13 +262,18 @@ export function themeButtonLabel(theme) {
 
 /**
  * Merges a partial settings object over the defaults, validating every
- * field. Unknown or invalid values fall back to the defaults.
+ * field. Unknown or invalid values fall back to the defaults; a pan step pair
+ * that is individually valid but violates small < large is repaired (the small
+ * step is clamped below the kept large value).
  */
 export function mergeSettings(partial = {}) {
   const raw = partial && typeof partial === "object" ? partial : {};
   const slideshow = raw.slideshow && typeof raw.slideshow === "object" ? raw.slideshow : {};
   const folderHandling =
     raw.folderHandling && typeof raw.folderHandling === "object" ? raw.folderHandling : {};
+  const panStepSmall = asPanStep(raw.panStepSmall, DEFAULT_SETTINGS.panStepSmall);
+  const panStepLarge = asPanStep(raw.panStepLarge, DEFAULT_SETTINGS.panStepLarge);
+  const [resolvedPanStepSmall, resolvedPanStepLarge] = repairPanStepPair(panStepSmall, panStepLarge);
 
   return {
     theme: asEnum(raw.theme, THEMES, DEFAULT_SETTINGS.theme),
@@ -267,8 +285,8 @@ export function mergeSettings(partial = {}) {
     ),
     mouseWheelModifier: asMouseWheelModifier(raw.mouseWheelModifier, DEFAULT_SETTINGS.mouseWheelModifier),
     zoomAnchor: asZoomAnchor(raw.zoomAnchor, DEFAULT_SETTINGS.zoomAnchor),
-    panStepSmall: asPanStep(raw.panStepSmall, DEFAULT_SETTINGS.panStepSmall),
-    panStepLarge: asPanStep(raw.panStepLarge, DEFAULT_SETTINGS.panStepLarge),
+    panStepSmall: resolvedPanStepSmall,
+    panStepLarge: resolvedPanStepLarge,
     restoreWindowSizePosition: asBoolean(
       raw.restoreWindowSizePosition,
       DEFAULT_SETTINGS.restoreWindowSizePosition,

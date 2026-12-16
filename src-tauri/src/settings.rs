@@ -298,8 +298,8 @@ impl Default for Settings {
             highlight_color: "#3b82f6".to_string(),
             mouse_wheel_function: MouseWheelFunction::NextPrevious,
             zoom_anchor: ZoomAnchor::Mouse,
-            pan_step_small: 48,
-            pan_step_large: 192,
+            pan_step_small: 250,
+            pan_step_large: 500,
             mouse_wheel_modifier: MouseWheelModifier::Ctrl,
             restore_window_size_position: true,
             hide_overlay_after_seconds: 2,
@@ -373,8 +373,8 @@ mod tests {
         assert_eq!(s.hide_overlay_after_seconds, 2);
         assert!(s.hold_overlay_while_hovered);
         assert!(matches!(s.zoom_anchor, ZoomAnchor::Mouse));
-        assert_eq!(s.pan_step_small, 48);
-        assert_eq!(s.pan_step_large, 192);
+        assert_eq!(s.pan_step_small, 250);
+        assert_eq!(s.pan_step_large, 500);
         assert!(matches!(s.mouse_wheel_modifier, MouseWheelModifier::Ctrl));
         assert_eq!(s.slideshow.interval, 5);
         assert_eq!(s.slideshow.transition, "simple");

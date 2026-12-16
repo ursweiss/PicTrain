@@ -97,6 +97,13 @@ function clampPanStep(value, fallback) {
   return Math.min(Math.floor(n), PAN_STEP_MAX);
 }
 
+/** Steps a pan step by `delta` (whole pixels), clamped to the supported bounds — staying at an edge is valid. */
+function stepPanStep(value, delta) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return PAN_STEP_MIN;
+  return Math.min(Math.max(Math.floor(n + delta), PAN_STEP_MIN), PAN_STEP_MAX);
+}
+
 function modalMarkup(state) {
   const s = state.settings;
   const wheel = s.mouseWheelFunction === "zoom" ? "zoom" : "next-previous";
@@ -160,19 +167,20 @@ function modalMarkup(state) {
           <label class="settings-field">
             <span class="settings-label">Small pan step (Ctrl+Arrows)</span>
             <span class="settings-stepper">
-              <button type="button" class="settings-step settings-step-pan-small" data-step="-16" aria-label="Decrease small pan step">${icon("minus")}</button>
+              <button type="button" class="settings-step settings-step-pan-small" data-step="-10" aria-label="Decrease small pan step">${icon("minus")}</button>
               <input type="number" class="settings-pan-small" min="${PAN_STEP_MIN}" max="${PAN_STEP_MAX}" step="1" value="${panStepSmall}" aria-label="Small pan step in pixels" />
-              <button type="button" class="settings-step settings-step-pan-small" data-step="16" aria-label="Increase small pan step">${icon("plus")}</button>
+              <button type="button" class="settings-step settings-step-pan-small" data-step="10" aria-label="Increase small pan step">${icon("plus")}</button>
             </span>
           </label>
           <label class="settings-field">
             <span class="settings-label">Large pan step (Shift+Arrows)</span>
             <span class="settings-stepper">
-              <button type="button" class="settings-step settings-step-pan-large" data-step="-16" aria-label="Decrease large pan step">${icon("minus")}</button>
+              <button type="button" class="settings-step settings-step-pan-large" data-step="-10" aria-label="Decrease large pan step">${icon("minus")}</button>
               <input type="number" class="settings-pan-large" min="${PAN_STEP_MIN}" max="${PAN_STEP_MAX}" step="1" value="${panStepLarge}" aria-label="Large pan step in pixels" />
-              <button type="button" class="settings-step settings-step-pan-large" data-step="16" aria-label="Increase large pan step">${icon("plus")}</button>
+              <button type="button" class="settings-step settings-step-pan-large" data-step="10" aria-label="Increase large pan step">${icon("plus")}</button>
             </span>
           </label>
+          <p class="settings-pan-error" role="alert" hidden></p>
           <label class="settings-checkbox">
             <input type="checkbox" class="settings-restore" ${s.restoreWindowSizePosition ? "checked" : ""} />
             <span>Restore window size and position</span>
@@ -513,6 +521,15 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   };
   const panStepKeys = { small: "panStepSmall", large: "panStepLarge" };
   const panStepDefaults = { small: DEFAULT_SETTINGS.panStepSmall, large: DEFAULT_SETTINGS.panStepLarge };
+  const panError = root.querySelector(".settings-pan-error");
+  function hidePanError() {
+    if (panError) panError.hidden = true;
+  }
+  function showPanError(message) {
+    if (!panError) return;
+    panError.textContent = message;
+    panError.hidden = false;
+  }
   for (const kind of ["small", "large"]) {
     const input = panStepInputs[kind];
     const key = panStepKeys[kind];
@@ -520,6 +537,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     const readClamped = (value) => clampPanStep(value === undefined ? Number(input.value) : Number(value), fallback);
     input.addEventListener("input", () => {
       state.settings[key] = readClamped();
+      hidePanError(); // editing either field may have resolved the problem — re-check on Apply
     });
     input.addEventListener("change", () => {
       state.settings[key] = readClamped();
@@ -528,8 +546,16 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     for (const btn of root.querySelectorAll(`.settings-step-pan-${kind}`)) {
       btn.addEventListener("click", () => {
         const delta = Number(btn.dataset.step) || 0;
-        input.value = String(readClamped(Number(input.value) + delta));
-        state.settings[key] = readClamped();
+        // Start from what the user typed (fall back to the current state when
+        // the field is empty or unreadable), step by 10 and clamp to the
+        // bounds — staying at an edge is valid, never jumps to a default.
+        const raw = input.value.trim();
+        const typed = Number(raw);
+        const base = raw !== "" && Number.isFinite(typed) ? typed : state.settings[key];
+        const next = stepPanStep(base, delta);
+        input.value = String(next);
+        state.settings[key] = next;
+        hidePanError(); // the edit may have resolved the problem — re-check on Apply
       });
     }
   }
@@ -806,6 +832,20 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     const age = Number(folder?.maxAgeHours);
     const size = Number(folder?.maxSizeBytes);
     return (Number.isFinite(age) && age > 0) || (Number.isFinite(size) && size > 0);
+  }
+
+  // The small step must stay strictly below the large one — enforced before
+  // saving (Apply/OK), like the cache-policy check. The user can always fix it
+  // in either field; no silent cross-field mutation is applied here.
+  function validatePanStepPair() {
+    const small = state.settings.panStepSmall;
+    const large = state.settings.panStepLarge;
+    if (small < large) {
+      hidePanError();
+      return true;
+    }
+    showPanError(`Small pan step (${small} px) must be smaller than the large one (${large} px) — lower small or raise large.`);
+    return false;
   }
 
   function validateCachePolicy() {
@@ -1123,6 +1163,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
           showConflictsConfirm(conflicts);
           return;
         }
+        if (!validatePanStepPair()) return; // keep the modal open, inline hint shown
         if (!validateCachePolicy()) return; // keep the modal open, inline hint shown
         // The changes are being saved — the current state is the new baseline.
         resetSnapshot();
@@ -1132,6 +1173,11 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
         if (conflicts.length > 0) {
           // A conflict must be resolved before saving — only Close is offered.
           showConflictsConfirm(conflicts);
+          return;
+        }
+        if (!validatePanStepPair()) {
+          // Keep the modal open on a pan-step problem — do not close.
+          setActiveTab("general");
           return;
         }
         if (!validateCachePolicy()) {

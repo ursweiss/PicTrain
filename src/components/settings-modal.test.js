@@ -219,31 +219,92 @@ describe("renderSettingsModal", () => {
 
   it("renders the pan step fields with defaults and updates them via input + stepper, clamping to bounds", () => {
     const { root, modal } = open();
-    expect(Number(root.querySelector(".settings-pan-small").value)).toBe(48);
-    expect(Number(root.querySelector(".settings-pan-large").value)).toBe(192);
-    expect(modal.getSettings().panStepSmall).toBe(48);
-    expect(modal.getSettings().panStepLarge).toBe(192);
+    expect(Number(root.querySelector(".settings-pan-small").value)).toBe(250);
+    expect(Number(root.querySelector(".settings-pan-large").value)).toBe(500);
+    expect(modal.getSettings().panStepSmall).toBe(250);
+    expect(modal.getSettings().panStepLarge).toBe(500);
 
-    // Stepper steps by 16 and updates the state.
-    root.querySelector('.settings-step-pan-small[data-step="16"]').click();
-    expect(modal.getSettings().panStepSmall).toBe(64);
-    expect(root.querySelector(".settings-pan-small").value).toBe("64");
+    // Stepper steps by 10 and updates the state.
+    root.querySelector('.settings-step-pan-small[data-step="10"]').click();
+    expect(modal.getSettings().panStepSmall).toBe(260);
+    expect(root.querySelector(".settings-pan-small").value).toBe("260");
     // Typed values are accepted…
     const input = root.querySelector(".settings-pan-large");
-    input.value = "300";
+    input.value = "600";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(modal.getSettings().panStepLarge).toBe(300);
-    // …and are clamped to the supported bounds (max 500, floor at minimum).
+    expect(modal.getSettings().panStepLarge).toBe(600);
+    // …and are clamped to the supported bounds (max 2000, floor at minimum).
     input.value = "99999";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(modal.getSettings().panStepLarge).toBe(500);
+    expect(modal.getSettings().panStepLarge).toBe(2000);
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(input.value).toBe("500");
+    expect(input.value).toBe("2000");
     // Below the minimum → falls back to the default, never a silent zero.
     const small = root.querySelector(".settings-pan-small");
     small.value = "3";
     small.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(modal.getSettings().panStepSmall).toBe(48);
+    expect(modal.getSettings().panStepSmall).toBe(250);
+  });
+
+  it("keeps the stepper at the edges instead of jumping (low and high), never falling back", () => {
+    const { root, modal } = open();
+    // Low end: minus at the minimum stays at the minimum — no jump to a default.
+    const small = root.querySelector(".settings-pan-small");
+    small.value = "10";
+    small.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector('.settings-step-pan-small[data-step="-10"]').click();
+    expect(modal.getSettings().panStepSmall).toBe(10);
+    expect(small.value).toBe("10");
+    // High end: plus at the maximum stays at the maximum.
+    const large = root.querySelector(".settings-pan-large");
+    large.value = "2000";
+    large.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector('.settings-step-pan-large[data-step="10"]').click();
+    expect(modal.getSettings().panStepLarge).toBe(2000);
+    expect(large.value).toBe("2000");
+  });
+
+  it("steps from the current state when the field is empty — no jump to a default or an edge", () => {
+    const { root, modal } = open();
+    // An empty field is treated as the current state (never NaN → no jump).
+    const small = root.querySelector(".settings-pan-small");
+    small.value = "";
+    small.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector('.settings-step-pan-small[data-step="-10"]').click();
+    expect(modal.getSettings().panStepSmall).toBe(240); // 250 − 10, not the default
+    expect(small.value).toBe("240");
+  });
+
+  it("blocks Apply when small is not smaller than large, and allows it once fixed", () => {
+    const { root, modal, onApply } = open();
+    // Small (600) is not smaller than the default large (500).
+    const small = root.querySelector(".settings-pan-small");
+    small.value = "600";
+    small.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    expect(onApply).not.toHaveBeenCalled(); // save is blocked
+    const error = root.querySelector(".settings-pan-error");
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain("smaller than the large one");
+    expect(modal.getSettings().panStepSmall).toBe(600); // state untouched — the user fixes it
+    // Fixing either field clears the error; Apply then goes through.
+    const large = root.querySelector(".settings-pan-large");
+    large.value = "700";
+    large.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(error.hidden).toBe(true);
+    root.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    expect(onApply).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks OK when small is not smaller than large (modal stays open)", () => {
+    const { root, onOk } = open();
+    const small = root.querySelector(".settings-pan-small");
+    small.value = "600";
+    small.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector('.settings-modal-footer [data-action="ok"]').click();
+    expect(onOk).not.toHaveBeenCalled();
+    expect(root.querySelector(".settings-pan-error").hidden).toBe(false);
+    expect(document.querySelector(".settings-modal")).toBeTruthy(); // stays open
   });
 
   it("treats a zoom anchor or pan step change as unsaved changes (dirty tracking)", () => {
