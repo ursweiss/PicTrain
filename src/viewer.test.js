@@ -334,6 +334,98 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
+  // PT-8 regression: a slide swap leaves --slide-enter / --enter-opacity on
+  // the img — switching slide → fade mid-slideshow must not keep the stale
+  // slide entry state (the new image used to still slide in at full opacity).
+  it("slide → fade mid-slideshow drops the stale slide entry state", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, transition: "slide" });
+    viewer.setSlideshow(true);
+    stubWidth(root.querySelector(".viewer-stage"), 1280);
+    stubWidth(root.querySelector(".viewer-image"), 400);
+    const img = root.querySelector(".viewer-image");
+
+    // One slide swap — it sets --slide-enter / --enter-opacity on the img.
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
+    img.dispatchEvent(new Event("load"));
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3, direction: "next" });
+    img.dispatchEvent(new Event("load"));
+    expect(img.style.getPropertyValue("--slide-enter")).not.toBe("");
+
+    // Switch to fade and swap again — the entry state must be a pure fade.
+    viewer.setTransition("fade");
+    viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 2, total: 3, direction: "next" });
+    expect(img.classList.contains("is-entering")).toBe(true);
+    expect(img.style.getPropertyValue("--slide-enter")).toBe("");
+    expect(img.style.getPropertyValue("--enter-opacity")).toBe("");
+    expect(img.style.getPropertyValue("--transition-duration")).toBe("0.5s");
+    const exit = root.querySelector(".viewer-image-exit");
+    expect(exit).toBeTruthy();
+    expect(exit.style.getPropertyValue("--slide-exit")).toBe("");
+    expect(exit.style.getPropertyValue("--exit-opacity")).toBe("");
+
+    // Load completes the fade: the image is revealed, the clone leaves.
+    img.dispatchEvent(new Event("load"));
+    expect(img.classList.contains("is-entering")).toBe(false);
+    expect(exit.classList.contains("is-leaving")).toBe(true);
+    viewer.destroy();
+  });
+
+  // The full switch matrix (PT-8): every from → to pair must apply the
+  // target mode's entry state on the next swap — no state may leak from the
+  // previous mode.
+  const SWITCH_PAIRS = [];
+  for (const from of ["simple", "fade", "slide"]) {
+    for (const to of ["simple", "fade", "slide"]) {
+      if (from !== to) SWITCH_PAIRS.push([from, to]);
+    }
+  }
+  it.each(SWITCH_PAIRS)("switching %s → %s mid-slideshow applies the target mode's entry state", (from, to) => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, transition: from });
+    viewer.setSlideshow(true);
+    stubWidth(root.querySelector(".viewer-stage"), 1280);
+    stubWidth(root.querySelector(".viewer-image"), 400);
+    const img = root.querySelector(".viewer-image");
+
+    // Two swaps in the source mode — the second one leaves that mode's
+    // entry state behind on the img / exit clone.
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
+    img.dispatchEvent(new Event("load"));
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3, direction: "next" });
+    img.dispatchEvent(new Event("load"));
+
+    // Switch the mode and swap again — the entry state is re-derived.
+    viewer.setTransition(to);
+    viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 2, total: 3, direction: "next" });
+
+    const exit = root.querySelector(".viewer-image-exit");
+    if (to === "simple") {
+      expect(img.classList.contains("is-entering")).toBe(false);
+      expect(img.style.getPropertyValue("--slide-enter")).toBe("");
+      expect(img.style.getPropertyValue("--enter-opacity")).toBe("");
+      expect(img.style.getPropertyValue("--transition-duration")).toBe("");
+      expect(exit).toBeNull();
+    } else if (to === "fade") {
+      expect(img.classList.contains("is-entering")).toBe(true);
+      // Pure fade entry: no slide offset, no forced opacity — the CSS
+      // defaults (translateX(0), opacity 0) drive the animation.
+      expect(img.style.getPropertyValue("--slide-enter")).toBe("");
+      expect(img.style.getPropertyValue("--enter-opacity")).toBe("");
+      expect(img.style.getPropertyValue("--transition-duration")).toBe("0.5s");
+      expect(exit).toBeTruthy();
+      expect(exit.style.getPropertyValue("--slide-exit")).toBe("");
+      expect(exit.style.getPropertyValue("--exit-opacity")).toBe("");
+    } else {
+      expect(img.classList.contains("is-entering")).toBe(true);
+      // next → the new image enters from the right edge, the old one exits left.
+      expect(img.style.getPropertyValue("--slide-enter")).toBe("840px");
+      expect(img.style.getPropertyValue("--enter-opacity")).toBe("1");
+      expect(exit).toBeTruthy();
+      expect(exit.style.getPropertyValue("--slide-exit")).toBe("-840px");
+      expect(exit.style.getPropertyValue("--exit-opacity")).toBe("1");
+    }
+    viewer.destroy();
+  });
+
   it("setTransitionDuration updates the CSS variable and falls back on invalid values", () => {
     const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, transition: "fade" });
     viewer.setTransitionDuration(800);

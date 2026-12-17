@@ -1184,6 +1184,49 @@ describe("Phase 3: slideshow mode", () => {
     exitSlideshowViaPill();
   });
 
+  // PT-8: the settings modal path must propagate the transition to the live
+  // viewer (and the running engine) like the pill menu does — otherwise a
+  // modal change only takes effect after the viewer is rebuilt.
+  it("applies the transition and duration from the settings modal to the viewer", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    // Run in slideshow mode — transitions only animate there. The settings
+    // shortcut is not gated in slideshow mode (the footer button is hidden).
+    key(" ");
+    key(",", { ctrlKey: true });
+    await tick();
+    const modal = document.querySelector(".settings-modal");
+    expect(modal).toBeTruthy();
+    modal.querySelector('.settings-tab[data-tab="slideshow"]').click();
+    const select = modal.querySelector(".settings-transition");
+    select.value = "fade";
+    select.dispatchEvent(new Event("change"));
+    const duration = modal.querySelector(".settings-transition-duration");
+    duration.value = "0.8";
+    duration.dispatchEvent(new Event("input"));
+    modal.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    await tick();
+    // Close the modal — the global keydown handler ignores keys while it is open.
+    document.querySelector(".settings-modal").querySelector('.settings-modal-footer [data-action="cancel"]').click();
+    await tick();
+
+    const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
+    expect(saved[saved.length - 1][1].settings.slideshow.transition).toBe("fade");
+    expect(saved[saved.length - 1][1].settings.slideshow.transitionDuration).toBe(0.8);
+
+    // The live viewer runs the new transition and duration — navigating snaps
+    // the image into the fade entry state.
+    const img = document.querySelector(".viewer-image");
+    key("ArrowRight");
+    await tick();
+    expect(img.classList.contains("is-entering")).toBe(true);
+    expect(img.style.getPropertyValue("--transition-duration")).toBe("0.8s");
+
+    exitSlideshowViaPill();
+  });
+
   it("closes the menu when selecting the already-active transition", async () => {
     await bootstrap();
     document.querySelector(".landing-open").click();

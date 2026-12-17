@@ -362,11 +362,19 @@ function goToIndex(index) {
   renderCurrent({ direction });
 }
 
+// The transition duration the engine excludes from the shown interval — the
+// simple transition is instant, so nothing is excluded for it.
+function transitionExclusionMs() {
+  return settings.slideshow.transition === "simple"
+    ? 0
+    : Math.round(settings.slideshow.transitionDuration * 1000);
+}
+
 function getSlideshow() {
   if (!slideshow) {
     slideshow = createSlideshow({
       intervalMs: intervalSecondsToMs(settings.slideshow.interval),
-      transitionMs: settings.slideshow.transition === "simple" ? 0 : Math.round(settings.slideshow.transitionDuration * 1000),
+      transitionMs: transitionExclusionMs(),
       order: settings.slideshow.order,
       repeat: settings.slideshow.repeat,
       count: state.items.length,
@@ -390,6 +398,7 @@ function enterSlideshow() {
   const engine = getSlideshow();
   engine.setSettings({
     intervalMs: intervalSecondsToMs(settings.slideshow.interval),
+    transitionMs: transitionExclusionMs(),
     order: settings.slideshow.order,
     repeat: settings.slideshow.repeat,
   });
@@ -430,10 +439,7 @@ async function persistSlideshowSetting(key, value) {
       slideshow.setSettings({
         order: settings.slideshow.order,
         repeat: settings.slideshow.repeat,
-        transitionMs:
-          settings.slideshow.transition === "simple"
-            ? 0
-            : Math.round(settings.slideshow.transitionDuration * 1000),
+        transitionMs: transitionExclusionMs(),
       });
     }
     if (viewer) {
@@ -723,10 +729,18 @@ async function applyAndPersist(localSettings, localShortcuts) {
       overlay.setIdleMs(settings.hideOverlayAfterSeconds * 1000);
       overlay.setHoldOnHover(settings.holdOverlayWhileHovered);
     }
-    if (viewer) viewer.setZoomAnchor(settings.zoomAnchor);
+    if (viewer) {
+      viewer.setZoomAnchor(settings.zoomAnchor);
+      // Propagate the slideshow transition to the live viewer and the running
+      // engine — otherwise a change made through the settings modal would only
+      // take effect after the viewer is rebuilt (PT-8).
+      viewer.setTransition(settings.slideshow.transition);
+      viewer.setTransitionDuration(Math.round(settings.slideshow.transitionDuration * 1000));
+    }
     if (slideshow) {
       slideshow.setSettings({
         intervalMs: intervalSecondsToMs(settings.slideshow.interval),
+        transitionMs: transitionExclusionMs(),
         order: settings.slideshow.order,
         repeat: settings.slideshow.repeat,
       });

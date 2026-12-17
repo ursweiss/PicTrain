@@ -34,6 +34,9 @@ export const MAX_RENDERED_LAYER_PX = 8192;
 // original level; zoom within ±0.01 of 1 (the exact fit value) counts as fit.
 const ZOOM_LEVEL_TOLERANCE = 0.01;
 
+// The selectable slideshow transitions — anything else falls back to "simple".
+const TRANSITION_MODES = ["simple", "fade", "slide"];
+
 /**
  * Returns the scale at which a `naturalW` x `naturalH` image fits inside a
  * `stageW` x `stageH` stage (contain). Never returns 0 or NaN.
@@ -268,7 +271,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   let zoom = 1;
   let natural = { width: 0, height: 0 };
   let isSlideshow = false;
-  let transitionMode = typeof transition === "string" && transition.length > 0 ? transition : "simple";
+  let transitionMode = TRANSITION_MODES.includes(transition) ? transition : "simple";
   let transitionDurationMs =
     Number.isFinite(initialTransitionDurationMs) && initialTransitionDurationMs >= 0 ? initialTransitionDurationMs : 500;
   // Set while an animated swap is in flight; consumed by the img load handler.
@@ -576,6 +579,13 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
         stage.insertBefore(exit, wrap);
         exitImg = exit;
       }
+      // The entry state is re-derived on every swap — clear any slide
+      // properties left over from a previous slide swap first. Otherwise a
+      // slide → fade switch would keep the stale --slide-enter/--enter-opacity
+      // values on the img and the new image would still slide in at full
+      // opacity instead of fading in (PT-8).
+      img.style.removeProperty("--slide-enter");
+      img.style.removeProperty("--enter-opacity");
       img.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
       img.classList.add("is-entering");
       if (transitionMode === "slide") {
@@ -632,7 +642,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // values fall back to "simple".
   function setTransition(mode) {
     const m = typeof mode === "string" ? mode : "";
-    transitionMode = ["simple", "fade", "slide"].includes(m) ? m : "simple";
+    transitionMode = TRANSITION_MODES.includes(m) ? m : "simple";
   }
 
   // Updates the transition duration in milliseconds. Unknown or negative
