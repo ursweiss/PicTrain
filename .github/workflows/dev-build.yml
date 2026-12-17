@@ -1,0 +1,100 @@
+# PicTrain manual dev builds (PT-8 §4.4).
+# workflow_dispatch → full 3-OS matrix, bundles uploaded as workflow
+# artifacts (downloadable from the run page) — no release is created.
+# The nightly cron below is DISABLED on purpose (PT-8 D6): uncomment it
+# to build main daily at 03:30 UTC (release profile, artifacts only).
+# Cost note: enabling nightly adds two macOS jobs/day at the ~10x minute
+# multiplier (PT-8 §4.8).
+#
+# Hardening notes (PT-8 §4.7): deny-all permissions + minimal job grants,
+# SHA-pinned actions, no ${{ }} inside any run: block.
+name: Dev build
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Build profile
+        type: choice # constrained values — no free text (PT-8 §4.7)
+        options: [release, debug]
+        default: release
+  # --- Nightly build (DISABLED — PT-8 D6). Uncomment to enable:
+  # --- builds main daily at 03:30 UTC, release profile, artifacts only,
+  # --- no release. `inputs` is empty on schedule events → release profile.
+  # schedule:
+  #   - cron: "30 3 * * *"
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    permissions:
+      contents: read # checkout
+      actions: write # workflow-artifact upload — PT-8 D11: requirement is
+      # undocumented; verified in Phase 2.2 — drop this line if the upload
+      # works without it
+    strategy:
+      fail-fast: false # one platform failing must not cancel the others
+      matrix:
+        include:
+          - label: linux-x64
+            platform: ubuntu-22.04
+            args: ""
+          - label: macos-arm64
+            platform: macos-latest # Apple Silicon runner
+            args: "--target aarch64-apple-darwin"
+          - label: macos-x64
+            platform: macos-latest # Intel cross-build on the ARM runner
+            args: "--target x86_64-apple-darwin"
+          - label: windows-x64
+            platform: windows-latest
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false # no step pushes via the checkout token
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22" # Vite 8 requires >=22.12
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable @ 2026-12-10
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf xdg-utils
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # Build-only mode: no tagName/releaseName → no release is created.
+      # The args expression collapses to '--debug' or '' — never raw input.
+      # NOTE: tauri-action does NOT detect pacman bundles — the
+      # supplementary upload step below is load-bearing (PT-8 §3.3).
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
+        with:
+          uploadWorkflowArtifacts: true # downloadable from the run page
+          uploadUpdaterJson: false # no updater plugin → no latest.json
+          args: ${{ inputs.profile == 'debug' && '--debug' || '' }}
+
+      - name: Upload pacman source package (workflow artifact)
+        # Profile-aware: debug bundles land in target/debug/bundle.
+        if: matrix.platform == 'ubuntu-22.04'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: linux-x64-pacman
+          path: >-
+            ${{ inputs.profile == 'debug' &&
+            'src-tauri/target/debug/bundle/pacman/*' ||
+            'src-tauri/target/release/bundle/pacman/*' }}

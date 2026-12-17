@@ -1,0 +1,11 @@
+# Dependabot keeps the SHA-pinned actions in .github/workflows current
+# (PT-8 §4.7 / D9–D10). Scope: github-actions ONLY — cargo/npm ecosystems
+# are deliberately excluded: the project pins Tauri, the Tauri CLI and the
+# dev tooling by hand (AGENTS.md); automated dependency PRs would fight
+# that. Revisit only if automated Rust/JS update PRs are ever wanted.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
