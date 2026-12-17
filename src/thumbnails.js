@@ -10,7 +10,10 @@
 // settles: requests are debounced (~400 ms) so a fast fling or window resize
 // never fires one per frame, and only the currently rendered items are requested
 // first (viewport-visible — margin/near items after), each request carrying an
-// epoch so stale jobs are dropped at the worker. Once that batch resolves, a
+// epoch so stale jobs are dropped at the worker. The epoch is session-wide
+// (`sessionEpoch`): a new strip continues the counter instead of restarting at
+// 1 — a restarted epoch would sit below the backend's watermark and every
+// first request would be dropped as stale (PT-13). Once that batch resolves, a
 // persistent fill chain keeps filling everything cold beyond the window: bounded chunks
 // (FILL_CHUNK), nearest to the current view first, re-fired as each chunk resolves until
 // nothing is missing — so scrolling into an unrendered stretch lands on cached thumbs,
@@ -67,6 +70,26 @@ export function scrollToIndex({ scrollLeft, viewportWidth, itemWidth, index }) {
     next = itemEnd - viewport;
   }
   return Math.max(0, next);
+}
+
+// Session-wide monotonic epoch — shared by EVERY strip instance, never reset
+// in production. The backend's staleness watermark is process-wide and only
+// ever increases (`fetch_max`): any job whose epoch is below it is dropped at
+// pop time. A NEW strip must therefore CONTINUE the epoch from the last one
+// instead of restarting at 1 — a restarted epoch sits below the watermark, its
+// first requests are dropped as stale, and the items are marked permanently
+// failed, so their thumbnails never load (PT-13: dropping a single image after
+// browsing a folder left the thumbnail bar empty). Epoch 0 carries no freshness
+// information and is never used for a request.
+let sessionEpoch = 0;
+
+/**
+ * Test-only: resets the session-wide epoch counter so each test starts from a
+ * deterministic state. Not used by the app — the counter is intentionally
+ * never reset in production (see `sessionEpoch`).
+ */
+export function __resetSessionEpoch() {
+  sessionEpoch = 0;
 }
 
 // Cap on cached URLs kept in the strip (index -> url). Disk-mode entries are
@@ -141,7 +164,10 @@ export function createThumbnailStrip(root, {
   // Monotonic epoch, bumped on every window change. Requests carry the current
   // epoch; the backend drops stale jobs (older epochs) at pop time — that is
   // what keeps a fast fling's stale requests from consuming the worker pool.
-  let epoch = 0;
+  // This strip CONTINUES the session-wide counter (see `sessionEpoch`) — it
+  // never restarts at 0, or its first requests would sit below the backend's
+  // watermark and be dropped as stale (PT-13).
+  let epoch = sessionEpoch;
   // Single-shot timer for deferred ensure requests (see scheduleRequests).
   let requestTimer = null;
 
@@ -179,6 +205,7 @@ export function createThumbnailStrip(root, {
 
     updateActiveClasses();
     epoch += 1; // invalidate any requests fired from a previous window state
+    if (epoch > sessionEpoch) sessionEpoch = epoch; // keep the session counter current (PT-13)
     scheduleRequests();
   }
 

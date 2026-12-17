@@ -5,6 +5,7 @@ import {
   visibleWindow,
   scrollToIndex,
   createThumbnailStrip,
+  __resetSessionEpoch,
 } from "./thumbnails.js";
 
 function items(n) {
@@ -66,6 +67,9 @@ describe("createThumbnailStrip", () => {
   let root;
 
   beforeEach(() => {
+    // The epoch counter is session-wide by design (PT-13) — reset it so each
+    // test starts from a deterministic epoch.
+    __resetSessionEpoch();
     document.body.innerHTML = '<div id="app"></div>';
     root = document.getElementById("app");
   });
@@ -581,6 +585,50 @@ describe("createThumbnailStrip", () => {
 
     await new Promise((r) => setTimeout(r, 30));
     rafSpy.mockRestore();
+    strip.destroy();
+  });
+
+  it("continues the epoch across strips — a new strip is never below the backend watermark (PT-13)", async () => {
+    // The backend's epoch watermark is process-wide and never decreases: any job
+    // whose epoch is below it is dropped as stale at pop time. A NEW strip must
+    // therefore CONTINUE the epoch from the previous strip — restarting at 1
+    // would get its first requests dropped as stale and (marked permanently
+    // failed) never generate: dropping a single image after browsing a folder
+    // left the thumbnail bar empty, while multi-image lists recovered by
+    // scrolling (which bumps the epoch past the watermark).
+    let watermark = 0; // the backend's max_epoch — mirrors the worker's watermark
+    const resolve = async (item, epoch) => {
+      if (typeof epoch === "number" && epoch > 0) {
+        if (epoch < watermark) return null; // dropped at pop time — superseded
+        watermark = epoch;
+      }
+      await new Promise((r) => setTimeout(r, 40)); // slow worker — the fill stays in flight
+      return "data:image/jpeg;base64,AAAA";
+    };
+
+    // First view: browse a folder — the visible batch is in flight (epoch 1,
+    // slow) when the user scrolls; the re-render bumps the epoch and the new
+    // window's items fire requests at that newer epoch — the watermark climbs.
+    let strip = createThumbnailStrip(root, { requestDebounceMs: 5, resolveThumbUrl: resolve });
+    const el = root.querySelector(".thumb-strip");
+    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 224 });
+    strip.setItems(items(30), 0);
+    await new Promise((r) => setTimeout(r, 10)); // the debounce fired — batch [0..4] in flight
+    el.scrollLeft = 10 * THUMB_ITEM_WIDTH;
+    el.dispatchEvent(new Event("scroll")); // re-render (~16 ms) → newer epoch → fresh settle
+    await new Promise((r) => setTimeout(r, 100)); // rAF + settle → requests at the newer epoch
+    expect(watermark, "the first view must push the watermark past 1").toBeGreaterThan(1);
+    strip.destroy();
+
+    // Second view: drop a SINGLE image — a brand-new strip on the same process.
+    strip = createThumbnailStrip(root, { requestDebounceMs: 5, resolveThumbUrl: resolve });
+    strip.setItems(items(1), 0);
+    await new Promise((r) => setTimeout(r, 60));
+    const img = root.querySelector(".thumb .thumb-img");
+    expect(
+      img?.getAttribute("src"),
+      "the single image's thumbnail must paint — its request must not be dropped as stale"
+    ).toBe("data:image/jpeg;base64,AAAA");
     strip.destroy();
   });
 });
