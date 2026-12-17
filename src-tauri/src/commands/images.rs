@@ -57,6 +57,8 @@ fn folder_recursive() -> bool {
 /// - Supported image files are used as-is.
 /// - Folders are scanned (non-recursively unless the settings enable
 ///   subfolder support).
+/// - Dotfiles (file names starting with `.`, e.g. `.photo.jpg`) are ignored
+///   on all platforms, even when their extension is supported.
 ///
 /// Folders are scanned with the current recursion setting; the result is
 /// sorted naturally by file name.

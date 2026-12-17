@@ -31,15 +31,28 @@ const SUPPORTED_FORMATS: [ImageFormat; 7] = [
     ImageFormat::Ico,
 ];
 
-/// Returns `true` when `path` is a supported image (by extension).
+/// Returns `true` when the file name of `path` starts with a dot.
 ///
-/// Detection goes through the `image` crate's `ImageFormat::from_path`,
+/// Unix/macOS systems create hidden dotfiles that carry image extensions
+/// (e.g. `.photo.jpg`); they would otherwise pass the extension check. The
+/// app never shows dotfiles, on any platform.
+fn is_dotfile(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with('.'))
+}
+
+/// Returns `true` when `path` should be loaded as an image: it has a
+/// supported extension and is not a dotfile (see [`is_dotfile`]).
+///
+/// Format detection goes through the `image` crate's `ImageFormat::from_path`,
 /// which is extension-based; only the formats in [`SUPPORTED_FORMATS`] are
 /// accepted.
 pub fn is_supported_image(path: &Path) -> bool {
-    ImageFormat::from_path(path)
-        .map(|fmt| SUPPORTED_FORMATS.contains(&fmt))
-        .unwrap_or(false)
+    !is_dotfile(path)
+        && ImageFormat::from_path(path)
+            .map(|fmt| SUPPORTED_FORMATS.contains(&fmt))
+            .unwrap_or(false)
 }
 
 // ---------------------------------------------------------------------------
@@ -198,9 +211,9 @@ pub fn image_item(path: &Path) -> Result<ImageItem, String> {
 /// Expands `paths` into a flat list of [`ImageItem`]s.
 ///
 /// Folders are scanned (non-recursively unless `recursive`); supported image
-/// files are used as-is. Unsupported or missing entries are skipped with a
-/// warning on stderr. Errors are returned only when a folder exists but
-/// cannot be read, or when `path` does not exist at all.
+/// files are used as-is. Unsupported, hidden (dotfile) or missing entries are
+/// skipped with a warning on stderr. Errors are returned only when a folder
+/// exists but cannot be read, or when `path` does not exist at all.
 pub fn items_for_paths(paths: &[PathBuf], recursive: bool) -> Result<Vec<ImageItem>, String> {
     let mut items = Vec::new();
     for path in paths {
@@ -212,6 +225,10 @@ pub fn items_for_paths(paths: &[PathBuf], recursive: bool) -> Result<Vec<ImageIt
         }
         if !path.exists() {
             eprintln!("skipping missing path {}", path.display());
+            continue;
+        }
+        if is_dotfile(path) {
+            eprintln!("skipping dotfile {}", path.display());
             continue;
         }
         if is_supported_image(path) {
@@ -265,6 +282,17 @@ mod tests {
     #[test]
     fn files_without_extension_are_rejected() {
         assert!(!is_supported_image(Path::new("/tmp/photo")));
+    }
+
+    #[test]
+    fn dotfiles_with_image_extensions_are_rejected() {
+        for name in [".photo.jpg", ".image-name.png", ".hidden.webp", ".jpg"] {
+            let path = PathBuf::from(format!("/tmp/{name}"));
+            assert!(
+                !is_supported_image(&path),
+                "dotfile {name} should be rejected"
+            );
+        }
     }
 
     // -- natural sort -----------------------------------------------------
@@ -411,6 +439,43 @@ mod tests {
         fs::remove_dir_all(&dir).ok();
     }
 
+    #[test]
+    fn scan_folder_ignores_dotfiles_with_image_extensions() {
+        let dir = make_temp_dir("dotfiles");
+        for name in [".photo.jpg", "photo.png", ".thumb.webp", "notes.txt"] {
+            fs::write(dir.join(name), b"").expect("file should be written");
+        }
+
+        let images = scan_folder(&dir, false).expect("scan should succeed");
+        let names: Vec<String> = images
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["photo.png"]);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn scan_folder_recursive_ignores_dotfiles_in_subfolders() {
+        let dir = make_temp_dir("dotfiles-recursive");
+        fs::write(dir.join(".a.jpg"), b"").expect("file");
+        fs::write(dir.join("a.png"), b"").expect("file");
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).expect("subfolder");
+        fs::write(sub.join(".b.webp"), b"").expect("dotfile");
+        fs::write(sub.join("b.gif"), b"").expect("file");
+
+        let images = scan_folder(&dir, true).expect("scan should succeed");
+        let names: Vec<String> = images
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["a.png", "b.gif"]);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
     // -- items_for_paths ---------------------------------------------------
 
     #[test]
@@ -442,6 +507,22 @@ mod tests {
         let paths = vec![unsupported, missing];
         let items = items_for_paths(&paths, false).expect("items should build");
         assert!(items.is_empty());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn items_for_paths_skips_dotfiles() {
+        let dir = make_temp_dir("dotfile-items");
+        let dotfile = dir.join(".photo.jpg");
+        let regular = dir.join("photo.png");
+        fs::write(&dotfile, b"").expect("file");
+        fs::write(&regular, b"").expect("file");
+
+        let paths = vec![dotfile, regular];
+        let items = items_for_paths(&paths, false).expect("items should build");
+        let names: Vec<String> = items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, vec!["photo.png"]);
 
         fs::remove_dir_all(&dir).ok();
     }
