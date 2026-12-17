@@ -102,6 +102,11 @@ let keydownBound = false;
 let contextMenuBound = false;
 let dragDropWired = false;
 let windowLeaveWired = false;
+// OS-delivered open tracking (PT-7): paths opened via CLI/startup args or a
+// `file-opened` event (macOS Finder "Open With"). Deduped so the same file
+// never opens twice when both delivery paths overlap during boot.
+const osOpenedPaths = new Set();
+let fileOpenWired = false;
 let modal = null;
 let modalOpen = false;
 let wheelZoomLastAt = 0;
@@ -618,6 +623,17 @@ async function openPaths(paths, { append = false } = {}) {
   }
 }
 
+// PT-7: opens paths delivered by the OS (startup args or a `file-opened`
+// event). Deduped — the same file can arrive through both paths while the
+// frontend is booting (event + startup merge); opening it twice would run
+// the PT-14 expand flow (and its Ask dialog) twice.
+async function openOsPaths(paths) {
+  const fresh = paths.filter((p) => !osOpenedPaths.has(p));
+  if (fresh.length === 0) return;
+  for (const p of fresh) osOpenedPaths.add(p);
+  await openPaths(fresh);
+}
+
 async function openViaDialog(directory) {
   try {
     const { open } = await import("@tauri-apps/plugin-dialog");
@@ -963,6 +979,27 @@ async function wireDragDrop() {
   }
 }
 
+async function wireFileOpenListener() {
+  if (fileOpenWired) return;
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    // macOS: files opened via Finder "Open With" while the app is running
+    // arrive as this event (backend `RunEvent::Opened`). Cold opens are
+    // covered by the startup merge in `get_startup_paths`.
+    await listen("file-opened", (event) => {
+      const paths = event.payload;
+      if (Array.isArray(paths) && paths.length > 0) {
+        openOsPaths(paths).catch((err) => {
+          console.error("file-opened handling failed", err);
+        });
+      }
+    });
+    fileOpenWired = true;
+  } catch {
+    // Not inside the Tauri webview — OS file-open events are unavailable.
+  }
+}
+
 // --- Bootstrap ----------------------------------------------------------------
 
 export async function bootstrap() {
@@ -1002,6 +1039,11 @@ export async function bootstrap() {
 
   // Close the settings modal via the modal's own destroy path; the global
   // keydown handler stays wired but is ignored while the modal is open.
+  // Wire the OS file-open listener before reading the startup paths, so an
+  // event arriving in between is handled by exactly one of the two paths
+  // (dedup in openOsPaths).
+  await wireFileOpenListener();
+
   let startupPaths = [];
   try {
     startupPaths = await invoke("get_startup_paths");
@@ -1010,7 +1052,7 @@ export async function bootstrap() {
   }
 
   if (startupPaths.length > 0) {
-    await openPaths(startupPaths);
+    await openOsPaths(startupPaths);
     return;
   }
   await showLanding();
@@ -1019,6 +1061,12 @@ export async function bootstrap() {
 // Test-only handle for vitest (not used by the app itself).
 export function __getViewer() {
   return viewer;
+}
+
+// Test-only handle for vitest: resets the OS-open dedupe state so tests are
+// isolated from each other (not used by the app itself).
+export function __resetOsOpenedPaths() {
+  osOpenedPaths.clear();
 }
 
 if (typeof document !== "undefined" && document.getElementById("app")) {

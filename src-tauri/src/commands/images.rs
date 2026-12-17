@@ -137,9 +137,14 @@ pub async fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Vec<Imag
     .map_err(|e| format!("scan_folder task failed: {e}"))?
 }
 
-/// Returns the CLI arguments passed to the application at launch, i.e. the
-/// file-or-folder paths passed after the executable name.
+/// Returns the paths to open at launch: the CLI arguments plus any files the
+/// OS reported through `RunEvent::Opened` before the frontend read them
+/// (macOS Finder "Open With" delivers files as events, not argv — the event
+/// can land while the webview is still loading). Duplicates are dropped,
+/// argument order is kept.
 #[tauri::command]
-pub fn get_startup_paths() -> Vec<String> {
-    crate::parse_startup_paths(std::env::args().skip(1))
+pub fn get_startup_paths(opened: tauri::State<'_, std::sync::Mutex<Vec<String>>>) -> Vec<String> {
+    let argv = crate::parse_startup_paths(std::env::args().skip(1));
+    let pending = opened.lock().unwrap_or_else(|e| e.into_inner());
+    crate::merge_startup_paths(argv, &pending)
 }

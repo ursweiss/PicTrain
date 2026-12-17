@@ -131,7 +131,7 @@ PicTrain/
 ├── AGENTS.md                  # this file
 ├── README.md                  # user-facing docs
 ├── package.json / vite.config.js / index.html
-├── docs/                      # architecture, settings, shortcuts, testing, performance
+├── docs/                      # architecture, settings, shortcuts, testing, performance, distribution
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
 │   ├── state.js               # pure image-list/index state (wrap-around)
@@ -164,6 +164,7 @@ PicTrain/
 │       ├── thumb_worker.rs    # bounded generation pool (auto-sized) + LRU
 │       ├── thumbnails.rs      # thumbnail gen + atomic disk cache (pure)
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
+│       ├── desktop_integration.rs # user-level .desktop entry for the AppImage (Linux; PT-7)
 │       ├── window_state.rs    # window size/position persistence (pure)
 │       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
 │       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails)

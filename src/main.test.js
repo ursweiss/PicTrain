@@ -55,6 +55,7 @@ vi.mock("@tauri-apps/api/event", () => {
     },
     __getPointerLeftHandler: () => handlers["pointer-left-window"] ?? null,
     __getPointerEnteredHandler: () => handlers["pointer-entered-window"] ?? null,
+    __getFileOpenedHandler: () => handlers["file-opened"] ?? null,
   };
 });
 
@@ -101,9 +102,13 @@ vi.mock("@tauri-apps/api/window", () => {
   };
 });
 
-const { bootstrap, __getViewer } = await import("./main.js");
+const { bootstrap, __getViewer, __resetOsOpenedPaths } = await import("./main.js");
 const { __getDragDropHandler } = await import("@tauri-apps/api/webview");
-const { __getPointerLeftHandler, __getPointerEnteredHandler } = await import("@tauri-apps/api/event");
+const {
+  __getPointerLeftHandler,
+  __getPointerEnteredHandler,
+  __getFileOpenedHandler,
+} = await import("@tauri-apps/api/event");
 const { open } = await import("@tauri-apps/plugin-dialog");
 const { invoke } = await import("@tauri-apps/api/core");
 const { __getWindowCalls } = await import("@tauri-apps/api/window");
@@ -1891,5 +1896,90 @@ describe("PT-14: single-image folder expansion", () => {
     key("ArrowRight");
     await tick();
     expect(counter()).toBe("2 / 3");
+  });
+});
+
+describe("OS file-open events (PT-7)", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+    // Reset the implementation.
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "open_images") {
+        if (args && args.paths && args.paths.includes("/missing")) {
+          throw new Error("no supported images found in the selected paths");
+        }
+        return [
+          { path: "/photos/a.jpg", name: "a.jpg" },
+          { path: "/photos/b.jpg", name: "b.jpg" },
+          { path: "/photos/c.jpg", name: "c.jpg" },
+        ];
+      }
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      throw new Error(`unexpected command ${name}`);
+    });
+    __resetOsOpenedPaths();
+  });
+
+  function openImageCalls() {
+    return invoke.mock.calls.filter((c) => c[0] === "open_images");
+  }
+
+  it("opens paths delivered by the file-opened event", async () => {
+    await bootstrap();
+    const handler = __getFileOpenedHandler();
+    expect(handler).toBeTruthy();
+    handler({ payload: ["/photos/b.jpg"] });
+    await tick();
+    const calls = openImageCalls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toEqual({ paths: ["/photos/b.jpg"] });
+  });
+
+  it("dedupes a path delivered by both the event and the startup merge", async () => {
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_startup_paths") return ["/photos/a.jpg"];
+      if (name === "get_settings") return {};
+      if (name === "save_settings") return undefined;
+      if (name === "open_images") {
+        return [
+          { path: "/photos/a.jpg", name: "a.jpg" },
+          { path: "/photos/b.jpg", name: "b.jpg" },
+          { path: "/photos/c.jpg", name: "c.jpg" },
+        ];
+      }
+      if (name === "ensure_thumbnail") return { path: "/thumbs/x.jpg" };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      throw new Error(`unexpected command ${name}`);
+    });
+    invoke.mockClear();
+    await bootstrap();
+    // The startup merge opened /photos/a.jpg.
+    expect(openImageCalls()).toHaveLength(1);
+    // The same path arrives again via the event — deduped; a new path opens.
+    __getFileOpenedHandler()({ payload: ["/photos/a.jpg", "/photos/c.jpg"] });
+    await tick();
+    const calls = openImageCalls();
+    expect(calls).toHaveLength(2);
+    expect(calls[1][1]).toEqual({ paths: ["/photos/c.jpg"] });
+  });
+
+  it("ignores empty or malformed payloads", async () => {
+    await bootstrap();
+    const handler = __getFileOpenedHandler();
+    handler({ payload: [] });
+    handler({});
+    await tick();
+    expect(openImageCalls()).toHaveLength(0);
   });
 });

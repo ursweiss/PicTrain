@@ -93,11 +93,18 @@ npm install
 npm run tauri build
 ```
 
-The build produces installable bundles:
+The build produces the installable bundles applicable to the host OS (see
+`src-tauri/target/release/bundle/`):
 
-- **Linux** — `.deb` and `.AppImage` (see `src-tauri/target/release/bundle/`)
-- **macOS** — `.dmg` / `.app` (see `src-tauri/target/release/bundle/`)
-- **Windows** — `.msi` / `.exe` (see `src-tauri/target/release/bundle/`)
+- **Linux** — `.deb`, `.rpm`, `.AppImage` and a pacman `PKGBUILD` source
+  package
+- **macOS** — `.app` / `.dmg`
+- **Windows** — `.msi` / `.exe` (NSIS installer)
+
+Each artifact registers PicTrain for the supported image types
+("Open with …"); details and the AppImage self-registration behavior are in
+[docs/distribution.md](docs/distribution.md). PicTrain never sets itself as
+the default application — that stays a user choice.
 
 The raw release binary is at `src-tauri/target/release/pictrain`
 (`pictrain.exe` on Windows).

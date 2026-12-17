@@ -15,6 +15,8 @@ pub(crate) mod settings;
 // module is intentionally not wired into any Tauri command yet — suppress
 // the dead-code warnings only for non-test builds where it is unused.
 pub(crate) mod cache_policy;
+#[cfg(target_os = "linux")]
+mod desktop_integration;
 #[cfg(test)]
 mod large_profile;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -35,6 +37,20 @@ use tauri::Manager;
 /// is already skipped by the caller.
 pub fn parse_startup_paths(args: impl Iterator<Item = String>) -> Vec<String> {
     args.filter(|a| !a.starts_with('-')).collect()
+}
+
+/// Merges launch paths (CLI arguments) with paths the OS reported through
+/// `RunEvent::Opened` (macOS Finder "Open With" delivers files as events,
+/// not argv — and the event may land before the frontend has loaded).
+/// Keeps the argument order first and drops duplicates.
+pub fn merge_startup_paths(argv: Vec<String>, opened: &[String]) -> Vec<String> {
+    let mut paths = argv;
+    for path in opened {
+        if !paths.contains(path) {
+            paths.push(path.clone());
+        }
+    }
+    paths
 }
 
 /// Wires the main window's native GTK enter/leave-notify-event signals
@@ -234,6 +250,33 @@ fn save_window_state_on_close(window: &tauri::Window) {
     );
 }
 
+/// Handles `RunEvent::Opened` — files opened with the app (macOS: Finder
+/// "Open With"). The event also fires at cold start, before the frontend
+/// exists, so the paths are recorded in the managed pending list —
+/// `get_startup_paths` merges them into the startup open — and emitted to
+/// the frontend for warm opens. Best effort: a missing window or failed emit
+/// is covered by the pending list.
+#[cfg(target_os = "macos")]
+fn handle_opened_urls(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
+    use tauri::Emitter;
+
+    let files: Vec<String> = urls
+        .iter()
+        .filter_map(|url| url.to_file_path().ok())
+        .filter_map(|path| path.to_str().map(str::to_string))
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    let state = app.state::<std::sync::Mutex<Vec<String>>>();
+    let mut pending = state.lock().unwrap_or_else(|e| e.into_inner());
+    pending.extend(files.iter().cloned());
+    drop(pending);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.emit("file-opened", &files);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -247,10 +290,19 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
+        // Paths opened via OS file-open events (macOS `RunEvent::Opened`)
+        // until the frontend reads them — see `get_startup_paths`.
+        .manage(std::sync::Mutex::new(Vec::<String>::new()))
         .setup(|app| {
             // Apply the cache policy (age/size sweeps, or a full clear in
             // neverCache mode) before the window exists — nothing is in use yet.
             apply_cache_policy_on_startup();
+            // Linux: keep the user-level desktop entry in sync when running
+            // as an AppImage, so PicTrain is selectable for image files
+            // ("Open with"). Registration only — it never sets a default
+            // application (see the module docs).
+            #[cfg(target_os = "linux")]
+            desktop_integration::register_if_appimage();
             // Grant asset-protocol access to the thumbnail cache directory so
             // the frontend can render generated thumbnails. Best effort — the
             // ensure_thumbnail command re-grants it on first use as well.
@@ -301,8 +353,16 @@ pub fn run() {
                 clear_cache_on_exit();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = event {
+                handle_opened_urls(app, urls);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }
 
 #[cfg(test)]
@@ -334,6 +394,23 @@ mod tests {
     fn parse_startup_paths_handles_empty_input() {
         let paths = parse_startup_paths(Vec::<String>::new().into_iter());
         assert!(paths.is_empty());
+    }
+
+    #[test]
+    fn merge_startup_paths_appends_opened_paths_and_dedupes() {
+        let argv = vec!["/photos/a.jpg".to_string()];
+        let opened = vec!["/photos/a.jpg".to_string(), "/photos/b.jpg".to_string()];
+        assert_eq!(
+            merge_startup_paths(argv, &opened),
+            vec!["/photos/a.jpg", "/photos/b.jpg"]
+        );
+    }
+
+    #[test]
+    fn merge_startup_paths_handles_empty_inputs() {
+        assert_eq!(merge_startup_paths(vec![], &[]), Vec::<String>::new());
+        let opened = vec!["/x.jpg".to_string()];
+        assert_eq!(merge_startup_paths(vec![], &opened), vec!["/x.jpg"]);
     }
 
     #[test]
