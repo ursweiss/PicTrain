@@ -13,7 +13,7 @@
 
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
 import { icon } from "../icons.js";
-import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
+import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
 
 const TABS = [
   { id: "general", label: "General" },
@@ -24,6 +24,15 @@ const TABS = [
 ];
 
 const TRANSITIONS = SLIDESHOW_TRANSITIONS;
+
+// One-line descriptions for the folder-expansion modes (rendered under each
+// radio in the File & Folder tab).
+const EXPAND_MODE_DESCRIPTIONS = Object.freeze({
+  never: "Open only the image or folder you opened.",
+  always: "Open all images in the folder of a single image.",
+  "always-recursive": "Also include images in sub-folders — folder opens scan sub-folders too.",
+  ask: "Ask each time a single image could open its whole folder.",
+});
 
 function cloneSettings(settings) {
   const cp = settings.cachePolicy ?? {};
@@ -112,6 +121,9 @@ function modalMarkup(state) {
   const panStepSmall = clampPanStep(s.panStepSmall, DEFAULT_SETTINGS.panStepSmall);
   const panStepLarge = clampPanStep(s.panStepLarge, DEFAULT_SETTINGS.panStepLarge);
   const replace = s.folderHandling.replace !== false;
+  const expandMode = FOLDER_EXPAND_MODES.some((m) => m.value === s.folderHandling.expandMode)
+    ? s.folderHandling.expandMode
+    : DEFAULT_SETTINGS.folderHandling.expandMode;
   const order = s.slideshow.order === "random" ? "random" : "sequential";
   const repeat = s.slideshow.repeat === "endless" ? "endless" : "once";
   const transition = s.slideshow.transition || "simple";
@@ -238,10 +250,12 @@ function modalMarkup(state) {
           </fieldset>
         </section>
         <section class="settings-pane" data-pane="files" role="tabpanel" hidden>
-          <label class="settings-checkbox">
-            <input type="checkbox" class="settings-recursive" ${s.folderHandling.recursive ? "checked" : ""} />
-            <span>Include images in subfolders</span>
-          </label>
+          <fieldset class="settings-field settings-option-group">
+            <legend class="settings-label">Open images in same folder</legend>
+            ${FOLDER_EXPAND_MODES.map(
+              (m) => `<label class="settings-radio settings-option"><input type="radio" name="folderHandling-expand-mode" value="${m.value}" ${expandMode === m.value ? "checked" : ""} /> <span class="settings-option-text"><span class="settings-option-label">${m.label}${m.value === "never" ? " (default)" : ""}</span> <span class="settings-option-desc">${EXPAND_MODE_DESCRIPTIONS[m.value]}</span></span></label>`,
+            ).join("")}
+          </fieldset>
           <fieldset class="settings-field">
             <legend class="settings-label">Drag &amp; drop behavior</legend>
             <label class="settings-radio"><input type="radio" name="folderHandling-replace" value="replace" ${replace ? "checked" : ""} /> Replace the current list</label>
@@ -249,11 +263,11 @@ function modalMarkup(state) {
           </fieldset>
         </section>
         <section class="settings-pane" data-pane="cache" role="tabpanel" hidden>
-          <fieldset class="settings-field settings-cache-mode">
+          <fieldset class="settings-field settings-option-group">
             <legend class="settings-label">Cache behavior</legend>
-            <label class="settings-radio settings-cache-mode-option"><input type="radio" name="cache-mode" value="limited" ${cacheMode === "limited" ? "checked" : ""} /> <span class="settings-cache-mode-text"><span class="settings-cache-mode-label">Fast (default)</span> <span class="settings-cache-mode-desc">Bounded on-disk cache — thumbnails load instantly from disk.</span></span></label>
-            <label class="settings-radio settings-cache-mode-option"><input type="radio" name="cache-mode" value="onExit" ${cacheMode === "onExit" ? "checked" : ""} /> <span class="settings-cache-mode-text"><span class="settings-cache-mode-label">Secure</span> <span class="settings-cache-mode-desc">Bounded on-disk cache, wiped when the app closes — nothing survives a session.</span></span></label>
-            <label class="settings-radio settings-cache-mode-option"><input type="radio" name="cache-mode" value="neverCache" ${cacheMode === "neverCache" ? "checked" : ""} /> <span class="settings-cache-mode-text"><span class="settings-cache-mode-label">Very secure (slow)</span> <span class="settings-cache-mode-desc">Nothing on disk — thumbnails are generated in memory.</span></span></label>
+            <label class="settings-radio settings-option"><input type="radio" name="cache-mode" value="limited" ${cacheMode === "limited" ? "checked" : ""} /> <span class="settings-option-text"><span class="settings-option-label">Fast (default)</span> <span class="settings-option-desc">Bounded on-disk cache — thumbnails load instantly from disk.</span></span></label>
+            <label class="settings-radio settings-option"><input type="radio" name="cache-mode" value="onExit" ${cacheMode === "onExit" ? "checked" : ""} /> <span class="settings-option-text"><span class="settings-option-label">Secure</span> <span class="settings-option-desc">Bounded on-disk cache, wiped when the app closes — nothing survives a session.</span></span></label>
+            <label class="settings-radio settings-option"><input type="radio" name="cache-mode" value="neverCache" ${cacheMode === "neverCache" ? "checked" : ""} /> <span class="settings-option-text"><span class="settings-option-label">Very secure (slow)</span> <span class="settings-option-desc">Nothing on disk — thumbnails are generated in memory.</span></span></label>
           </fieldset>
           <div class="settings-cache-limits" ${cacheMode === "neverCache" ? 'hidden' : ''}>
             ${cacheFolderMarkup("thumbnails", "Thumbnails", cacheFolder("thumbnails"))}
@@ -656,12 +670,14 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   }
 
   // --- File & Folder tab -----------------------------------------------------
-  const recursiveCheckbox = root.querySelector(".settings-recursive");
+  const expandModeRadios = [...root.querySelectorAll('input[name="folderHandling-expand-mode"]')];
   const replaceRadios = [...root.querySelectorAll('input[name="folderHandling-replace"]')];
 
-  recursiveCheckbox.addEventListener("change", () => {
-    state.settings.folderHandling.recursive = recursiveCheckbox.checked;
-  });
+  for (const radio of expandModeRadios) {
+    radio.addEventListener("change", () => {
+      state.settings.folderHandling.expandMode = radio.value;
+    });
+  }
   for (const radio of replaceRadios) {
     radio.addEventListener("change", () => {
       state.settings.folderHandling.replace = radio.value === "replace";

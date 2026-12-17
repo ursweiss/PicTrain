@@ -167,8 +167,45 @@ are re-applied on every save.
 
 | Field | Type | Default | Valid values | Notes |
 | --- | --- | --- | --- | --- |
-| `recursive` | boolean | `false` | — | Include images in subfolders when scanning folders |
+| `expandMode` | string | `"never"` | `"never"`, `"always"`, `"always-recursive"`, `"ask"` | What to open around a single image — and whether folder scans include subfolders (see below) |
 | `replace` | boolean | `true` | — | `true`: opening/dropping a list **replaces** the current list. `false`: it **appends** (skipping duplicates by path) |
+
+### `expandMode`
+
+Controls what happens when **exactly one image** is opened (drag & drop, file
+explorer / CLI launch, or the in-app Open picker) — and folder-scan recursion:
+
+| Mode | Single-image open | Folder open |
+| --- | --- | --- |
+| `"never"` (default) | the image alone | the folder itself, non-recursive |
+| `"always"` | all images in the folder, the opened image selected | the folder itself, non-recursive |
+| `"always-recursive"` | all images incl. sub-folders, the opened image selected | the folder scanned recursively |
+| `"ask"` | dialog: No / Yes / Yes (recursive) — Yes preselected, Enter accepts, Esc opens the single image | the folder itself, non-recursive |
+
+Expansion applies only to a single supported image **file** — a dropped
+folder, multiple paths, or a non-image file keep the plain open flow. In
+`ask` mode a dialog appears only when there is something extra to open, and
+its options adapt to what the scans found:
+
+- The folder holds additional images → **No / Yes**. When sub-folders also
+  hold images, the dialog shows their count and the choices become
+  **Yes (folder only) / Yes (everything)** — a plain "Yes" would be ambiguous
+  with both counts known, and the recursive-style option is only offered
+  then.
+- The folder holds no other images, but its sub-folders do →
+  **"Open images from sub-folders?"** with **No / Yes (recursive)** only.
+- Nothing anywhere → no dialog; the single image opens.
+
+In every variant the positive answer is preselected: **Left/Right arrows**
+and **Tab/Shift+Tab** move the selection (wrapping at both ends; Tab stays
+inside the dialog), **Enter** accepts the selected button, **Esc** (or No)
+opens the single image. A newer drop cancels an open dialog — the newer
+open wins (it either opens plainly or shows its own dialog); opening any
+content also closes an open settings modal.
+
+> Older versions stored a `folderHandling.recursive` boolean. It is ignored on
+> load (there is no migration) — if you had subfolder scanning enabled, pick
+> `"always-recursive"` once to restore it.
 
 ## `cachePolicy`
 

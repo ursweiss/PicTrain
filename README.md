@@ -174,7 +174,7 @@ on macOS, `%APPDATA%\pictrain\` on Windows). See
 | --- | --- |
 | General | highlight color, mouse wheel function (next/previous or zoom) + hold-to-switch modifier (Ctrl default, Shift / Alt — switch to the other mode while held), zoom anchor (pointer / center), pan step sizes, restore window size & position |
 | Slideshow | interval (seconds, min 0.5), transition (simple / fade / slide) + transition duration (0.1–5 s), order (sequential / random), repeat (once / endless) |
-| File & Folder | include subfolders (recursive scan), replace list on drop (or append) |
+| File & Folder | expand a single image to its folder (never / always / always-recursive / ask — folder scans follow the mode), replace list on drop (or append) |
 | Shortcuts | per-command bindings (multiple keys per command, customizable) |
 
 ## Development

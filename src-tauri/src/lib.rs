@@ -286,6 +286,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::images::open_images,
             commands::images::scan_folder,
+            commands::images::expand_single_image,
             commands::images::get_startup_paths,
             commands::cache::get_cache_info,
             commands::cache::clear_cache,

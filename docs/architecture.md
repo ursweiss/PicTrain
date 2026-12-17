@@ -13,8 +13,8 @@ src/ (frontend, Vanilla JS)          src-tauri/ (backend, Rust)
 main.js          bootstrap + wiring   lib.rs         app entry, CLI args,
                   (theme, drag & drop,                  command surface + startup sweep /
                    keyboard, CLI)                       exit clear on close
-state.js         pure list/index       image_list.rs  folder scan, natural sort
-                  state (wrap-around)                  (pure)
+state.js         pure list/index       image_list.rs  folder scan, natural sort +
+                  state (wrap-around)                  single-image expansion (pure)
 settings.js      defaults + merge      settings.rs    settings model + JSON
                   + theme application                  persistence (pure)
 shortcuts.js     keybinding engine     slideshow.rs   slideshow rules (pure,
@@ -33,6 +33,8 @@ components/      DOM components:       window_state.rs  window state save/load
                      Slideshow / File & Folder / Cache       logic — async, cache cleanup via
                      / Shortcuts)                        spawn_blocking; thumbnails via the pool
   slideshow-pill.js  floating pill     style.css       themes, chrome, layout
+  expand-dialog.js  PT-14 ask dialog
+                    ("open all images?")
 ```
 
 **Pure logic stays free of Tauri/I/O** so it can be unit-tested without a
@@ -156,6 +158,7 @@ modules. Cache cleanup runs its blocking work via `tauri::async_runtime::spawn_b
 | --- | --- | --- |
 | `open_images` | `{ paths }` → `Vec<{ path, name }>` | folder scan + natural sort |
 | `scan_folder` | `{ path }` → `Vec<{ path, name }>` | folder scan + natural sort |
+| `expand_single_image` | `{ path, recursive }` → `{ items, index, folderName }` | single-image folder expansion (scan + natural sort) — PT-14 |
 | `get_startup_paths` | `[]` → `string[]` | — |
 | `get_settings` / `save_settings` | `{ settings }` | — |
 | `ensure_thumbnail` | `{ path }` → `{ path } \| { dataUri }` | decode + resize in the worker pool (+ disk write) |
@@ -209,7 +212,7 @@ back to DOM-level events.
 
 - The frontend never writes files; persistence goes through the backend.
 - The asset protocol scope is granted at runtime only for the opened paths
-  (`open_images` / `scan_folder`) and the thumbnail cache directory.
+  (`open_images` / `scan_folder` / `expand_single_image`) and the thumbnail cache directory.
 - Capabilities (`src-tauri/capabilities/default.json`) are minimal: window
   operations, dialog open, default Tauri permissions. No `fs` read permission
   — images are rendered via the asset protocol, not the fs plugin.

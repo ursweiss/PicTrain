@@ -118,12 +118,38 @@ impl Default for SlideshowSettings {
     }
 }
 
+/// What to open around a single image — and whether folder scans include
+/// subfolders (`folderHandling.expandMode`, PT-14).
+///
+/// Replaces the former `folderHandling.recursive` boolean; the legacy field is
+/// simply dropped when old settings files load (serde ignores unknown keys —
+/// there is no migration, and the mode starts at its default `never`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExpandMode {
+    /// Expand a single image to all images in its folder (non-recursive);
+    /// folders open non-recursively.
+    Always,
+    /// Like [`ExpandMode::Always`], but including subfolders; folder opens
+    /// scan subfolders too.
+    AlwaysRecursive,
+    /// Ask per single-image open (No / Yes / Yes (recursive)); folder opens
+    /// stay non-recursive.
+    Ask,
+    /// Open exactly what was opened: a single image stays alone, folders are
+    /// scanned non-recursively. Unknown values fall back to this.
+    #[serde(other)]
+    #[default]
+    Never,
+}
+
 /// Folder handling settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FolderHandlingSettings {
-    /// Include images in subfolders when scanning.
-    pub recursive: bool,
+    /// What to open around a single image (and whether folder scans are
+    /// recursive — only [`ExpandMode::AlwaysRecursive`]).
+    pub expand_mode: ExpandMode,
     /// Replace the current list on drag & drop / open (instead of appending).
     pub replace: bool,
 }
@@ -131,7 +157,7 @@ pub struct FolderHandlingSettings {
 impl Default for FolderHandlingSettings {
     fn default() -> Self {
         Self {
-            recursive: false,
+            expand_mode: ExpandMode::Never,
             replace: true,
         }
     }
@@ -381,7 +407,7 @@ mod tests {
         assert!((s.slideshow.transition_duration - 0.5).abs() < f64::EPSILON);
         assert_eq!(s.slideshow.order, SlideshowOrder::Sequential);
         assert_eq!(s.slideshow.repeat, SlideshowRepeat::Once);
-        assert!(!s.folder_handling.recursive);
+        assert!(matches!(s.folder_handling.expand_mode, ExpandMode::Never));
         assert!(s.folder_handling.replace);
     }
 
@@ -403,7 +429,7 @@ mod tests {
         settings.slideshow.repeat = SlideshowRepeat::Endless;
         settings.hide_overlay_after_seconds = 12;
         settings.hold_overlay_while_hovered = false;
-        settings.folder_handling.recursive = true;
+        settings.folder_handling.expand_mode = ExpandMode::AlwaysRecursive;
         settings.folder_handling.replace = false;
 
         save_settings(&path, &settings).expect("settings should save");
@@ -450,17 +476,72 @@ mod tests {
     }
 
     #[test]
+    fn legacy_recursive_field_is_ignored_without_migration() {
+        // Older versions stored `folderHandling.recursive`; PT-14 replaced it
+        // with `expandMode`. There is deliberately no migration (F6): serde
+        // drops the unknown legacy key and the new field starts at its
+        // default — the unrelated sibling field still merges normally.
+        let dir = make_temp_dir("legacy-recursive");
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"folderHandling":{"recursive":true,"replace":false}}"#,
+        )
+        .expect("write");
+
+        let loaded = load_settings(&path);
+        assert!(matches!(
+            loaded.folder_handling.expand_mode,
+            ExpandMode::Never
+        ));
+        assert!(!loaded.folder_handling.replace);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn folder_handling_serializes_expand_mode_without_recursive() {
+        let dir = make_temp_dir("folder-shape");
+        let path = dir.join("settings.json");
+        let settings = Settings {
+            folder_handling: FolderHandlingSettings {
+                expand_mode: ExpandMode::AlwaysRecursive,
+                replace: false,
+            },
+            ..Default::default()
+        };
+        save_settings(&path, &settings).expect("save");
+
+        let json = fs::read_to_string(&path).expect("read");
+        assert!(
+            json.contains("\"expandMode\": \"always-recursive\""),
+            "camelCase key with kebab-case value expected: {json}"
+        );
+        assert!(
+            !json.contains("\"recursive\""),
+            "the legacy field must not be written: {json}"
+        );
+        assert_eq!(load_settings(&path), settings);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn unknown_enum_values_fall_back_to_defaults() {
         let dir = make_temp_dir("unknown");
         let path = dir.join("settings.json");
         fs::write(
             &path,
-            r#"{"theme":"neon","mouseWheelFunction":"banana","zoomAnchor":"diagonal","mouseWheelModifier":"scrolllock","slideshow":{"order":"shuffle","repeat":"forever"}}"#,
+            r#"{"theme":"neon","mouseWheelFunction":"banana","zoomAnchor":"diagonal","mouseWheelModifier":"scrolllock","slideshow":{"order":"shuffle","repeat":"forever"},"folderHandling":{"expandMode":"sometimes"}}"#,
         )
         .expect("write");
 
         let loaded = load_settings(&path);
         assert_eq!(loaded.theme, Theme::System);
+        assert!(matches!(
+            loaded.folder_handling.expand_mode,
+            ExpandMode::Never
+        ));
         assert_eq!(
             loaded.mouse_wheel_function,
             MouseWheelFunction::NextPrevious

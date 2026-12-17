@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     repeat: "once",
   }),
   folderHandling: Object.freeze({
-    recursive: false,
+    expandMode: "never",
     replace: true,
   }),
   cachePolicy: Object.freeze({
@@ -56,6 +56,22 @@ export const SLIDESHOW_TRANSITIONS = Object.freeze([
 ]);
 
 const SLIDESHOW_TRANSITION_VALUES = SLIDESHOW_TRANSITIONS.map((t) => t.value);
+
+/**
+ * The selectable folder-expansion modes, in radio order (PT-14). `never` is
+ * the default: a single image opens alone and folders scan non-recursively.
+ * `always` expands a single image to its folder; `always-recursive` includes
+ * sub-folders (and makes folder opens scan sub-folders too); `ask` prompts
+ * per single-image open (No / Yes / Yes (recursive)).
+ */
+export const FOLDER_EXPAND_MODES = Object.freeze([
+  Object.freeze({ value: "never", label: "Never" }),
+  Object.freeze({ value: "always", label: "Always" }),
+  Object.freeze({ value: "always-recursive", label: "Always (recursive)" }),
+  Object.freeze({ value: "ask", label: "Ask" }),
+]);
+
+const FOLDER_EXPAND_MODE_VALUES = FOLDER_EXPAND_MODES.map((m) => m.value);
 
 /** Zoom anchor modes: zoom toward the pointer (or center of the stage when
  *  the pointer is outside the window), or always toward the center. */
@@ -314,7 +330,11 @@ export function mergeSettings(partial = {}) {
       repeat: asEnum(slideshow.repeat, SLIDESHOW_REPEATS, DEFAULT_SETTINGS.slideshow.repeat),
     },
     folderHandling: {
-      recursive: asBoolean(folderHandling.recursive, DEFAULT_SETTINGS.folderHandling.recursive),
+      expandMode: asEnum(
+        folderHandling.expandMode,
+        FOLDER_EXPAND_MODE_VALUES,
+        DEFAULT_SETTINGS.folderHandling.expandMode,
+      ),
       replace: asBoolean(folderHandling.replace, DEFAULT_SETTINGS.folderHandling.replace),
     },
     cachePolicy: asCachePolicy(raw.cachePolicy),

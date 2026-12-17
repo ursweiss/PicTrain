@@ -31,7 +31,7 @@ describe("DEFAULT_SETTINGS", () => {
       order: "sequential",
       repeat: "once",
     });
-    expect(DEFAULT_SETTINGS.folderHandling).toEqual({ recursive: false, replace: true });
+    expect(DEFAULT_SETTINGS.folderHandling).toEqual({ expandMode: "never", replace: true });
     expect(DEFAULT_SETTINGS.cachePolicy).toEqual({
       mode: "limited",
       thumbnails: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
@@ -179,9 +179,19 @@ describe("mergeSettings", () => {
   });
 
   it("validates the folder handling block", () => {
-    const merged = mergeSettings({ folderHandling: { recursive: true, replace: "yes" } });
-    expect(merged.folderHandling.recursive).toBe(true);
+    const merged = mergeSettings({ folderHandling: { expandMode: "ask", replace: "yes" } });
+    expect(merged.folderHandling.expandMode).toBe("ask");
     expect(merged.folderHandling.replace).toBe(true); // invalid -> default
+  });
+
+  it("falls back to never for invalid or missing expandMode (legacy recursive is ignored)", () => {
+    // PT-14 replaced `recursive` with `expandMode`; an old settings block
+    // carrying `recursive` must not resurrect the removed field.
+    expect(mergeSettings({ folderHandling: { expandMode: "sometimes" } }).folderHandling.expandMode).toBe("never");
+    expect(mergeSettings({ folderHandling: { expandMode: 42 } }).folderHandling.expandMode).toBe("never");
+    expect(mergeSettings({ folderHandling: { recursive: true } }).folderHandling.expandMode).toBe("never");
+    expect(mergeSettings({ folderHandling: { recursive: true } }).folderHandling.recursive).toBeUndefined();
+    expect(mergeSettings({}).folderHandling.expandMode).toBe("never");
   });
 
   it("validates the cache policy mode and folders", () => {

@@ -448,12 +448,34 @@ describe("renderSettingsModal", () => {
   it("updates folder handling", () => {
     const { root, modal } = open();
     root.querySelector('.settings-tab[data-tab="files"]').click();
-    root.querySelector(".settings-recursive").click();
+    root.querySelector('input[name="folderHandling-expand-mode"][value="always-recursive"]').click();
     const addRadio = root.querySelector('input[name="folderHandling-replace"][value="add"]');
     addRadio.click();
     const s = modal.getSettings();
-    expect(s.folderHandling.recursive).toBe(true);
+    expect(s.folderHandling.expandMode).toBe("always-recursive");
     expect(s.folderHandling.replace).toBe(false);
+  });
+
+  it("renders the expand-mode radios with the current setting checked", () => {
+    const { root } = open(makeSettings({ folderHandling: { expandMode: "ask" } }));
+    root.querySelector('.settings-tab[data-tab="files"]').click();
+    const radios = [...root.querySelectorAll('input[name="folderHandling-expand-mode"]')];
+    expect(radios.map((r) => r.value)).toEqual(["never", "always", "always-recursive", "ask"]);
+    expect(radios.find((r) => r.checked).value).toBe("ask");
+    // Every option carries a label + one-line description.
+    const labels = [...root.querySelectorAll('.settings-pane[data-pane="files"] .settings-option-label')].map(
+      (el) => el.textContent,
+    );
+    expect(labels).toContain("Never (default)");
+    expect(labels).toContain("Always (recursive)");
+    expect(root.querySelectorAll('.settings-pane[data-pane="files"] .settings-option-desc').length).toBe(4);
+  });
+
+  it("treats an expand-mode change as unsaved changes (dirty tracking)", () => {
+    const { root } = open();
+    root.querySelector('input[name="folderHandling-expand-mode"][value="always"]').click();
+    root.querySelector(".settings-modal-close").click();
+    expect(root.querySelector(".settings-confirm").hidden).toBe(false);
   });
 
   it("renders the shortcuts tab with a row per command", () => {
@@ -804,7 +826,9 @@ describe("Cache tab", () => {
   it("renders the cache pane with three labeled modes and thumbnail-folder limits in fast mode", () => {
     const { root } = open();
     expect(root.querySelectorAll('input[name="cache-mode"]').length).toBe(3);
-    const labels = [...root.querySelectorAll(".settings-cache-mode-label")].map((el) => el.textContent);
+    const labels = [...root.querySelectorAll('.settings-pane[data-pane="cache"] .settings-option-label')].map(
+      (el) => el.textContent,
+    );
     expect(labels).toContain("Fast (default)");
     expect(labels).toContain("Secure");
     expect(labels).toContain("Very secure (slow)");

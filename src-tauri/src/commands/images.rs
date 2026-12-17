@@ -8,11 +8,13 @@
 //! Heavy commands (folder scans) are `async` and run their blocking work via
 //! `spawn_blocking`, so a 1k+ image folder never freezes the main thread.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::Manager;
 
-use crate::image_list::{image_item, items_for_paths, scan_folder as scan_images, ImageItem};
+use crate::image_list::{
+    image_item, items_for_paths, scan_folder as scan_images, ExpandedImages, ImageItem,
+};
 
 /// Grants asset-protocol access to `paths` so they can be rendered through
 /// `convertFileSrc`. Files are allowed individually; folders (and their
@@ -41,15 +43,18 @@ fn grant_asset_scope(
     Ok(())
 }
 
-/// Reads the folder-recursion setting so folder scans respect it. Falls back
-/// to `false` (non-recursive) when the settings cannot be read.
+/// Reads the expand-mode setting so folder scans respect it. Folder opens are
+/// recursive only in `always-recursive` mode (PT-14 merged the former
+/// `recursive` boolean into `expandMode`). Falls back to `false`
+/// (non-recursive) when the settings cannot be read.
 fn folder_recursive() -> bool {
     let Some(data_dir) = dirs::data_dir() else {
         return false;
     };
     crate::settings::load_settings(&crate::settings::settings_path(&data_dir))
         .folder_handling
-        .recursive
+        .expand_mode
+        == crate::settings::ExpandMode::AlwaysRecursive
 }
 
 /// Opens files and folders into a flat list of images.
@@ -79,6 +84,39 @@ pub async fn open_images(
     })
     .await
     .map_err(|e| format!("open_images task failed: {e}"))?
+}
+
+/// Expands a single image file to the folder containing it (PT-14): returns
+/// the folder's supported images (naturally sorted) plus the index of the
+/// opened image, so the frontend can select it.
+///
+/// `recursive` is a parameter — not read from the settings — because the
+/// frontend's Ask flow scans non-recursive first (detection) and possibly
+/// recursive second (the user's choice). Errors (folder path, unsupported or
+/// missing file, unreadable folder) tell the frontend to fall back to the
+/// plain single-image open.
+#[tauri::command]
+pub async fn expand_single_image(
+    app: tauri::AppHandle,
+    path: String,
+    recursive: bool,
+) -> Result<ExpandedImages, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<ExpandedImages, String> {
+        let expanded = crate::image_list::expand_single_image(Path::new(&path), recursive)?;
+        // Grant asset access for the whole list: the opened file and its
+        // parent folder (recursively when asked for). The scan list lives
+        // under the canonical parent, so the directory grant covers it.
+        let canonical = std::fs::canonicalize(&path)
+            .map_err(|e| format!("cannot access {}: {e}", Path::new(&path).display()))?;
+        let parent = canonical
+            .parent()
+            .ok_or_else(|| format!("{} has no parent folder", canonical.display()))?
+            .to_path_buf();
+        grant_asset_scope(&app, &[canonical, parent], recursive)?;
+        Ok(expanded)
+    })
+    .await
+    .map_err(|e| format!("expand_single_image task failed: {e}"))?
 }
 
 /// Scans a single folder and returns its supported images, sorted naturally

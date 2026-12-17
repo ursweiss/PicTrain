@@ -1208,7 +1208,9 @@ html[data-theme="light"] .viewer-thumbnails {
   display: none;
 }
 
-.settings-cache-mode {
+/* Option groups (Cache behavior, folder expansion) — a vertical list of
+   radio options, each carrying a one-line description. Shared by both panes. */
+.settings-option-group {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -1216,7 +1218,7 @@ html[data-theme="light"] .viewer-thumbnails {
 
 /* Mode options carry a one-line description — stack label + detail in the
    text column (the grid keeps exactly two children: radio + wrapper). */
-.settings-cache-mode-option {
+.settings-option {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 0.6rem;
@@ -1226,31 +1228,31 @@ html[data-theme="light"] .viewer-thumbnails {
   cursor: pointer;
 }
 
-.settings-cache-mode-option:hover {
+.settings-option:hover {
   background: var(--bg-alt);
 }
 
-.settings-cache-mode-option input[type="radio"] {
+.settings-option input[type="radio"] {
   accent-color: var(--highlight);
   width: 16px;
   height: 16px;
   margin-top: 0.2rem;
 }
 
-.settings-cache-mode-text {
+.settings-option-text {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
 }
 
-.settings-cache-mode-label {
+.settings-option-label {
   display: block;
   font-size: 0.95rem;
   font-weight: 650;
   color: var(--fg);
 }
 
-.settings-cache-mode-desc {
+.settings-option-desc {
   display: block;
   font-size: 0.8rem;
   color: var(--muted);
@@ -1491,6 +1493,82 @@ html[data-theme="light"] .settings-pan-error {
 }
 
 .settings-modal-footer .btn-primary:hover {
+  filter: brightness(1.12);
+}
+
+/* ------------------------------------------------------------------ */
+/* Expand dialog (PT-14)                                               */
+/* ------------------------------------------------------------------ */
+/* One-shot "ask" confirmation when a single image could open its whole
+   folder. Same visual pattern as the settings confirm dialogs, but a
+   viewport-fixed overlay of its own — it can appear over the viewer or the
+   landing screen. Above the settings-modal tier (the two modals cannot
+   meaningfully coexist: any click outside the dialog resolves it), below
+   the error banner. */
+.expand-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 14, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.expand-dialog {
+  width: min(420px, 88%);
+  background: var(--bg-alt);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px var(--shadow);
+  padding: 1.1rem 1.2rem;
+}
+
+.expand-dialog-title {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.expand-dialog-text {
+  margin: 0 0 0.9rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.expand-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.55rem;
+}
+
+.expand-dialog-actions button {
+  padding: 0.45rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, filter 0.15s ease;
+}
+
+.expand-dialog-actions button:hover {
+  background: var(--control-bg);
+}
+
+.expand-dialog-actions .btn-primary {
+  border: 1px solid var(--highlight);
+  background: var(--highlight);
+  color: #ffffff;
+}
+
+.expand-dialog-actions .btn-primary:hover {
+  background: var(--highlight);
   filter: brightness(1.12);
 }
 

@@ -142,6 +142,7 @@ PicTrain/
 │   ├── icons.js               # single source of truth for SVG icons (?raw imports)
 │   ├── assets/icons/*.svg     # SVG icon files (one per icon)
 │   ├── thumbnails.js          # visible-range strip; fill loop after settle (bounded chunks, nearest-first)
+│   ├── components/expand-dialog.js  # PT-14 ask dialog: open the whole folder?
 │   ├── components/landing.js  # landing screen markup + wiring
 │   ├── components/overlay.js  # activity bar + chrome visibility (idle timer)
 │   ├── components/settings-modal.js  # tabbed settings window
@@ -157,7 +158,7 @@ PicTrain/
 │   └── src/
 │       ├── main.rs            # binary entry (calls pictrain_lib::run)
 │       ├── lib.rs             # app entry, CLI arg parsing, command surface
-│       ├── image_list.rs      # folder scan, natural sort, wrap-around (pure)
+│       ├── image_list.rs      # folder scan, natural sort, wrap-around, single-image expansion (pure)
 │       ├── settings.rs        # settings model + JSON persistence (pure)
 │       ├── slideshow.rs       # slideshow rules (interval, order, repeat) (pure)
 │       ├── thumb_worker.rs    # bounded generation pool (auto-sized) + LRU

@@ -20,6 +20,21 @@ pub struct ImageItem {
     pub name: String,
 }
 
+/// The result of expanding a single image to its folder (PT-14): the folder's
+/// images plus the position of the originally opened image within the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExpandedImages {
+    /// The folder's supported images, naturally sorted by file name.
+    pub items: Vec<ImageItem>,
+    /// The index of the originally opened image within `items`.
+    pub index: usize,
+    /// Basename of the scanned folder — shown in the frontend's Ask dialog
+    /// (PT-14). Derived here so the frontend never splits OS paths itself
+    /// (Windows uses backslashes).
+    pub folder_name: String,
+}
+
 /// Image formats supported by the app (via the `image` crate).
 const SUPPORTED_FORMATS: [ImageFormat; 7] = [
     ImageFormat::Jpeg,
@@ -240,6 +255,69 @@ pub fn items_for_paths(paths: &[PathBuf], recursive: bool) -> Result<Vec<ImageIt
         }
     }
     Ok(items)
+}
+
+/// Expands a single image file to the folder containing it (PT-14).
+///
+/// `path` must point at a supported image file — a folder, a dotfile, an
+/// unsupported extension or a missing file are errors (callers treat any
+/// error as "fall back to the plain single-image open"). The parent folder is
+/// scanned exactly like [`scan_folder`] (recursively when `recursive`,
+/// dotfiles/unsupported files filtered, natural sort), and the index of
+/// `path` within the result is returned so the caller can select the
+/// originally opened image.
+pub fn expand_single_image(path: &Path, recursive: bool) -> Result<ExpandedImages, String> {
+    let canonical = std::fs::canonicalize(path)
+        .map_err(|e| format!("cannot access {}: {e}", path.display()))?;
+    if canonical.is_dir() {
+        return Err(format!(
+            "{} is not a single image file",
+            canonical.display()
+        ));
+    }
+    if !is_supported_image(&canonical) {
+        return Err(format!("{} is not a supported image", canonical.display()));
+    }
+    let parent = canonical
+        .parent()
+        .ok_or_else(|| format!("{} has no parent folder", canonical.display()))?;
+    let images = scan_folder(parent, recursive)?;
+    let items: Vec<ImageItem> = images
+        .iter()
+        .map(|p| image_item(p))
+        .collect::<Result<Vec<_>, String>>()?;
+    // Locate the opened image in the sorted list. The scan list is built
+    // under the canonical parent, so a direct path match covers every
+    // non-symlinked file; a symlinked entry's scan path can differ from the
+    // canonical target, so the fallback compares canonically.
+    let index = items
+        .iter()
+        .position(|item| Path::new(&item.path) == canonical.as_path())
+        .or_else(|| {
+            items.iter().position(|item| {
+                std::fs::canonicalize(&item.path)
+                    .map(|item_path| item_path == canonical.as_path())
+                    .unwrap_or(false)
+            })
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} was not found in its own folder scan",
+                canonical.display()
+            )
+        })?;
+    // The Ask dialog shows the folder's basename; fall back to the full path
+    // when the folder has no file name (e.g. a filesystem root).
+    let folder_name = parent
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| name.to_string())
+        .unwrap_or_else(|| parent.to_string_lossy().into_owned());
+    Ok(ExpandedImages {
+        items,
+        index,
+        folder_name,
+    })
 }
 
 #[cfg(test)]
@@ -525,5 +603,140 @@ mod tests {
         assert_eq!(names, vec!["photo.png"]);
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    // -- expand_single_image ---------------------------------------------
+
+    #[test]
+    fn expand_single_image_returns_folder_contents_and_index() {
+        let dir = make_temp_dir("expand");
+        for name in ["a.jpg", "b.png", "c.jpg"] {
+            fs::write(dir.join(name), b"").expect("file");
+        }
+
+        // Natural sort: a.jpg, b.png, c.jpg — opening the middle image.
+        let expanded = expand_single_image(&dir.join("b.png"), false).expect("expand");
+        let names: Vec<String> = expanded.items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, vec!["a.jpg", "b.png", "c.jpg"]);
+        assert_eq!(expanded.index, 1);
+        assert_eq!(expanded.items[expanded.index].name, "b.png");
+        // The Ask dialog shows the folder's basename.
+        assert_eq!(
+            expanded.folder_name,
+            dir.file_name().unwrap().to_string_lossy()
+        );
+
+        // The first and the last position resolve too.
+        let first = expand_single_image(&dir.join("a.jpg"), false).expect("expand");
+        assert_eq!(first.index, 0);
+        let last = expand_single_image(&dir.join("c.jpg"), false).expect("expand");
+        assert_eq!(last.index, 2);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn expand_single_image_non_recursive_ignores_subfolders() {
+        let dir = make_temp_dir("expand-nonrecursive");
+        fs::write(dir.join("a.jpg"), b"").expect("file");
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).expect("subfolder");
+        fs::write(sub.join("b.png"), b"").expect("sub image");
+
+        let expanded = expand_single_image(&dir.join("a.jpg"), false).expect("expand");
+        assert_eq!(expanded.items.len(), 1);
+        assert_eq!(expanded.items[0].name, "a.jpg");
+        assert_eq!(expanded.index, 0);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn expand_single_image_recursive_includes_subfolders() {
+        let dir = make_temp_dir("expand-recursive");
+        fs::write(dir.join("a.jpg"), b"").expect("file");
+        let sub = dir.join("sub");
+        fs::create_dir_all(&sub).expect("subfolder");
+        fs::write(sub.join("b.png"), b"").expect("sub image");
+        let deep = sub.join("deep");
+        fs::create_dir_all(&deep).expect("deep subfolder");
+        fs::write(deep.join("c.webp"), b"").expect("deep image");
+
+        let expanded = expand_single_image(&dir.join("a.jpg"), true).expect("expand");
+        let names: Vec<String> = expanded.items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, vec!["a.jpg", "b.png", "c.webp"]);
+        assert_eq!(expanded.index, 0);
+
+        // Opening an image inside a sub-folder expands *its* parent folder
+        // (the containing folder, recursively), not the original root.
+        let from_sub = expand_single_image(&sub.join("b.png"), true).expect("expand");
+        let sub_names: Vec<String> = from_sub.items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(sub_names, vec!["b.png", "c.webp"]);
+        assert_eq!(from_sub.index, 0);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn expand_single_image_ignores_dotfiles_and_unsupported_files() {
+        let dir = make_temp_dir("expand-filter");
+        fs::write(dir.join("photo.png"), b"").expect("file");
+        fs::write(dir.join(".hidden.jpg"), b"").expect("dotfile");
+        fs::write(dir.join("notes.txt"), b"").expect("unsupported");
+
+        let expanded = expand_single_image(&dir.join("photo.png"), false).expect("expand");
+        let names: Vec<String> = expanded.items.iter().map(|i| i.name.clone()).collect();
+        assert_eq!(names, vec!["photo.png"]);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn expand_single_image_rejects_folders_unsupported_and_missing_paths() {
+        let dir = make_temp_dir("expand-errors");
+        fs::write(dir.join("a.jpg"), b"").expect("file");
+        fs::write(dir.join("notes.txt"), b"").expect("file");
+        fs::write(dir.join(".hidden.jpg"), b"").expect("dotfile");
+
+        // A directory is not a single image.
+        let err = expand_single_image(&dir, false).unwrap_err();
+        assert!(
+            err.contains("not a single image"),
+            "unexpected error: {err}"
+        );
+
+        // Unsupported files and dotfiles are rejected.
+        let err = expand_single_image(&dir.join("notes.txt"), false).unwrap_err();
+        assert!(
+            err.contains("not a supported image"),
+            "unexpected error: {err}"
+        );
+        let err = expand_single_image(&dir.join(".hidden.jpg"), false).unwrap_err();
+        assert!(
+            err.contains("not a supported image"),
+            "unexpected error: {err}"
+        );
+
+        // A missing path errors with a descriptive message.
+        let err = expand_single_image(&dir.join("missing.jpg"), false).unwrap_err();
+        assert!(err.contains("cannot access"), "unexpected error: {err}");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn expanded_images_serializes_camel_case() {
+        let expanded = ExpandedImages {
+            items: vec![ImageItem {
+                path: "/tmp/a.jpg".to_string(),
+                name: "a.jpg".to_string(),
+            }],
+            index: 0,
+            folder_name: "tmp".to_string(),
+        };
+        let json = serde_json::to_value(&expanded).expect("should serialize");
+        assert!(json["items"].is_array());
+        assert_eq!(json["index"], 0);
+        assert_eq!(json["folderName"], "tmp");
     }
 }

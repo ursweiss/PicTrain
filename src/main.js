@@ -29,6 +29,7 @@ import { createOverlay } from "./components/overlay.js";
 import { createSlideshowPill } from "./components/slideshow-pill.js";
 import { createSlideshow, intervalSecondsToMs } from "./slideshow.js";
 import { renderSettingsModal } from "./components/settings-modal.js";
+import { askExpandFolder, cancelExpandDialog, isExpandDialogOpen } from "./components/expand-dialog.js";
 import { findCommand, mergeShortcuts } from "./shortcuts.js";
 import { convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
 
@@ -492,22 +493,126 @@ async function resolveThumbUrl(item, epoch) {
   }
 }
 
+// Applies an opened image list: replaces or appends per the folderHandling
+// setting, selects the main image, preserves the slideshow mode and rebuilds
+// the viewer. `selectIndex` is the main image's position in `items` (0 = the
+// first); in append mode `selectPath` resolves the main image against the
+// merged list instead (it may already exist there — duplicates are skipped).
+async function applyOpenedImages(items, { append = false, selectIndex = 0, selectPath = null } = {}) {
+  const shouldAppend = append && settings.folderHandling.replace === false;
+  const wasSlideshow = state.slideshow;
+  if (shouldAppend) {
+    state = appendToList(state, items);
+    if (selectPath) {
+      const index = state.items.findIndex((item) => item && item.path === selectPath);
+      if (index >= 0) state = goTo(state, index);
+    }
+  } else {
+    state = setList(items, selectIndex);
+  }
+  // Re-opening images or the list changing pauses the engine (it is stopped
+  // in destroyViewer) — but the mode itself is preserved so the user can
+  // resume with the play button.
+  if (wasSlideshow) state = setSlideshow(state, true);
+  await showViewer();
+}
+
+// PT-14: applies a backend expand result. Returns false when the result is
+// unusable (empty/missing list) so the caller can fall back to the plain
+// open; true when the expanded list was loaded.
+async function applyExpanded(expanded, { append = false } = {}) {
+  if (!expanded || !Array.isArray(expanded.items) || expanded.items.length === 0) return false;
+  const index = Number.isInteger(expanded.index) ? expanded.index : 0;
+  const selectPath = expanded.items[index]?.path ?? null;
+  await applyOpenedImages(expanded.items, { append, selectIndex: index, selectPath });
+  return true;
+}
+
+// PT-14: expands a single image to its folder per the expandMode setting.
+// Returns true when a list was loaded (the caller must not open the plain
+// way); false when expansion does not apply or fails — the plain open then
+// handles the path and surfaces any errors of its own; "superseded" when a
+// newer open cancelled the Ask dialog — the caller must abort without
+// opening anything (the newer drop owns the screen now).
+async function tryExpandSingleImage(path, { append = false } = {}) {
+  const mode = settings.folderHandling.expandMode;
+  try {
+    if (mode === "always" || mode === "always-recursive") {
+      const expanded = await invoke("expand_single_image", {
+        path,
+        recursive: mode === "always-recursive",
+      });
+      return await applyExpanded(expanded, { append });
+    }
+    if (mode === "ask") {
+      // Two scans up front (D7): the cheap non-recursive one is the "Yes"
+      // list; the recursive one answers whether sub-folders hold more images
+      // — which decides both the recursive option and the count the dialog
+      // shows. Both results are reused for the answers (no third scan). A
+      // failing recursive scan only removes that option — the non-recursive
+      // scan still decides whether to ask at all.
+      const expanded = await invoke("expand_single_image", { path, recursive: false });
+      if (!expanded || !Array.isArray(expanded.items)) return false;
+      let recursive = null;
+      try {
+        recursive = await invoke("expand_single_image", { path, recursive: true });
+        if (!recursive || !Array.isArray(recursive.items)) recursive = null;
+      } catch {
+        recursive = null;
+      }
+      const sameFolder = expanded.items.length;
+      const subfolderCount = recursive ? Math.max(0, recursive.items.length - sameFolder) : 0;
+      const folderName = recursive?.folderName ?? expanded.folderName ?? "";
+
+      if (sameFolder <= 1) {
+        if (subfolderCount <= 0) return false; // nothing to expand anywhere — plain open
+        // D6 variant: only the recursive choice is meaningful.
+        const choice = await askExpandFolder({ folderName, count: subfolderCount, subfolderOnly: true });
+        if (choice === "superseded") return "superseded";
+        if (choice === "no") return false;
+        return await applyExpanded(recursive, { append });
+      }
+
+      const choice = await askExpandFolder({ folderName, count: sameFolder, subfolderCount });
+      if (choice === "superseded") return "superseded";
+      if (choice === "no") return false;
+      if (choice === "yes-recursive" && recursive) {
+        return await applyExpanded(recursive, { append });
+      }
+      return await applyExpanded(expanded, { append });
+    }
+    return false; // unknown mode — plain open
+  } catch {
+    return false; // any failure — the plain open handles it
+  }
+}
+
 async function openPaths(paths, { append = false } = {}) {
   if (!paths || paths.length === 0) return;
+  // A newer open supersedes any Ask dialog still on screen (D8) — its
+  // question is moot now. The superseded open aborts cleanly (it sees
+  // "superseded" below); this drop then opens plainly or shows its own
+  // dialog — never two dialogs at once.
+  cancelExpandDialog();
+  // Opening content also dismisses an open settings modal (D9) — the viewer
+  // render replaces #app's content, which would otherwise strand the modal
+  // with its open-state set (dead shortcuts).
+  closeSettingsModal();
+  // PT-14: a single image may expand to its whole folder, depending on the
+  // expandMode setting. Any failure (or a non-image path) falls through to
+  // the plain open below, which surfaces its own errors.
+  if (paths.length === 1 && settings.folderHandling.expandMode !== "never") {
+    const outcome = await tryExpandSingleImage(paths[0], { append });
+    if (outcome === "superseded") return;
+    if (outcome) return;
+  }
   try {
     const items = await invoke("open_images", { paths });
     if (!items || items.length === 0) {
       showError("no supported images found in the selected paths");
       return;
     }
-    const shouldAppend = append && settings.folderHandling.replace === false;
-    const wasSlideshow = state.slideshow;
-    state = shouldAppend ? appendToList(state, items) : setList(items);
-    // Re-opening images or the list changing pauses the engine (it is stopped
-    // in destroyViewer) — but the mode itself is preserved so the user can
-    // resume with the play button.
-    if (wasSlideshow) state = setSlideshow(state, true);
-    await showViewer();
+    await applyOpenedImages(items, { append });
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
   }
@@ -585,7 +690,8 @@ async function quitApp() {
 
 function onKeyDown(event) {
   if (event.defaultPrevented) return;
-  if (modalOpen) return; // the modal handles its own keys
+  // The settings modal and the PT-14 Ask dialog handle their own keys.
+  if (modalOpen || isExpandDialogOpen()) return;
 
   // Escape exits slideshow mode (returns to browsing UI).
   if (event.key === "Escape" && state.slideshow) {
@@ -754,6 +860,25 @@ async function applyAndPersist(localSettings, localShortcuts) {
   } catch (err) {
     showError(err instanceof Error ? err.message : String(err));
     return false;
+  }
+}
+
+// Closes an open settings modal from the outside (D9): opening content
+// replaces #app's markup (the viewer/landing render sets `innerHTML`), which
+// would strand an open modal with `modalOpen` still true — every global
+// shortcut would then be ignored until restart. Unapplied edits are
+// discarded, like Cancel. The modal's keydown listener lives on its (now
+// detached) wrapper, so it can never fire again.
+function closeSettingsModal() {
+  if (!modalOpen) return;
+  modalOpen = false;
+  if (modal) {
+    try {
+      modal.destroy();
+    } catch {
+      // Best effort — the state reset above is what matters.
+    }
+    modal = null;
   }
 }
 

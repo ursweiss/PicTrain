@@ -572,7 +572,7 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
   }
 
   it("drag & drop appends when the setting is add-to-list", async () => {
-    setSettingsMock({ folderHandling: { recursive: false, replace: false } });
+    setSettingsMock({ folderHandling: { expandMode: "never", replace: false } });
     await bootstrap();
     const handler = __getDragDropHandler();
     handler({ payload: { type: "drop", paths: ["/photos"] } });
@@ -588,7 +588,7 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
   });
 
   it("drag & drop replaces when the setting is replace", async () => {
-    setSettingsMock({ folderHandling: { recursive: false, replace: true } });
+    setSettingsMock({ folderHandling: { expandMode: "never", replace: true } });
     await bootstrap();
     const handler = __getDragDropHandler();
     handler({ payload: { type: "drop", paths: ["/photos"] } });
@@ -838,14 +838,14 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     await tick();
     const modal = document.querySelector(".settings-modal");
     modal.querySelector('.settings-tab[data-tab="files"]').click();
-    modal.querySelector(".settings-recursive").click();
+    modal.querySelector('input[name="folderHandling-expand-mode"][value="always"]').click();
     modal.querySelector('.settings-modal-footer [data-action="apply"]').click();
     await tick();
 
     const saved = invoke.mock.calls.filter(([name]) => name === "save_settings");
     expect(saved.length).toBeGreaterThan(0);
     const savedSettings = saved[saved.length - 1][1].settings;
-    expect(savedSettings.folderHandling.recursive).toBe(true);
+    expect(savedSettings.folderHandling.expandMode).toBe("always");
     expect(savedSettings.shortcuts).toBeTruthy();
 
     // Apply keeps the modal open.
@@ -1447,5 +1447,449 @@ describe("Custom title bar (frameless chrome)", () => {
     const maxBtn = bar?.querySelector(".titlebar-maximize");
     expect(maxBtn?.innerHTML).toContain('data-icon="window-restore"');
     expect(maxBtn?.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("PT-14: single-image folder expansion", () => {
+  // The backend expand results for a "/photos" folder: 3 images (the opened
+  // one at a position the tests control), a recursive variant with a
+  // sub-folder image, and a folder that holds only the opened image.
+  const folderItems = [
+    { path: "/photos/a.jpg", name: "a.jpg" },
+    { path: "/photos/b.jpg", name: "b.jpg" },
+    { path: "/photos/c.jpg", name: "c.jpg" },
+  ];
+  const recursiveItems = [
+    ...folderItems,
+    { path: "/photos/sub/d.png", name: "d.png" },
+  ];
+  const aloneItems = [{ path: "/photos/b.jpg", name: "b.jpg" }];
+
+  function expandFor(path, items = folderItems) {
+    const index = items.findIndex((i) => i.path === path);
+    return { items, index: index >= 0 ? index : 0, folderName: "photos" };
+  }
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+  });
+
+  // Settings + invoke mocks. `expandImpl` overrides what expand_single_image
+  // returns; the default is path-aware (a folder path errors like the backend,
+  // an image path expands to the folder list).
+  function setMocks(settings, { expandImpl } = {}) {
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return settings;
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "open_images") {
+        // Plain open: a folder path returns the 3-image list; image file
+        // paths echo back as single items.
+        if (args?.paths?.includes("/photos")) return folderItems;
+        return (args?.paths ?? []).map((p) => ({ path: p, name: p.split("/").pop() }));
+      }
+      if (name === "expand_single_image") {
+        if (expandImpl) return expandImpl(args);
+        if (args.path === "/photos") throw new Error("/photos is not a single image");
+        return expandFor(args.path);
+      }
+      throw new Error(`unexpected command ${name}`);
+    });
+  }
+
+  const expandCalls = () => invoke.mock.calls.filter(([name]) => name === "expand_single_image");
+  const drop = async (paths) => {
+    __getDragDropHandler()({ payload: { type: "drop", paths } });
+    await tick();
+  };
+  const counter = () => document.querySelector(".viewer-counter")?.textContent ?? null;
+  const nameShown = () => document.querySelector(".viewer-name")?.textContent ?? null;
+
+  it("never mode does not attempt expansion", async () => {
+    setMocks({ folderHandling: { expandMode: "never", replace: true } });
+    await bootstrap();
+    await drop(["/photos/b.jpg"]);
+    expect(expandCalls()).toHaveLength(0);
+    expect(counter()).toBe("1 / 1");
+    expect(nameShown()).toBe("b.jpg");
+  });
+
+  it("always mode expands to the folder and selects the opened image", async () => {
+    setMocks({ folderHandling: { expandMode: "always", replace: true } });
+    await bootstrap();
+    await drop(["/photos/b.jpg"]);
+    expect(expandCalls()).toHaveLength(1);
+    expect(expandCalls()[0][1]).toEqual({ path: "/photos/b.jpg", recursive: false });
+    expect(counter()).toBe("2 / 3");
+    expect(nameShown()).toBe("b.jpg");
+  });
+
+  it("always-recursive mode passes the recursive flag", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "always-recursive", replace: true } },
+      { expandImpl: async (args) => expandFor(args.path, recursiveItems) },
+    );
+    await bootstrap();
+    await drop(["/photos/b.jpg"]);
+    expect(expandCalls()).toHaveLength(1);
+    expect(expandCalls()[0][1]).toEqual({ path: "/photos/b.jpg", recursive: true });
+    expect(counter()).toBe("2 / 4");
+  });
+
+  it("ask mode shows the dialog; No opens only the single image", async () => {
+    setMocks({ folderHandling: { expandMode: "ask", replace: true } });
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+
+    const dialog = document.querySelector(".expand-dialog-backdrop");
+    expect(dialog).toBeTruthy();
+    expect(dialog.querySelector(".expand-dialog-text").textContent).toBe(
+      'The folder "photos" contains 3 images. Open all of them?',
+    );
+    // No sub-folder images (the scans return the same list) — the recursive
+    // option would duplicate "Yes", so it is not offered (D7).
+    const choices = [...dialog.querySelectorAll("[data-choice]")].map((b) => b.dataset.choice);
+    expect(choices).toEqual(["no", "yes"]);
+    dialog.querySelector('[data-choice="no"]').click();
+    await tick();
+
+    expect(document.querySelector(".expand-dialog-backdrop")).toBeNull();
+    expect(counter()).toBe("1 / 1");
+    expect(nameShown()).toBe("b.jpg");
+    // Both scans run up front (D7); the plain open then handled the path.
+    expect(expandCalls()).toHaveLength(2);
+  });
+
+  it("ask mode: Yes applies the scanned folder list (scans reused)", async () => {
+    setMocks({ folderHandling: { expandMode: "ask", replace: true } });
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+    document.querySelector('[data-choice="yes"]').click();
+    await tick();
+
+    // The two up-front scans are the only expand calls — "Yes" reuses them.
+    expect(expandCalls()).toHaveLength(2);
+    expect(counter()).toBe("2 / 3");
+    expect(nameShown()).toBe("b.jpg");
+  });
+
+  it("ask mode: Yes (recursive) scans recursively", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      {
+        expandImpl: async (args) =>
+          expandFor(args.path, args.recursive ? recursiveItems : folderItems),
+      },
+    );
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+    document.querySelector('[data-choice="yes-recursive"]').click();
+    await tick();
+
+    expect(expandCalls()).toHaveLength(2);
+    expect(expandCalls()[0][1].recursive).toBe(false);
+    expect(expandCalls()[1][1]).toEqual({ path: "/photos/b.jpg", recursive: true });
+    expect(counter()).toBe("2 / 4");
+  });
+
+  it("ask mode: the default dialog shows the sub-folder count (D7)", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      {
+        expandImpl: async (args) =>
+          expandFor(args.path, args.recursive ? recursiveItems : folderItems),
+      },
+    );
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+
+    const dialog = document.querySelector(".expand-dialog-backdrop");
+    expect(dialog).toBeTruthy();
+    expect(dialog.querySelector(".expand-dialog-text").textContent).toBe(
+      'The folder "photos" contains 3 images, and its sub-folders contain 1 more. Open the folder\'s images, or everything?',
+    );
+    const choices = [...dialog.querySelectorAll("[data-choice]")].map((b) => b.dataset.choice);
+    expect(choices).toEqual(["no", "yes", "yes-recursive"]);
+
+    // Resolve so later tests are unaffected.
+    dialog.querySelector('[data-choice="no"]').click();
+    await tick();
+  });
+
+  it("ask mode: a failing recursive scan still offers the folder expansion (D7)", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      {
+        expandImpl: async (args) => {
+          if (!args.recursive) return expandFor(args.path);
+          throw new Error("cannot read sub-folders");
+        },
+      },
+    );
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+
+    // The non-recursive scan proved the folder holds more — the dialog
+    // appears, without the recursive option (its count is unknown).
+    const dialog = document.querySelector(".expand-dialog-backdrop");
+    expect(dialog).toBeTruthy();
+    const choices = [...dialog.querySelectorAll("[data-choice]")].map((b) => b.dataset.choice);
+    expect(choices).toEqual(["no", "yes"]);
+    expect(dialog.querySelector(".expand-dialog-text").textContent).toBe(
+      'The folder "photos" contains 3 images. Open all of them?',
+    );
+    dialog.querySelector('[data-choice="yes"]').click();
+    await tick();
+
+    expect(counter()).toBe("2 / 3");
+    expect(nameShown()).toBe("b.jpg");
+  });
+
+  it("ask mode: a folder with only the opened image shows no dialog", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      { expandImpl: async () => ({ items: aloneItems, index: 0, folderName: "photos" }) },
+    );
+    await bootstrap();
+    await drop(["/photos/b.jpg"]);
+
+    expect(document.querySelector(".expand-dialog-backdrop")).toBeNull();
+    expect(counter()).toBe("1 / 1");
+    expect(nameShown()).toBe("b.jpg");
+    // Nothing in the same folder → the sub-folders are checked too (D6):
+    // detection runs the cheap scan first, then the recursive one.
+    expect(expandCalls()).toHaveLength(2);
+    expect(expandCalls()[0][1].recursive).toBe(false);
+    expect(expandCalls()[1][1].recursive).toBe(true);
+  });
+
+  it("ask mode: images only in sub-folders trigger the two-choice variant (D6)", async () => {
+    const subfolderItems = [
+      { path: "/photos/b.jpg", name: "b.jpg" },
+      { path: "/photos/sub/d.png", name: "d.png" },
+    ];
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      {
+        expandImpl: async (args) =>
+          args.recursive
+            ? { items: subfolderItems, index: 0, folderName: "photos" }
+            : { items: aloneItems, index: 0, folderName: "photos" },
+      },
+    );
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+
+    const dialog = document.querySelector(".expand-dialog-backdrop");
+    expect(dialog).toBeTruthy();
+    // A plain "Yes" would be a no-op here — it must not be offered.
+    const choices = [...dialog.querySelectorAll("[data-choice]")].map((b) => b.dataset.choice);
+    expect(choices).toEqual(["no", "yes-recursive"]);
+    expect(dialog.querySelector(".expand-dialog-title").textContent).toBe(
+      "Open images from sub-folders?",
+    );
+    expect(dialog.querySelector(".expand-dialog-text").textContent).toBe(
+      'The folder "photos" has no other images itself, but its sub-folders contain 1 image. Open them too?',
+    );
+
+    dialog.querySelector('[data-choice="yes-recursive"]').click();
+    await tick();
+
+    // The recursive detection scan is reused — exactly two expand calls,
+    // no third.
+    expect(expandCalls()).toHaveLength(2);
+    expect(expandCalls()[0][1].recursive).toBe(false);
+    expect(expandCalls()[1][1].recursive).toBe(true);
+    expect(counter()).toBe("1 / 2");
+    expect(nameShown()).toBe("b.jpg");
+  });
+
+  it("ask mode: sub-folder variant — No opens only the single image", async () => {
+    const subfolderItems = [
+      { path: "/photos/b.jpg", name: "b.jpg" },
+      { path: "/photos/sub/d.png", name: "d.png" },
+    ];
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      {
+        expandImpl: async (args) =>
+          args.recursive
+            ? { items: subfolderItems, index: 0, folderName: "photos" }
+            : { items: aloneItems, index: 0, folderName: "photos" },
+      },
+    );
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+
+    document.querySelector('[data-choice="no"]').click();
+    await tick();
+
+    expect(document.querySelector(".expand-dialog-backdrop")).toBeNull();
+    expect(counter()).toBe("1 / 1");
+    expect(nameShown()).toBe("b.jpg");
+    expect(expandCalls()).toHaveLength(2);
+  });
+
+  it("ask mode: a failing recursive detection scan falls back to the plain open", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      {
+        expandImpl: async (args) => {
+          if (!args.recursive) return { items: aloneItems, index: 0, folderName: "photos" };
+          throw new Error("cannot read sub-folders");
+        },
+      },
+    );
+    await bootstrap();
+    await drop(["/photos/b.jpg"]);
+
+    expect(document.querySelector(".expand-dialog-backdrop")).toBeNull();
+    expect(counter()).toBe("1 / 1");
+    expect(nameShown()).toBe("b.jpg");
+  });
+
+  it("an expansion failure falls back to the plain open", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "always", replace: true } },
+      { expandImpl: async () => { throw new Error("cannot read folder"); } },
+    );
+    await bootstrap();
+    await drop(["/photos/b.jpg"]);
+
+    expect(counter()).toBe("1 / 1");
+    expect(nameShown()).toBe("b.jpg");
+  });
+
+  it("multiple paths never trigger expansion", async () => {
+    setMocks({ folderHandling: { expandMode: "always", replace: true } });
+    await bootstrap();
+    await drop(["/photos/a.jpg", "/photos/c.jpg"]);
+    expect(expandCalls()).toHaveLength(0);
+    expect(counter()).toBe("1 / 2");
+  });
+
+  it("append mode selects the main image in the merged list", async () => {
+    setMocks({ folderHandling: { expandMode: "always", replace: false } });
+    await bootstrap();
+    // Reset any list leaked from earlier tests — main.js state survives
+    // bootstrap, and append mode merges into whatever is loaded.
+    // unloadImages (Ctrl+Backspace) is a no-op when nothing is loaded.
+    key("Backspace", { ctrlKey: true });
+    await tick();
+
+    // First open the folder plainly (expand errors for folders, like the
+    // backend) — 3 items, the first selected.
+    await drop(["/photos"]);
+    expect(counter()).toBe("1 / 3");
+
+    // Now drop a single image from the same folder — the expansion appends
+    // (deduped) and must jump to the opened image.
+    await drop(["/photos/c.jpg"]);
+    expect(counter()).toBe("3 / 3");
+    expect(nameShown()).toBe("c.jpg");
+  });
+
+  it("the global key handler is ignored while the dialog is open", async () => {
+    setMocks({ folderHandling: { expandMode: "ask", replace: true } });
+    await bootstrap();
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+    expect(document.querySelector(".expand-dialog-backdrop")).toBeTruthy();
+
+    // Ctrl+, opens the settings modal — the guard must keep it from firing
+    // while the dialog is open.
+    key(",", { ctrlKey: true });
+    await tick();
+    expect(document.querySelector(".settings-modal")).toBeNull();
+
+    // Resolve the dialog so later tests are unaffected.
+    document.querySelector('[data-choice="yes"]').click();
+    await tick();
+    expect(counter()).toBe("2 / 3");
+  });
+
+  it("a second drop supersedes an open dialog — no stacking, the new drop wins", async () => {
+    setMocks({ folderHandling: { expandMode: "ask", replace: true } });
+    await bootstrap();
+    // First drop opens a dialog.
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+    expect(document.querySelectorAll(".expand-dialog-backdrop").length).toBe(1);
+
+    // Second drop supersedes it: the old dialog is gone and the new one
+    // (for the new image) takes its place — exactly one on screen.
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/c.jpg"] } });
+    await tick();
+    const dialogs = document.querySelectorAll(".expand-dialog-backdrop");
+    expect(dialogs.length).toBe(1);
+
+    // Answering the new dialog loads the new drop's flow — the superseded
+    // first open never loaded anything (c.jpg ends up selected, not b.jpg).
+    dialogs[0].querySelector('[data-choice="yes"]').click();
+    await tick();
+    expect(counter()).toBe("3 / 3");
+    expect(nameShown()).toBe("c.jpg");
+  });
+
+  it("a second drop with nothing to ask closes the dialog and opens plainly", async () => {
+    setMocks(
+      { folderHandling: { expandMode: "ask", replace: true } },
+      {
+        expandImpl: async (args) =>
+          args.path === "/photos/c.jpg"
+            ? { items: aloneItems, index: 0, folderName: "photos" }
+            : expandFor(args.path),
+      },
+    );
+    await bootstrap();
+    // First drop opens a dialog.
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/b.jpg"] } });
+    await tick();
+    expect(document.querySelector(".expand-dialog-backdrop")).toBeTruthy();
+
+    // Second drop: nothing to ask for c.jpg alone — the dialog is cancelled
+    // and the plain open runs.
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos/c.jpg"] } });
+    await tick();
+
+    expect(document.querySelector(".expand-dialog-backdrop")).toBeNull();
+    expect(counter()).toBe("1 / 1");
+    expect(nameShown()).toBe("c.jpg");
+  });
+
+  it("dropping onto an open settings modal closes it and keeps shortcuts alive", async () => {
+    setMocks({ folderHandling: { expandMode: "never", replace: true } });
+    await bootstrap();
+    // Open the settings modal (Ctrl+,) …
+    key(",", { ctrlKey: true });
+    await tick();
+    expect(document.querySelector(".settings-modal")).toBeTruthy();
+
+    // … then drop a folder onto it.
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos"] } });
+    await tick();
+
+    // The modal is gone — its DOM would otherwise be stranded by the viewer
+    // render with its open-state set (dead shortcuts, D9).
+    expect(document.querySelector(".settings-modal")).toBeNull();
+
+    // The drop opened the list; shortcuts must work again.
+    key("ArrowRight");
+    await tick();
+    expect(counter()).toBe("2 / 3");
   });
 });

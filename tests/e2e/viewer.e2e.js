@@ -339,6 +339,49 @@ describe("PicTrain viewer (E2E)", () => {
     });
     await browser.pause(300);
   });
+
+  it("renders the folder expand-mode radios in the settings modal (render-only)", async () => {
+    // PT-14 (D5): render-only assertion — opening the modal and cancelling
+    // never persists the user's real settings. Everything runs through one
+    // browser.execute each (the per-command 5s focus stall would outlast
+    // the app's timers otherwise).
+    await browser.execute(() => {
+      document.querySelector(".viewer-settings")?.click();
+    });
+    await browser.pause(300);
+
+    const state = await browser.execute(() => {
+      const modal = document.querySelector(".settings-modal");
+      if (!modal) return { open: false };
+      // Switch to the File & Folder tab and read its radios.
+      modal.querySelector('.settings-tab[data-tab="files"]')?.click();
+      const pane = modal.querySelector('.settings-pane[data-pane="files"]');
+      const radios = [...pane.querySelectorAll('input[name="folderHandling-expand-mode"]')];
+      const checked = radios.find((r) => r.checked);
+      return {
+        open: true,
+        values: radios.map((r) => r.value),
+        checkedValue: checked ? checked.value : null,
+        // The old recursive checkbox is gone — merged into the setting (D4).
+        hasRecursiveCheckbox: Boolean(modal.querySelector(".settings-recursive")),
+      };
+    });
+
+    expect(state.open).toBe(true);
+    expect(state.values).toEqual(["never", "always", "always-recursive", "ask"]);
+    // The user's real settings decide which radio is checked — assert only
+    // that exactly one is checked and it is a known value.
+    expect(["never", "always", "always-recursive", "ask"]).toContain(state.checkedValue);
+    expect(state.hasRecursiveCheckbox).toBe(false);
+
+    // Close via Cancel — no persistence.
+    await browser.execute(() => {
+      document.querySelector('.settings-modal-footer [data-action="cancel"]')?.click();
+    });
+    await browser.pause(300);
+    const closed = await browser.execute(() => !document.querySelector(".settings-modal"));
+    expect(closed).toBe(true);
+  });
 });
 
 describe("REPRO zoom keys", () => {
