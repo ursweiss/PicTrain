@@ -20,7 +20,7 @@ moves through the three themes and persists the choice immediately.
 | Field | Type | Default | Valid values | Notes |
 | --- | --- | --- | --- | --- |
 | `theme` | string | `"system"` | `"light"`, `"dark"`, `"system"` | Stored and applied at startup; see note below |
-| `highlightColor` | string | `"#3b82f6"` | `#rrggbb` (hex) | Sets the `--highlight` CSS variable |
+| `highlightColor` | string | `"#d97706"` | `#rrggbb` (hex) | Sets the `--highlight` CSS variable |
 | `mouseWheelFunction` | string | `"next-previous"` | `"next-previous"`, `"zoom"` | What the mouse wheel does while viewing |
 | `mouseWheelModifier` | string | `"ctrl"` | `"ctrl"`, `"shift"`, `"alt"` | Modifier key held to temporarily switch the wheel function to its opposite (see below) |
 | `zoomAnchor` | string | `"mouse"` | `"mouse"`, `"center"` | Where zoom operations are anchored (see below) |

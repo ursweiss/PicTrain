@@ -19,7 +19,7 @@ import {
 describe("DEFAULT_SETTINGS", () => {
   it("documents the MVP defaults", () => {
     expect(DEFAULT_SETTINGS.theme).toBe("system");
-    expect(DEFAULT_SETTINGS.highlightColor).toBe("#3b82f6");
+    expect(DEFAULT_SETTINGS.highlightColor).toBe("#d97706");
     expect(DEFAULT_SETTINGS.mouseWheelFunction).toBe("next-previous");
     expect(DEFAULT_SETTINGS.restoreWindowSizePosition).toBe(true);
     expect(DEFAULT_SETTINGS.hideOverlayAfterSeconds).toBe(2);
@@ -144,7 +144,7 @@ describe("mergeSettings", () => {
     });
     expect(merged.theme).toBe("system");
     expect(merged.mouseWheelFunction).toBe("next-previous");
-    expect(merged.highlightColor).toBe("#3b82f6");
+    expect(merged.highlightColor).toBe("#d97706");
     expect(merged.slideshow.order).toBe("sequential");
     expect(merged.slideshow.repeat).toBe("once");
     expect(merged.slideshow.interval).toBe(5);

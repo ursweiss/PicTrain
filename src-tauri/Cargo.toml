@@ -21,7 +21,7 @@ wdio = ["dep:tauri-plugin-wdio-webdriver"]
 
 [dependencies]
 # Pinned to 2.13.0 (see plans/20261201T223738Z_PLAN.md §1).
-tauri = { version = "=2.13.0", features = ["protocol-asset"] }
+tauri = { version = "=2.13.0", features = ["protocol-asset", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Already in the tree via tauri — declared directly for the serial thumbnail worker's

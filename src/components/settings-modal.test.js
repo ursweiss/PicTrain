@@ -96,7 +96,7 @@ describe("renderSettingsModal", () => {
     const text = root.querySelector(".settings-color-text");
     text.value = "not-a-color";
     text.dispatchEvent(new Event("blur", { bubbles: true }));
-    expect(modal.getSettings().highlightColor).toBe("#3b82f6");
+    expect(modal.getSettings().highlightColor).toBe("#d97706");
   });
 
   it("updates the mouse wheel function", () => {

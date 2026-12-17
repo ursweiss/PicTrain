@@ -24,11 +24,12 @@ import exitFullscreenMarkup from "./assets/icons/exit-fullscreen.svg?raw";
 import closeMarkup from "./assets/icons/close.svg?raw";
 import minusMarkup from "./assets/icons/minus.svg?raw";
 import plusMarkup from "./assets/icons/plus.svg?raw";
-import landingHeroMarkup from "./assets/icons/landing-hero.svg?raw";
 import dropHintMarkup from "./assets/icons/drop-hint.svg?raw";
 import homeMarkup from "./assets/icons/home.svg?raw";
 import chevronUpMarkup from "./assets/icons/chevron-up.svg?raw";
 import chevronDownMarkup from "./assets/icons/chevron-down.svg?raw";
+import windowMaximizeMarkup from "./assets/icons/window-maximize.svg?raw";
+import windowRestoreMarkup from "./assets/icons/window-restore.svg?raw";
 
 /** Name → raw SVG markup. Frozen — do not mutate at runtime. */
 export const ICONS = Object.freeze({
@@ -45,11 +46,12 @@ export const ICONS = Object.freeze({
   close: closeMarkup,
   minus: minusMarkup,
   plus: plusMarkup,
-  "landing-hero": landingHeroMarkup,
   "drop-hint": dropHintMarkup,
   home: homeMarkup,
   "chevron-up": chevronUpMarkup,
   "chevron-down": chevronDownMarkup,
+  "window-maximize": windowMaximizeMarkup,
+  "window-restore": windowRestoreMarkup,
 });
 
 /**

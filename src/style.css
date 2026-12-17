@@ -3,7 +3,7 @@
    applyTheme in src/settings.js). "system" resolves via JS to light/dark. */
 
 :root {
-  --highlight: #3b82f6;
+  --highlight: #d97706;
   --bg: #0e1116;
   --bg-alt: #161a21;
   --fg: #e6e9ee;
@@ -68,18 +68,36 @@ html[data-theme="system"] {
 }
 
 html,
-body,
-#app {
+body {
   margin: 0;
-  min-height: 100vh;
   height: 100vh;
+  background: transparent;
 }
 
+/* Transparent body + rounded shell = the window chrome (slightly rounded
+   corners in window mode). The OS frame is gone (decorations: false), so the
+   shell IS the window. In fullscreen the radius/shadow go away (see below)
+   and the shell goes fullbleed. */
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background: var(--bg);
+  background: transparent;
   color: var(--fg);
   overflow: hidden;
+}
+
+/* The app shell: a rounded, bordered surface that fills the window. */
+#shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--bg);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+#app {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 button {
@@ -124,7 +142,7 @@ html[data-theme="light"] .app-error {
 
 .landing {
   position: relative;
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -166,9 +184,42 @@ html[data-theme="light"] .app-error {
   background: var(--bg-alt);
 }
 
+/* The landing hero is the app-icon composition (tilted photo sliding along a
+   rail) at larger scale, monochrome: two shades of grey per theme variant —
+   structural elements in a mid-grey that contrasts the background, photo
+   silhouette knocked out to exactly match it. No tile and no border — only the
+   white part of the original icon. Two variants are always rendered; exactly
+   one shows per theme (see below). Size lives here, never in the SVG files
+   (like the app icon); no drop shadow — flat, like the plain glyph it replaces. */
 .landing-icon {
-  color: var(--muted);
-  opacity: 0.85;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.landing-icon svg {
+  display: block;
+  width: 156px;
+  height: auto;
+}
+/* Exactly one variant per theme (dark shown by default, matching the :root
+   fallback). The resolved data-theme attribute is always light/dark once JS
+   has applied the theme; "system" appears only before that. */
+.landing-icon .landing-hero-light {
+  display: none;
+}
+html[data-theme="light"] .landing-icon .landing-hero-dark {
+  display: none;
+}
+html[data-theme="light"] .landing-icon .landing-hero-light {
+  display: block;
+}
+@media (prefers-color-scheme: light) {
+  html[data-theme="system"] .landing-icon .landing-hero-dark {
+    display: none;
+  }
+  html[data-theme="system"] .landing-icon .landing-hero-light {
+    display: block;
+  }
 }
 
 .landing-actions {
@@ -243,7 +294,7 @@ html[data-theme="light"] .app-error {
 
 .viewer {
   position: relative;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
   cursor: default;
 }
@@ -1581,4 +1632,98 @@ html[data-theme="light"] .shortcut-chip.conflict {
 .settings-reset-all {
   align-self: flex-end;
   margin-top: 0.6rem;
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom window title bar (frameless chrome)                           */
+/* ------------------------------------------------------------------ */
+
+.titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 38px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  user-select: none;
+  cursor: grab;
+}
+.titlebar:active {
+  cursor: grabbing;
+}
+/* Buttons must not look/act like the drag region */
+.titlebar-btn {
+  cursor: pointer;
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.titlebar-icon {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.titlebar-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.titlebar-name {
+  font-weight: 600;
+  font-size: 0.9rem;
+  letter-spacing: 0.3px;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.titlebar-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.titlebar-btn {
+  height: 28px;
+  width: 36px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+.titlebar-btn:hover {
+  background: var(--control-bg);
+  color: var(--fg);
+}
+.titlebar-btn:active {
+  background: var(--border);
+}
+.titlebar-close:hover {
+  background: #e81123;
+  color: #ffffff;
+}
+.titlebar-close:active {
+  background: #c50f1d;
+}
+.titlebar-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Fullscreen: the bar hides (like the native frame it replaces) and the
+   shell goes fullbleed — no rounded corners. */
+.window-fullscreen #shell {
+  border-radius: 0;
+}
+.window-fullscreen .titlebar {
+  display: none;
 }

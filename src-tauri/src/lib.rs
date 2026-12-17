@@ -25,6 +25,7 @@ pub(crate) mod window_state;
 
 #[cfg(test)]
 use image_list::ImageItem;
+use tauri::image::Image;
 use tauri::Manager;
 
 /// Extracts file-or-folder paths from CLI arguments.
@@ -136,6 +137,25 @@ fn create_main_window(app: &tauri::App) -> Result<(), String> {
     Ok(())
 }
 
+/// Sets the window's icon (title bar / taskbar) to the bundled app icon.
+///
+/// Tauri only loads a default window icon on Windows (from the embedded app-icon
+/// resource) — elsewhere windows get no explicit icon, so without this the title bar
+/// shows the OS fallback instead of PicTrain. Best effort: a failure logs and never
+/// blocks startup — a missing title-bar icon is not worth crashing.
+fn set_app_icon(window: &tauri::WebviewWindow) {
+    let icon = match Image::from_bytes(include_bytes!("../icons/icon.png")) {
+        Ok(icon) => icon,
+        Err(e) => {
+            eprintln!("cannot load app icon: {e}");
+            return;
+        }
+    };
+    if let Err(e) = window.set_icon(icon) {
+        eprintln!("cannot set app icon: {e}");
+    }
+}
+
 /// Applies the cache policy at startup: sweeps the thumbnail cache folder (or
 /// clears it entirely in neverCache mode). Runs before the window is created, so no
 /// files are in use yet — this is where the age/size boundaries are enforced.
@@ -245,6 +265,13 @@ pub fn run() {
             // flag is on, e.g. the E2E background mode), this is a no-op.
             if let Err(e) = create_main_window(app) {
                 eprintln!("window restore failed: {e}");
+            }
+            // Set the app icon on the main window (see `set_app_icon`). This
+            // runs after the window exists, so it covers both creation paths:
+            // the hidden window from `create_main_window` and the one Tauri
+            // creates directly (the `create` flag, e.g. the E2E background mode).
+            if let Some(window) = app.get_webview_window("main") {
+                set_app_icon(&window);
             }
             // Linux: connect to the main window's native leave-notify-event
             // signal. The webview does not reliably fire pointer-leave events

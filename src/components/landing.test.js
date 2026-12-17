@@ -43,6 +43,50 @@ describe("landingMarkup", () => {
   });
 });
 
+describe("landing hero variants", () => {
+  it("renders exactly one dark and one light variant (CSS shows one per theme)", () => {
+    const html = landingMarkup();
+    const darkCount = (html.match(/data-icon="landing-hero-dark"/g) ?? []).length;
+    const lightCount = (html.match(/data-icon="landing-hero-light"/g) ?? []).length;
+    expect(darkCount).toBe(1);
+    expect(lightCount).toBe(1);
+  });
+
+  it("is monochrome: no brand color, no pure white, exactly two grey fills per variant", () => {
+    const html = landingMarkup();
+    expect(html).not.toContain('data-icon="landing-hero"'); // no retired line-art hero
+    expect(html).not.toContain("#D97706"); // no honey brand color anywhere
+    expect(html).not.toContain("#FFFFFF"); // no pure white — greys only
+    for (const name of ["landing-hero-dark", "landing-hero-light"]) {
+      const variant = html.match(new RegExp(`data-icon="${name}"[\\s\\S]*?<\\/svg>`))?.[0] ?? "";
+      expect(variant, name).toBeTruthy();
+      // Exactly two distinct fill colors — the structural grey and the knockout.
+      const fills = new Set([...variant.matchAll(/fill="(#[0-9A-Fa-f]{6})"/g)].map((m) => m[1].toUpperCase()));
+      expect(fills.size, name).toBe(2);
+      // No currentColor (like the app icon, fixed colors only).
+      expect(variant).not.toContain("currentColor");
+    }
+  });
+
+  it("keeps the original icon's composition: tilted photo + rail, no rounded tile", () => {
+    const html = landingMarkup();
+    // Same structure in both variants: a tilted photo and a rail with ties.
+    expect(html).toContain('viewBox="0 0 1024 1024"');
+    for (const name of ["landing-hero-dark", "landing-hero-light"]) {
+      const variant = html.match(new RegExp(`data-icon="${name}"[\\s\\S]*?<\\/svg>`))?.[0] ?? "";
+      expect(variant, name).toContain('transform="rotate(-8 512 440)"'); // tilted photo
+      expect(variant, name).toContain('x="152" y="712" width="720" height="20"'); // rail bar
+      expect(variant, name).toContain('y="744" width="24" height="34"'); // sleepers
+      expect(variant, name).toContain('y="330" width="96" height="18"'); // motion dashes
+      expect(variant, name).toContain('<path d="M242 556'); // mountain silhouette
+      expect(variant, name).toContain('<circle cx="660" cy="280" r="28"'); // sun circle
+      // No rounded square tile behind the photo — only the white part of the original.
+      expect(variant, name).not.toContain('width="1024" height="1024" rx=');
+      expect(variant, name).not.toContain('x="0" y="0"'); // no full-bleed rect at all
+    }
+  });
+});
+
 describe("renderLanding", () => {
   it("renders into the root element and wires the buttons", () => {
     document.body.innerHTML = '<div id="app"></div>';
@@ -113,7 +157,8 @@ describe("renderLanding", () => {
   it("renders all buttons and hero/drop icons as inline SVG", () => {
     const html = landingMarkup("light");
     expect(html).toContain('data-icon="settings"');
-    expect(html).toContain('data-icon="landing-hero"');
+    expect(html).toContain('data-icon="landing-hero-dark"');
+    expect(html).toContain('data-icon="landing-hero-light"');
     expect(html).toContain('data-icon="drop-hint"');
     expect(html).toContain('data-icon="light"');
   });

@@ -295,7 +295,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: Theme::System,
-            highlight_color: "#3b82f6".to_string(),
+            highlight_color: "#d97706".to_string(),
             mouse_wheel_function: MouseWheelFunction::NextPrevious,
             zoom_anchor: ZoomAnchor::Mouse,
             pan_step_small: 250,
@@ -367,7 +367,7 @@ mod tests {
     fn defaults_are_documented_values() {
         let s = Settings::default();
         assert_eq!(s.theme, Theme::System);
-        assert_eq!(s.highlight_color, "#3b82f6");
+        assert_eq!(s.highlight_color, "#d97706");
         assert_eq!(s.mouse_wheel_function, MouseWheelFunction::NextPrevious);
         assert!(s.restore_window_size_position);
         assert_eq!(s.hide_overlay_after_seconds, 2);
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(loaded.theme, Theme::Dark);
         assert_eq!(loaded.slideshow.interval, 30);
         // Untouched fields keep their defaults.
-        assert_eq!(loaded.highlight_color, "#3b82f6");
+        assert_eq!(loaded.highlight_color, "#d97706");
         assert_eq!(loaded.slideshow.order, SlideshowOrder::Sequential);
         assert!(loaded.folder_handling.replace);
 

@@ -7,6 +7,11 @@
 
 import { themeIcon, themeButtonLabel } from "../settings.js";
 import { icon } from "../icons.js";
+// The landing hero is fixed brand art (the app icon design, light + dark
+// variants) — imported directly rather than registered in icons.js, like the
+// app icon in the title bar. Exactly one variant is shown per theme (CSS).
+import heroDarkMarkup from "../assets/icons/landing-hero-dark.svg?raw";
+import heroLightMarkup from "../assets/icons/landing-hero-light.svg?raw";
 
 /** Markup for the landing screen (pure, testable). */
 export function landingMarkup(theme = "system", fullscreen = false) {
@@ -17,7 +22,7 @@ export function landingMarkup(theme = "system", fullscreen = false) {
         <button class="landing-theme" type="button" aria-label="${themeButtonLabel(theme)}" title="${themeButtonLabel(theme)}">${themeIcon(theme)}</button>
         <button class="landing-settings" type="button" aria-label="Settings" title="Settings (Ctrl/Cmd+,)">${icon("settings")}</button>
       </div>
-      <div class="landing-icon">${icon("landing-hero")}</div>
+      <div class="landing-icon">${heroDarkMarkup}${heroLightMarkup}</div>
       <div class="landing-actions">
         <button class="landing-open" type="button">Open files</button>
         <button class="landing-open-folder" type="button">Open folder</button>

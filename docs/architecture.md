@@ -120,6 +120,33 @@ fullscreen mode. The restore is best effort and skipped when
 places the window, so the position restore is a no-op there — the size
 still is (the saved position is `(0, 0)` on Wayland).
 
+The window is frameless (`decorations: false` in `tauri.conf.json`) and the
+app draws its own title bar — a persistent chrome row rendered by
+`src/components/titlebar.js` (app icon + name on the left; minimize,
+maximize-restore and close buttons on the right) — so the window looks and
+behaves identically in every build (AppImage, deb, macOS, Windows). The bar
+lives outside `#app` (which landing/viewer replace on every screen switch), is
+hidden in fullscreen and drops the rounded corners like the native frame it
+replaces. `#shell` (see `index.html`) wraps the title bar and `#app`, gets a
+12px border-radius in window mode (the body is transparent) and goes fullbleed
+in fullscreen. The bar drags the window on mousedown, toggles maximize on
+double-click and calls minimize/close via the window API (the same close path as the
+quit shortcut). Fullscreen state is synced at toggle time and on bootstrap, so
+a restored-fullscreen window hides the bar immediately — there is no JS event for
+fullscreen changes, so OS-initiated switches are reflected on the next app-side
+sync (the same limitation as the existing fullscreen buttons).
+
+The landing screen hero is the app-icon composition (tilted photo sliding along a rail) at larger scale, rendered in
+two monochrome theme variants — `src/assets/icons/landing-hero-dark.svg` and
+`landing-hero-light.svg` — both imported directly into
+`src/components/landing.js` (not registered in `icons.js`, like the app icon)
+because they are fixed art, not currentColor UI icons. Each variant is drawn in exactly two shades of grey: structural
+elements (photo frame, rail + sleepers, motion dashes) in a mid-grey that contrasts the theme background, and the photo
+silhouette (mountains + sun) knocked out to exactly match that same background color — no rounded square tile, no honey
+fill: only the white part of the original icon. Both variants are always rendered; CSS shows exactly one per theme
+(dark shown by default, `html[data-theme="light"]` swaps it — the same light/dark resolution as the theme variables).
+Size lives in `style.css`, never in the SVG files; no drop shadow (flat).
+
 ## IPC surface
 
 All commands return `Result<_, String>` and are thin wrappers over the pure

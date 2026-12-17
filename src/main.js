@@ -23,6 +23,7 @@ import {
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyTheme, mergeSettings, cycleTheme as nextTheme } from "./settings.js";
 import { createViewer, toggleFullscreen } from "./viewer.js";
 import { renderLanding } from "./components/landing.js";
+import { createTitlebar } from "./components/titlebar.js";
 import { createThumbnailStrip } from "./thumbnails.js";
 import { createOverlay } from "./components/overlay.js";
 import { createSlideshowPill } from "./components/slideshow-pill.js";
@@ -83,6 +84,12 @@ const WHEEL_GESTURE_GAP_MS = 30;
 let state = createState([]);
 let settings = mergeSettings(DEFAULT_SETTINGS);
 let viewer = null;
+// The custom window title bar (created in bootstrap). Persistent chrome that
+// lives outside #app, so it survives landing/viewer switches. `titlebarShell`
+// tracks the shell element it was created for — tests re-bootstrap with fresh
+// markup, and a stale title bar must be discarded first.
+let titlebar = null;
+let titlebarShell = null;
 let strip = null;
 let overlay = null;
 let landing = null;
@@ -226,18 +233,83 @@ async function currentFullscreen() {
   }
 }
 
+// --- Custom window title bar -------------------------------------------
+
+async function currentWindowApi() {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  return getCurrentWindow();
+}
+
+async function startWindowDrag() {
+  try { await (await currentWindowApi()).startDragging(); } catch {}
+}
+
+async function minimizeWindow() {
+  try { await (await currentWindowApi()).minimize(); } catch {}
+}
+
+async function toggleWindowMaximize() {
+  try {
+    const win = await currentWindowApi();
+    await win.toggleMaximize();
+    if (titlebar) titlebar.setMaximized(await win.isMaximized());
+  } catch {}
+}
+
+async function closeCurrentWindow() {
+  try { await (await currentWindowApi()).close(); } catch {}
+}
+
+/**
+ * Creates and wires the custom title bar (idempotent). Returns the API, or
+ * null when the shell markup is missing (e.g. in unit tests) — callers must
+ * treat the title bar as optional chrome.
+ */
+function initTitlebar() {
+  const shell = document.getElementById("shell");
+  if (!shell) { titlebar = null; titlebarShell = null; return null; }
+  if (titlebar && titlebarShell === shell) return titlebar; // already on this shell
+  if (titlebar) { try { titlebar.destroy(); } catch {} ; titlebar = null; titlebarShell = null; }
+  try {
+    titlebarShell = shell;
+    titlebar = createTitlebar(shell, {
+      onDragStart: () => startWindowDrag().catch(() => {}),
+      onMinimize: () => minimizeWindow().catch(() => {}),
+      onToggleMaximize: () => toggleWindowMaximize().catch(() => {}),
+      onClose: () => closeCurrentWindow().catch(() => {}),
+    });
+  } catch {
+    titlebar = null; // no shell in the DOM — nothing to do
+    titlebarShell = null;
+  }
+  return titlebar;
+}
+
+/** Reads the live window state and syncs the title bar to it — fullscreen
+ * hides the bar (like the native frame it replaces) and drops the rounded
+ * corners, maximized state swaps the toggle icon. Called after every window
+ * chrome change and at bootstrap, so a restored (maximized/fullscreen) window
+ * is handled too. Best effort — failures leave the bar in its current state. */
+async function refreshWindowChrome() {
+  if (!titlebar) return;
+  try { titlebar.setFullscreen(await currentFullscreen()); } catch {}
+  try { titlebar.setMaximized(await (await currentWindowApi()).isMaximized()); } catch {}
+}
+
 // Toggles fullscreen and reflects the new state on whichever chrome is
 // visible (the viewer's footer button or the landing topbar button).
 async function toggleFullscreenAction() {
   try {
-    if (viewer) {
-      await viewer.toggleFullscreen();
-      return;
+    if (viewer) await viewer.toggleFullscreen();
+    else {
+      const next = await toggleFullscreen();
+      if (landing) landing.setFullscreen(next);
     }
-    const next = await toggleFullscreen();
-    if (landing) landing.setFullscreen(next);
   } catch {
     // Fullscreen unavailable (e.g. outside the webview).
+  } finally {
+    // Keep the title bar in sync with the live fullscreen state.
+    if (titlebar) await refreshWindowChrome();
   }
 }
 
@@ -502,12 +574,7 @@ function dispatchCommand(commandId) {
 }
 
 async function quitApp() {
-  try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().close();
-  } catch {
-    // Not inside the Tauri webview — nothing to do.
-  }
+  await closeCurrentWindow(); // not inside the webview — nothing to do
 }
 
 function onKeyDown(event) {
@@ -771,6 +838,13 @@ export async function bootstrap() {
 
   if (themeCleanup) themeCleanup();
   themeCleanup = applyTheme(settings);
+
+  // Create the custom window title bar (idempotent — returns null when the
+  // shell markup is absent, e.g. in unit tests) and sync it to the live
+  // window state, so a restored (maximized / fullscreen) window reflects its
+  // true state in the bar immediately.
+  initTitlebar();
+  if (titlebar) await refreshWindowChrome();
 
   await wireWindowLeave();
   await wireDragDrop();

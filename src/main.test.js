@@ -69,6 +69,10 @@ vi.mock("@tauri-apps/api/window", () => {
     setFullscreen: [],
     close: false,
     isFullscreen: false,
+    minimize: 0,
+    toggleMaximize: 0,
+    startDragging: 0,
+    isMaximized: false,
   };
   const fakeWindow = {
     setFullscreen: vi.fn(async (value) => {
@@ -78,6 +82,17 @@ vi.mock("@tauri-apps/api/window", () => {
     isFullscreen: vi.fn(async () => calls.isFullscreen),
     close: vi.fn(async () => {
       calls.close = true;
+    }),
+    minimize: vi.fn(async () => {
+      calls.minimize += 1;
+    }),
+    toggleMaximize: vi.fn(async () => {
+      calls.toggleMaximize += 1;
+      calls.isMaximized = !calls.isMaximized;
+    }),
+    isMaximized: vi.fn(async () => calls.isMaximized),
+    startDragging: vi.fn(async () => {
+      calls.startDragging += 1;
     }),
   };
   return {
@@ -1316,5 +1331,78 @@ describe("Theme quick-cycle", () => {
     // Close the modal so later tests are not affected.
     document.querySelector(".settings-modal").querySelector('.settings-modal-footer [data-action="cancel"]').click();
     await tick();
+  });
+});
+
+describe("Custom title bar (frameless chrome)", () => {
+  beforeEach(() => {
+    document.body.innerHTML =
+      '<div id="shell"><header class="titlebar" role="banner" aria-label="Window title bar"></header><div id="app"></div></div>';
+    const calls = __getWindowCalls();
+    calls.setFullscreen.length = 0;
+    calls.isFullscreen = false;
+    calls.minimize = 0;
+    calls.toggleMaximize = 0;
+    calls.startDragging = 0;
+    calls.isMaximized = false;
+    invoke.mockClear();
+    invoke.mockImplementation(async (name) => {
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      throw new Error(`unexpected command ${name}`);
+    });
+  });
+
+  it("creates the title bar with the app icon, name and controls after bootstrap", async () => {
+    await bootstrap();
+    const bar = document.querySelector(".titlebar");
+    expect(bar).not.toBeNull();
+    expect(bar?.querySelector('[data-icon="app-icon"]')).not.toBeNull();
+    expect(bar?.querySelector(".titlebar-name")?.textContent).toBe("PicTrain");
+    expect(bar?.querySelector(".titlebar-minimize")).not.toBeNull();
+    expect(bar?.querySelector(".titlebar-maximize")).not.toBeNull();
+    expect(bar?.querySelector(".titlebar-close")).not.toBeNull();
+    // the shell starts in window mode (bar visible, corners on)
+    expect(document.getElementById("shell")?.classList.contains("window-fullscreen")).toBe(false);
+  });
+
+  it("hides the title bar and corners in fullscreen, shows them again on exit", async () => {
+    await bootstrap();
+    const shell = document.getElementById("shell");
+    // landing fullscreen toggle drives the title bar sync
+    document.querySelector(".landing-fullscreen")?.click();
+    await tick();
+    expect(shell.classList.contains("window-fullscreen")).toBe(true);
+    document.querySelector(".landing-fullscreen")?.click();
+    await tick();
+    expect(shell.classList.contains("window-fullscreen")).toBe(false);
+  });
+
+  it("wires the minimize and close buttons to the window API", async () => {
+    await bootstrap();
+    document.querySelector(".titlebar-minimize")?.click();
+    await tick();
+    document.querySelector(".titlebar-close")?.click();
+    await tick();
+    const calls = __getWindowCalls();
+    expect(calls.minimize).toBe(1);
+    expect(calls.close).toBe(true); // shared flag with the quit shortcut
+  });
+
+  it("starts a window drag from the bar (not buttons) and toggles maximize on double-click", async () => {
+    await bootstrap();
+    const calls = __getWindowCalls();
+    const bar = document.querySelector(".titlebar");
+    // a left-button drag over the brand area starts the native window drag
+    bar?.querySelector(".titlebar-brand")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    await tick();
+    expect(calls.startDragging).toBe(1);
+    // double-click on the bar toggles maximize and refreshes the button state
+    bar?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await tick();
+    expect(calls.toggleMaximize).toBe(1);
+    const maxBtn = bar?.querySelector(".titlebar-maximize");
+    expect(maxBtn?.innerHTML).toContain('data-icon="window-restore"');
+    expect(maxBtn?.getAttribute("aria-pressed")).toBe("true");
   });
 });

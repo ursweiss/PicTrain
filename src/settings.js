@@ -12,7 +12,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: "system",
-  highlightColor: "#3b82f6",
+  highlightColor: "#d97706",
   mouseWheelFunction: "next-previous",
   mouseWheelModifier: "ctrl",
   zoomAnchor: "mouse",

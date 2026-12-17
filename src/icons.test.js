@@ -12,7 +12,6 @@ describe("ICONS", () => {
       "exit-fullscreen",
       "fullscreen",
       "home",
-      "landing-hero",
       "light",
       "minus",
       "next",
@@ -22,6 +21,8 @@ describe("ICONS", () => {
       "prev",
       "settings",
       "system",
+      "window-maximize",
+      "window-restore",
     ]);
   });
 
