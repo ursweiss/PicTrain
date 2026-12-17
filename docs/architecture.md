@@ -185,7 +185,13 @@ slideshow enter/exit transforms stay on the img, so panning never fights the
 transition. Pan is clamped (`clampPan`) so no image edge can appear inside the
 window when it overflows; drag-to-move uses pointer capture with a grab cursor,
 and Ctrl/Shift+Arrow keys move the image in configurable small and large steps.
-Slideshow mode forces fit + centered pan, so zoom/pan are inert there.
+Slideshow mode forces fit + centered pan, so zoom/pan are inert there. The zoom
+bound is image-aware (`maxRenderedScale` / `maxZoomFor`): the rendered scale is
+capped at 1600% (`MAX_ZOOM_PERCENT`) and, in addition, by an 8192-device-pixel
+per-axis layer boundary (`MAX_RENDERED_LAYER_PX`, dpr-aware) — WebKitGTK
+mis-paints image layers larger than that (proportional distortion, PT-12), so
+every zoom path clamps against the cap and `render` re-clamps when the window
+or the display scale changes.
 
 The asset protocol (`convertFileSrc`) is used for all image rendering — the
 frontend never reads files directly.

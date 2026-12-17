@@ -33,7 +33,11 @@ vanilla-JS frontend — no frameworks, no TypeScript.
   be panned by drag (grab cursor) or with Ctrl/Shift+Arrow keys (small and
   large steps, configurable — arrows move the visible region toward that
   direction). Pan is always clamped so no image edge can appear inside the window
-  when it overflows; slideshow mode always shows images fitted.
+  when it overflows; slideshow mode always shows images fitted. Zoom is hard-capped
+  at 1600% and, in addition, capped so the rendered image never crosses an 8192px
+  per-axis layer boundary: WebKitGTK mis-paints image layers larger than that (the
+  image comes out proportionally distorted), so very large images effectively cap
+  below 1600% — the boundary keeps proportions correct at every zoom level.
 - **Large images** — the original file is rendered directly in fit and zoom
   alike (no backend preview pipeline); WebKit decodes it per navigation.
 - **Bounded cache** — the disk cache is capped by age and size (Settings → Cache,

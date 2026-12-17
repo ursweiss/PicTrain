@@ -118,6 +118,26 @@ describe("PicTrain viewer (E2E)", () => {
     expect(width).toMatch(/px$/);
   });
 
+  it("caps the rendered image at the 8192px layer boundary (PT-12)", async () => {
+    // The fixture is 2000x1500, so the 8192px layer cap (8192/2000 = 4.096 →
+    // 410% rendered) binds below the 1600% hard cap. Clicking far past the
+    // cap must land exactly on the boundary — never above it (PT-12: larger
+    // layers mis-paint and distort the image).
+    await browser.execute(() => {
+      const btn = document.querySelector(".viewer-zoom-in");
+      for (let i = 0; i < 20; i++) btn.click();
+    });
+    await browser.pause(300);
+
+    const state = await browser.execute(() => {
+      const wrap = document.querySelector(".viewer-image-wrap");
+      const pct = document.querySelector(".viewer-zoom-percent");
+      return { width: wrap ? wrap.style.width : "", percent: pct ? pct.textContent : "" };
+    });
+    expect(state.width).toBe("8192px"); // 2000 * 4.096
+    expect(state.percent).toBe("410%"); // Math.round(4.096 * 100)
+  });
+
   it("renders the home button in the top-right corner", async () => {
     const homeBtn = await $(".viewer-home");
     await homeBtn.waitForExist({ timeout: 10000 });

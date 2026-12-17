@@ -10,7 +10,10 @@ function wrapOf(root) {
 }
 import {
   MIN_ZOOM,
-  MAX_ZOOM,
+  MAX_ZOOM_PERCENT,
+  MAX_RENDERED_LAYER_PX,
+  maxRenderedScale,
+  maxZoomFor,
   clampPan,
   anchoredPan,
   fitScale,
@@ -50,22 +53,69 @@ describe("effectiveFitScale", () => {
   });
 });
 
+describe("maxRenderedScale / maxZoomFor", () => {
+  it("caps the rendered scale at 1600% when the layer cap is not binding", () => {
+    // 500px-wide image: layer cap 8192/500 = 16.384 > 16 — the percent cap wins.
+    expect(maxRenderedScale(500, 400, 1)).toBe(MAX_ZOOM_PERCENT);
+    expect(maxRenderedScale(512, 512, 1)).toBeCloseTo(16);
+  });
+
+  it("caps the rendered scale at the 8192px layer boundary for large images", () => {
+    // 4000px-wide image: 8192/4000 = 2.048 — below the 1600% cap.
+    expect(maxRenderedScale(4000, 3000, 1)).toBeCloseTo(MAX_RENDERED_LAYER_PX / 4000);
+    // The longest axis decides the layer size.
+    expect(maxRenderedScale(3000, 8000, 1)).toBeCloseTo(MAX_RENDERED_LAYER_PX / 8000);
+  });
+
+  it("scales the layer cap with the device pixel ratio", () => {
+    // HiDPI: the layer's device pixels are what WebKit rasterizes.
+    expect(maxRenderedScale(4000, 3000, 2)).toBeCloseTo(MAX_RENDERED_LAYER_PX / 8000);
+    expect(maxRenderedScale(1000, 1000, 2)).toBeCloseTo(MAX_RENDERED_LAYER_PX / 2000);
+    // Invalid DPR falls back to 1.
+    expect(maxRenderedScale(4000, 3000, 0)).toBeCloseTo(MAX_RENDERED_LAYER_PX / 4000);
+    expect(maxRenderedScale(4000, 3000, NaN)).toBeCloseTo(MAX_RENDERED_LAYER_PX / 4000);
+  });
+
+  it("returns the percent cap for degenerate natural sizes", () => {
+    expect(maxRenderedScale(0, 0, 1)).toBe(MAX_ZOOM_PERCENT);
+    expect(maxRenderedScale(NaN, 100, 1)).toBe(MAX_ZOOM_PERCENT);
+  });
+
+  it("converts the rendered-scale cap through the fit into a zoom multiplier", () => {
+    // fit 0.5 with a 4000px image: max scale 2.048 → max zoom 4.096.
+    expect(maxZoomFor(0.5, 4000, 3000, 1)).toBeCloseTo((MAX_RENDERED_LAYER_PX / 4000) / 0.5);
+    // fit 1 (small image): the 1600% cap applies directly.
+    expect(maxZoomFor(1, 400, 300, 1)).toBe(MAX_ZOOM_PERCENT);
+    // Never below MIN_ZOOM — fit itself stays reachable.
+    expect(maxZoomFor(1000, 1, 1, 1)).toBe(MIN_ZOOM);
+    // Degenerate fit falls back to fit = 1.
+    expect(maxZoomFor(0, 400, 300, 1)).toBe(MAX_ZOOM_PERCENT);
+  });
+});
+
 describe("clampZoom / zoomIn / zoomOut", () => {
-  it("clamps into the supported range", () => {
-    expect(clampZoom(1)).toBe(1);
-    expect(clampZoom(0.01)).toBe(MIN_ZOOM);
-    expect(clampZoom(50)).toBe(MAX_ZOOM);
-    expect(clampZoom(NaN)).toBe(1);
+  it("clamps into [MIN_ZOOM, max]", () => {
+    expect(clampZoom(1, 10)).toBe(1);
+    expect(clampZoom(0.01, 10)).toBe(MIN_ZOOM);
+    expect(clampZoom(50, 10)).toBe(10);
+    expect(clampZoom(NaN, 10)).toBe(1);
+  });
+
+  it("falls back to the percent cap when the max is missing or invalid", () => {
+    expect(clampZoom(50)).toBe(MAX_ZOOM_PERCENT);
+    expect(clampZoom(50, NaN)).toBe(MAX_ZOOM_PERCENT);
+    expect(clampZoom(50, 0)).toBe(MAX_ZOOM_PERCENT);
+    expect(clampZoom(50, MIN_ZOOM)).toBe(MAX_ZOOM_PERCENT);
   });
 
   it("zoomIn and zoomOut step by 1.25x", () => {
-    expect(zoomIn(1)).toBeCloseTo(1.25);
-    expect(zoomOut(1)).toBeCloseTo(0.8);
+    expect(zoomIn(1, 10)).toBeCloseTo(1.25);
+    expect(zoomOut(1, 10)).toBeCloseTo(0.8);
   });
 
   it("zoomIn/zoomOut respect the clamp", () => {
-    expect(zoomIn(MAX_ZOOM)).toBe(MAX_ZOOM);
-    expect(zoomOut(MIN_ZOOM)).toBe(MIN_ZOOM);
+    expect(zoomIn(10, 10)).toBe(10);
+    expect(zoomOut(MIN_ZOOM, 10)).toBe(MIN_ZOOM);
   });
 });
 
@@ -822,6 +872,79 @@ describe("zoom with a small image (never upscaled)", () => {
     viewer.zoomFit();
     expect(percent()).toBe("100%");
     expect(wrapOf(root).style.width).toBe("400px"); // back to fit — natural size, never upscaled
+  });
+});
+
+describe("zoom caps — 1600% hard cap and the 8192px layer boundary (PT-12)", () => {
+  let root;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    root = document.getElementById("app");
+  });
+
+  function setup({ stage = { width: 800, height: 600 }, naturalW = 400, naturalH = 300, dpr = 1 } = {}) {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    const stageEl = root.querySelector(".viewer-stage");
+    let rect = { ...stage };
+    Object.defineProperty(stageEl, "getBoundingClientRect", {
+      configurable: true,
+      value: () => rect,
+    });
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => dpr });
+    const img = root.querySelector(".viewer-image");
+    Object.defineProperty(img, "naturalWidth", { configurable: true, get: () => naturalW });
+    Object.defineProperty(img, "naturalHeight", { configurable: true, get: () => naturalH });
+    viewer.setItem({ path: "/photos/p.jpg", name: "p.jpg" }, { index: 0, total: 1 });
+    img.dispatchEvent(new Event("load"));
+    return { viewer, setStage: (next) => { rect = next; } };
+  }
+
+  const wrapSize = () => {
+    const wrap = wrapOf(root);
+    return [parseFloat(wrap.style.width), parseFloat(wrap.style.height)];
+  };
+  const percentNum = () => parseInt(root.querySelector(".viewer-zoom-percent").textContent, 10);
+
+  it("stops a large image at the 8192px layer boundary, not at 1600%", () => {
+    // 4000x3000 image, stage 800x600 → fit 0.2. Layer cap 8192/4000 = 2.048
+    // binds below the 1600% cap → max rendered width exactly 8192px (205%).
+    const { viewer } = setup({ naturalW: 4000, naturalH: 3000 });
+    for (let i = 0; i < 30; i++) viewer.zoomIn();
+    expect(viewer.getZoom()).toBeCloseTo(MAX_RENDERED_LAYER_PX / 4000 / 0.2, 5);
+    expect(wrapSize()[0]).toBe(MAX_RENDERED_LAYER_PX);
+    expect(wrapSize()[1]).toBe(6144); // 3000 * 2.048 — the short axis stays under the boundary
+    expect(percentNum()).toBe(205); // Math.round(2.048 * 100)
+  });
+
+  it("lets a small image reach the 1600% hard cap", () => {
+    // 400x300 image on a bigger stage → fit 1; layer cap 8192/400 = 20.48 is
+    // above the percent cap, so 1600% is reachable.
+    const { viewer } = setup({ naturalW: 400, naturalH: 300 });
+    for (let i = 0; i < 30; i++) viewer.zoomIn();
+    expect(viewer.getZoom()).toBe(MAX_ZOOM_PERCENT);
+    expect(wrapSize()[0]).toBe(6400); // 400 * 16
+    expect(percentNum()).toBe(1600);
+  });
+
+  it("halves the cap on a HiDPI display — the layer boundary is in device px", () => {
+    const { viewer } = setup({ naturalW: 4000, naturalH: 3000, dpr: 2 });
+    for (let i = 0; i < 30; i++) viewer.zoomIn();
+    expect(wrapSize()[0]).toBe(MAX_RENDERED_LAYER_PX / 2); // 8192 device px at dpr 2
+    expect(percentNum()).toBe(102); // scale 1.024
+  });
+
+  it("pulls an over-cap zoom back down when the stage grows (render re-clamps)", () => {
+    // Fit 0.2 → max zoom 10.24 (layer 8192px). Zoom to the cap, then grow the
+    // stage: fit rises, the cap in zoom-multiplier terms drops — the next
+    // render must pull the zoom down instead of over-painting.
+    const { viewer, setStage } = setup({ naturalW: 4000, naturalH: 3000 });
+    for (let i = 0; i < 30; i++) viewer.zoomIn();
+    expect(viewer.getZoom()).toBeCloseTo(10.24, 5);
+    setStage({ width: 1600, height: 1200 }); // fit 0.4 → cap 2.048/0.4 = 5.12
+    window.dispatchEvent(new Event("resize"));
+    expect(viewer.getZoom()).toBeCloseTo(5.12, 5);
+    expect(wrapSize()[0]).toBe(MAX_RENDERED_LAYER_PX); // the layer stays at the boundary
   });
 });
 

@@ -7,18 +7,27 @@
 // images fitted — zoom and pan are inert there.
 //
 // The DOM-heavy parts live in `createViewer`; the pure helpers (fitScale,
-// effectiveFitScale, clampZoom, zoomIn, zoomOut, clampPan, anchoredPan) are
-// exported so they can be unit-tested without a webview. `createViewer`
-// accepts a `toUrl` converter so tests can inject a fake; by default it uses
-// Tauri's `convertFileSrc`.
+// effectiveFitScale, maxRenderedScale, maxZoomFor, clampZoom, zoomIn,
+// zoomOut, clampPan, anchoredPan) are exported so they can be unit-tested
+// without a webview. `createViewer` accepts a `toUrl` converter so tests can
+// inject a fake; by default it uses Tauri's `convertFileSrc`.
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { themeIcon, themeButtonLabel } from "./settings.js";
 import { icon } from "./icons.js";
 
 export const MIN_ZOOM = 0.1;
-export const MAX_ZOOM = 10;
 export const ZOOM_STEP = 1.25;
+
+// Hard zoom cap: the rendered scale never exceeds 1600% of the natural size,
+// for any image — the usual maximum image viewers offer.
+export const MAX_ZOOM_PERCENT = 16;
+
+// Safety boundary: WebKitGTK mis-paints image layers whose device-pixel size
+// exceeds ~8192px per axis (the image comes out anisotropically squashed —
+// PT-12). The rendered scale is additionally capped so no axis of the rendered
+// image ever crosses this layer size, at any device pixel ratio.
+export const MAX_RENDERED_LAYER_PX = 8192;
 
 // Tolerance (±) used to judge whether the image is at one of the two anchor
 // zoom levels (fit / original). Rendered scale: ±1% of 100% counts as the
@@ -48,21 +57,56 @@ export function effectiveFitScale(stageW, stageH, naturalW, naturalH) {
   return Math.min(fitScale(stageW, stageH, naturalW, naturalH), 1);
 }
 
-/** Clamps a zoom level into [MIN_ZOOM, MAX_ZOOM]. 1 means "fit". */
-export function clampZoom(zoom) {
+/**
+ * The maximum rendered scale (CSS px per natural px) allowed for an image of
+ * the given natural size: the hard 1600% cap (`MAX_ZOOM_PERCENT`), and the
+ * 8192-device-px layer cap (`MAX_RENDERED_LAYER_PX`) — WebKitGTK mis-paints
+ * image layers bigger than that, so a large image caps below 1600%. The
+ * device pixel ratio matters: the layer's device pixels are what gets
+ * rasterized, so on a HiDPI display the CSS-px cap shrinks accordingly.
+ */
+export function maxRenderedScale(naturalW, naturalH, dpr = 1) {
+  const nw = Number(naturalW);
+  const nh = Number(naturalH);
+  if (!(nw > 0 && nh > 0)) return MAX_ZOOM_PERCENT;
+  const d = Number(dpr);
+  const deviceDpr = Number.isFinite(d) && d > 0 ? d : 1;
+  const layerCap = MAX_RENDERED_LAYER_PX / (Math.max(nw, nh) * deviceDpr);
+  return Math.min(MAX_ZOOM_PERCENT, layerCap);
+}
+
+/**
+ * The maximum zoom multiplier (relative to fit) for an image rendered at
+ * `fit`: the rendered-scale cap (`maxRenderedScale`) divided through by fit,
+ * never below `MIN_ZOOM` (fit itself stays reachable).
+ */
+export function maxZoomFor(fit, naturalW, naturalH, dpr = 1) {
+  const f = Number(fit);
+  const base = Number.isFinite(f) && f > 0 ? f : 1;
+  return Math.max(MIN_ZOOM, maxRenderedScale(naturalW, naturalH, dpr) / base);
+}
+
+/**
+ * Clamps a zoom level into [MIN_ZOOM, max]. 1 means "fit". `max` is the
+ * image-aware bound from `maxZoomFor`; invalid or missing bounds fall back to
+ * the percent cap so a stray call can never escape the hard maximum.
+ */
+export function clampZoom(zoom, max) {
   const n = Number(zoom);
   if (!Number.isFinite(n)) return 1;
-  return Math.min(Math.max(n, MIN_ZOOM), MAX_ZOOM);
+  const m = Number(max);
+  const upper = Number.isFinite(m) && m > MIN_ZOOM ? m : MAX_ZOOM_PERCENT;
+  return Math.min(Math.max(n, MIN_ZOOM), upper);
 }
 
-/** Zooms in one step (1.25x), clamped. */
-export function zoomIn(zoom) {
-  return clampZoom(Number(zoom) * ZOOM_STEP);
+/** Zooms in one step (1.25x), clamped to [MIN_ZOOM, max]. */
+export function zoomIn(zoom, max) {
+  return clampZoom(Number(zoom) * ZOOM_STEP, max);
 }
 
-/** Zooms out one step (1/1.25x), clamped. */
-export function zoomOut(zoom) {
-  return clampZoom(Number(zoom) / ZOOM_STEP);
+/** Zooms out one step (1/1.25x), clamped to [MIN_ZOOM, max]. */
+export function zoomOut(zoom, max) {
+  return clampZoom(Number(zoom) / ZOOM_STEP, max);
 }
 
 /**
@@ -262,6 +306,25 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     return fit * zoom;
   }
 
+  /** The device pixel ratio — WebKit rasterizes image layers in device px, so the layer cap scales with it. */
+  function currentDpr() {
+    const d = window.devicePixelRatio;
+    return Number.isFinite(d) && d > 0 ? d : 1;
+  }
+
+  /**
+   * The image-aware zoom bound for the current image: the rendered-scale cap
+   * (hard 1600% + the 8192-device-px layer boundary) converted through the
+   * current fit into a zoom multiplier. Every zoom path clamps against this,
+   * so the rendered image can never cross the layer boundary WebKitGTK
+   * mis-paints (PT-12).
+   */
+  function currentMaxZoom() {
+    const rect = stage.getBoundingClientRect();
+    const fit = effectiveFitScale(rect.width, rect.height, natural.width, natural.height);
+    return maxZoomFor(fit, natural.width, natural.height, currentDpr());
+  }
+
   /** Shows the current zoom as a percentage (e.g. "62%") — the percent button is
    *  a toggle (fit ↔ original), so its aria-label stays in sync with the level. */
   function updateZoomPercent() {
@@ -302,6 +365,11 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       return;
     }
     const fit = effectiveFitScale(rect.width, rect.height, natural.width, natural.height);
+    // Re-clamp after window/DPR changes could push the current zoom past the
+    // layer boundary (PT-12): a larger window (higher fit) or a move to a
+    // HiDPI display shrinks the cap, and the zoom must follow it down.
+    const maxZoom = maxZoomFor(fit, natural.width, natural.height, currentDpr());
+    if (zoom > maxZoom) zoom = maxZoom;
     const scale = fit * zoom;
     const imgW = Math.max(1, Math.round(natural.width * scale));
     const imgH = Math.max(1, Math.round(natural.height * scale));
@@ -363,7 +431,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       render();
       return zoom;
     }
-    const next = clampZoom(z);
+    const next = clampZoom(z, currentMaxZoom());
     if (natural.width && natural.height && next !== zoom) {
       const rect = stage.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -679,8 +747,8 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
 
   prevBtn.addEventListener("click", () => onPrev && onPrev());
   nextBtn.addEventListener("click", () => onNext && onNext());
-  zoomInBtn.addEventListener("click", () => setZoom(zoomIn(zoom)));
-  zoomOutBtn.addEventListener("click", () => setZoom(zoomOut(zoom)));
+  zoomInBtn.addEventListener("click", () => setZoom(zoomIn(zoom, currentMaxZoom())));
+  zoomOutBtn.addEventListener("click", () => setZoom(zoomOut(zoom, currentMaxZoom())));
   zoomPercent.addEventListener("click", () => toggleZoomLevel());
   fullscreenBtn.addEventListener("click", () => handleToggleFullscreen());
   homeBtn.addEventListener("click", () => onUnload && onUnload());
@@ -716,8 +784,8 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     setTransitionDuration,
     setTheme,
     reset,
-    zoomIn: () => setZoom(zoomIn(zoom)),
-    zoomOut: () => setZoom(zoomOut(zoom)),
+    zoomIn: () => setZoom(zoomIn(zoom, currentMaxZoom())),
+    zoomOut: () => setZoom(zoomOut(zoom, currentMaxZoom())),
     zoomFit: () => reset(),
     zoomOriginal: zoomToOriginal,
     toggleZoomLevel,
