@@ -1130,6 +1130,8 @@ html[data-theme="light"] .viewer-thumbnails {
 
 .settings-interval,
 .settings-transition-duration,
+.settings-pan-small,
+.settings-pan-large,
 .settings-hide-after {
   width: 72px;
   border: none;
@@ -1143,6 +1145,8 @@ html[data-theme="light"] .viewer-thumbnails {
 
 .settings-interval:focus,
 .settings-transition-duration:focus,
+.settings-pan-small:focus,
+.settings-pan-large:focus,
 .settings-hide-after:focus {
   outline: 2px solid var(--highlight);
   outline-offset: -2px;
