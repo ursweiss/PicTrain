@@ -102,6 +102,9 @@ let slideshow = null;
 let themeCleanup = null;
 let errorTimer = null;
 let keydownBound = false;
+// PT-26: skip-mode fast-forward indicator — set while a navigation key is
+// held (the chrome shows during the hold, hides instantly on release).
+let navHoldActive = false;
 let contextMenuBound = false;
 let dragDropWired = false;
 let windowLeaveWired = false;
@@ -156,6 +159,25 @@ async function showViewer() {
     transition: settings.slideshow.transition,
     zoomAnchor: settings.zoomAnchor,
     transitionDurationMs: Math.round(settings.slideshow.transitionDuration * 1000),
+    // PT-26: prefetch paths (wrap-around, like the state module) — the viewer
+    // prefetches them after each settled image and promotes one directly when
+    // the user navigates to it. Direction-aware: while a direction is being
+    // held, look 2 ahead in it so the next target is fully warm (fetched +
+    // decode-warmed) before it is needed; otherwise the immediate ±1.
+    getNeighborPaths: (item, direction) => {
+      const items = state.items;
+      if (!item || items.length < 2) return [];
+      let i = items.findIndex((it) => it && it.path === item.path);
+      if (i < 0) i = state.index;
+      const n = items.length;
+      const at = (off) => {
+        const p = items[(((i + off) % n) + n) % n]?.path;
+        return typeof p === "string" ? p : null;
+      };
+      if (direction === "next") return [at(1), at(2)].filter(Boolean);
+      if (direction === "prev") return [at(-1), at(-2)].filter(Boolean);
+      return [at(1), at(-1)].filter(Boolean);
+    },
   });
 
   const viewerRoot = viewer.getRoot();
@@ -762,7 +784,92 @@ function onKeyDown(event) {
   if (VIEWER_ONLY_COMMANDS.has(commandId) && state.items.length === 0) return;
 
   event.preventDefault();
+
+  // PT-26: held-key navigation is rate-limited and deferred (see
+  // handleHeldNavKey) — a backlog burst collapses to one advance, and a
+  // keyup arriving right behind the backlog cancels it (the release wins).
+  // Discrete taps are never gated or deferred — every deliberate press is
+  // one image, immediately.
+  if (event.repeat && (commandId === "prev" || commandId === "next")) {
+    handleHeldNavKey(commandId);
+    return;
+  }
+
   dispatchCommand(commandId);
+}
+
+// Held-key repeat handling (PT-26). A held key repeats at the OS rate (~30/s)
+// — far faster than images load — and repeats pile up in the input queue when
+// the main thread is busy, processed in a burst that can land after the user
+// already released the key (the keyup queues behind them). Two mechanisms
+// tame this without ever guessing input timing:
+// - a rate window: at most one repeat-driven navigation per
+//   REPEAT_MIN_INTERVAL_MS — a backlog burst collapses to a single advance;
+// - a short defer: the navigation fires REPEAT_DEFER_MS later, so a keyup
+//   arriving right behind the backlog (the release) cancels it — the release
+//   wins and nothing advances after it.
+// The deferred navigation still respects the holdNavigation mode: "load"
+// drops it while a swap is in flight (navigation advances at the load rate —
+// every image loads and displays); "skip" navigates regardless and shows the
+// chrome during the hold (hidden instantly on release).
+// Throttle constants per holdNavigation mode (PT-26). Measured on the real
+// webview, the image pipeline is cheap (a 3 MP image: ~1 ms fetch + ~10 ms
+// decode, warm) — the throttle was the dominant per-advance cost, so the
+// "load" constants are tuned to it:
+// - the rate window only paces defers between accepted navigations; the
+//   input-queue burst collapse is owned by the one-deferred-repeat guard, so
+//   the window can be small (25 ms — far above the few-ms burst span).
+// - the defer (30 ms) catches the keyup queued right behind a backlog (typical
+//   drain: 10–30 ms); extreme stalls (multi-second) can still leak at most one
+//   advance — bounded and rare.
+// - "skip": repeats drive the speed directly — the validated 120/70 feel
+//   (~8 images/s, instant stop on release).
+const REPEAT_THROTTLE = {
+  load: { windowMs: 25, deferMs: 30 },
+  skip: { windowMs: 120, deferMs: 70 },
+};
+let lastRepeatNavAt = 0;
+let repeatNavTimer = null;
+
+function handleHeldNavKey(commandId) {
+  const throttle = settings.holdNavigation === "skip" ? REPEAT_THROTTLE.skip : REPEAT_THROTTLE.load;
+  const now = Date.now();
+  if (now - lastRepeatNavAt < throttle.windowMs) return; // burst — collapse
+  if (repeatNavTimer !== null) return; // one deferred repeat at a time
+  repeatNavTimer = setTimeout(() => {
+    repeatNavTimer = null;
+    // A keyup cancels the timer — reaching here means no release arrived.
+    if (modalOpen || isExpandDialogOpen()) return; // the modal owns the keys now
+    if (settings.holdNavigation === "skip") {
+      lastRepeatNavAt = Date.now();
+      if (overlay) overlay.show();
+      navHoldActive = true;
+      dispatchCommand(commandId);
+      return;
+    }
+    if (viewer?.isBusy()) return; // throttle — wait for the swap to finish
+    lastRepeatNavAt = Date.now();
+    dispatchCommand(commandId);
+  }, throttle.deferMs);
+}
+
+// PT-26: skip-mode fast-forward — the chrome shown while a navigation key was
+// held hides instantly on release. A keyup for a navigation key also cancels
+// any deferred repeat navigation: the release wins, nothing advances after it
+// (the deferred navigation only survives while the key is actually held).
+// The keyup is matched through the shortcut engine, so remapped navigation
+// bindings work too. A lost keyup (focus change mid-hold) is covered by the
+// window-blur chrome hide — and any stale deferred repeat fires at most once.
+function onKeyUp(event) {
+  const commandId = findCommand(settings.shortcuts, event);
+  const isNavKey = commandId === "prev" || commandId === "next";
+  if (isNavKey && repeatNavTimer !== null) {
+    clearTimeout(repeatNavTimer);
+    repeatNavTimer = null;
+  }
+  if (!navHoldActive || !isNavKey) return;
+  navHoldActive = false;
+  if (overlay) overlay.hide();
 }
 
 // --- Wheel ----------------------------------------------------------------
@@ -1061,6 +1168,7 @@ export async function bootstrap() {
   if (!keydownBound) {
     keydownBound = true;
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keyup", onKeyUp);
   }
 
   // The webview's default browser-style context menu is never useful in this
@@ -1100,6 +1208,18 @@ export function __getViewer() {
 // isolated from each other (not used by the app itself).
 export function __resetOsOpenedPaths() {
   osOpenedPaths.clear();
+}
+
+// Test-only handle for vitest: resets the held-key throttle state (rate
+// window, deferred repeat, skip-mode hold) so tests are isolated from each
+// other (not used by the app itself).
+export function __resetNavThrottle() {
+  lastRepeatNavAt = 0;
+  if (repeatNavTimer !== null) {
+    clearTimeout(repeatNavTimer);
+    repeatNavTimer = null;
+  }
+  navHoldActive = false;
 }
 
 if (typeof document !== "undefined" && document.getElementById("app")) {

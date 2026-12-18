@@ -63,6 +63,23 @@ pub enum MouseWheelModifier {
     Ctrl,
 }
 
+/// What happens when a navigation key is held (OS key repeat fires ~30 events/s —
+/// far faster than images load). The frontend owns the behavior; the backend
+/// only stores the choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HoldNavigation {
+    /// Repeats always navigate (the legacy behavior) — the viewer skips
+    /// images until the key is released; the chrome shows during the hold.
+    Skip,
+    /// Drop repeat events while an image is loading — navigation advances at
+    /// the load rate and every image actually displays. Unknown values fall
+    /// back to this (the default).
+    #[serde(other)]
+    #[default]
+    Load,
+}
+
 /// Slideshow order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -314,6 +331,13 @@ pub struct Settings {
     /// guarantees structural validity. Unknown/invalid values fall back to the
     /// default via serde's struct-level `default`.
     pub hold_overlay_while_hovered: bool,
+    /// What happens when a navigation key is held (PT-26): "load" (default —
+    /// repeat events are dropped while an image loads, so navigation advances
+    /// at the load rate and no image is skipped) or "skip" (repeats always
+    /// navigate — the legacy behavior). The frontend owns validation; the
+    /// backend only guarantees structural validity. Unknown/invalid values
+    /// fall back to `load` via serde's struct-level `default`.
+    pub hold_navigation: HoldNavigation,
     /// Slideshow defaults (stored only for now).
     pub slideshow: SlideshowSettings,
     /// Folder handling defaults.
@@ -342,6 +366,7 @@ impl Default for Settings {
             restore_window_size_position: true,
             hide_overlay_after_seconds: 2,
             hold_overlay_while_hovered: true,
+            hold_navigation: HoldNavigation::Load,
             slideshow: SlideshowSettings::default(),
             folder_handling: FolderHandlingSettings::default(),
             cache_policy: CachePolicy::default(),
@@ -544,7 +569,7 @@ mod tests {
         let path = dir.join("settings.json");
         fs::write(
             &path,
-            r#"{"theme":"neon","mouseWheelFunction":"banana","zoomAnchor":"diagonal","mouseWheelModifier":"scrolllock","slideshow":{"order":"shuffle","repeat":"forever"},"folderHandling":{"expandMode":"sometimes"}}"#,
+            r#"{"theme":"neon","mouseWheelFunction":"banana","zoomAnchor":"diagonal","mouseWheelModifier":"scrolllock","holdNavigation":"turbo","slideshow":{"order":"shuffle","repeat":"forever"},"folderHandling":{"expandMode":"sometimes"}}"#,
         )
         .expect("write");
 
@@ -563,8 +588,37 @@ mod tests {
             loaded.mouse_wheel_modifier,
             MouseWheelModifier::Ctrl
         ));
+        assert!(matches!(loaded.hold_navigation, HoldNavigation::Load));
         assert_eq!(loaded.slideshow.order, SlideshowOrder::Sequential);
         assert_eq!(loaded.slideshow.repeat, SlideshowRepeat::Once);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn hold_navigation_defaults_to_load_and_persists_skip() {
+        let dir = make_temp_dir("hold-nav");
+        let path = dir.join("settings.json");
+
+        // Default: load — and a settings file without the field keeps it.
+        assert!(matches!(HoldNavigation::default(), HoldNavigation::Load));
+        let loaded = load_settings(&path); // missing file → defaults
+        assert!(matches!(loaded.hold_navigation, HoldNavigation::Load));
+
+        // An old settings file without holdNavigation falls back to the default.
+        fs::write(&path, r#"{"theme":"dark"}"#).expect("write");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert!(matches!(loaded.hold_navigation, HoldNavigation::Load));
+
+        // skip round-trips through save/load.
+        let settings = Settings {
+            hold_navigation: HoldNavigation::Skip,
+            ..Default::default()
+        };
+        save_settings(&path, &settings).expect("save");
+        let loaded = load_settings(&path);
+        assert!(matches!(loaded.hold_navigation, HoldNavigation::Skip));
 
         fs::remove_dir_all(&dir).ok();
     }

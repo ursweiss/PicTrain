@@ -350,9 +350,12 @@ html[data-theme="light"] .landing-icon .landing-hero-light {
   cursor: none;
 }
 
-/* The leaving image — a stacked clone of the old image, created for the
-   duration of the animation. Position and size are copied from the wrapper
-   (inline styles) — no inset/margin auto. */
+/* The held outgoing image (PT-26): the element that was displaying, moved
+   out of the wrapper for the duration of a swap — it covers the stage while
+   the incoming image loads (no blank frame), and in animated slideshow mode
+   it fades/slides out for the transition duration. Position and size are
+   explicit px from the last rendered geometry (inline styles) — no
+   inset/margin auto. */
 .viewer-image-exit {
   position: absolute;
   object-fit: contain;
@@ -373,6 +376,70 @@ html[data-theme="light"] .landing-icon .landing-hero-light {
   opacity: var(--enter-opacity, 0);
   transform: translateX(var(--slide-enter, 0));
   transition: none;
+}
+
+/* PT-26 — prefetched neighbor images: loaded offscreen, ready for instant
+   promotion when the user navigates to one (the asset protocol is not
+   webview-cacheable, so a preloaded element is the only way a prefetch can
+   make a swap instant). */
+.viewer-preload {
+  position: absolute;
+  left: -99999px;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.viewer-preload-image {
+  display: block;
+}
+
+/* PT-26 — the loading spinner: one element, centered over the stage. Only
+   shown when an image takes longer than SPINNER_DELAY_MS to load — a
+   blink-fast swap never shows it. */
+.viewer-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  color: var(--fg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.viewer-loading.is-visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.viewer-loading svg {
+  display: block;
+  animation: viewer-loading-spin 0.9s linear infinite;
+}
+
+@keyframes viewer-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer-loading svg {
+    animation: none;
+  }
 }
 
 .viewer-arrow {

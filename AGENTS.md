@@ -145,7 +145,8 @@ PicTrain/
 │   ├── settings.js            # defaults + merge + theme/highlight application
 │   ├── shortcuts.js           # keybinding engine (multiple keys per command)
 │   ├── slideshow.js           # slideshow engine (interval, order, repeat, timer)
-│   ├── viewer.js              # image load (full-size), fit/zoom, fullscreen, arrows, counter
+│   ├── viewer.js              # image load (full-size), fit/zoom, fullscreen, arrows, counter,
+│   │                          # hold-last-frame swaps + neighbor prefetch + delayed spinner (PT-26)
 │   ├── icons.js               # single source of truth for SVG icons (?raw imports)
 │   ├── assets/icons/*.svg     # SVG icon files (one per icon)
 │   ├── thumbnails.js          # visible-range strip; fill loop after settle (bounded chunks, nearest-first)

@@ -16,6 +16,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   mouseWheelFunction: "next-previous",
   mouseWheelModifier: "ctrl",
   zoomAnchor: "mouse",
+  holdNavigation: "load",
   panStepSmall: 250,
   panStepLarge: 500,
   restoreWindowSizePosition: true,
@@ -78,6 +79,15 @@ const FOLDER_EXPAND_MODE_VALUES = FOLDER_EXPAND_MODES.map((m) => m.value);
 /** Zoom anchor modes: zoom toward the pointer (or center of the stage when
  *  the pointer is outside the window), or always toward the center. */
 export const ZOOM_ANCHOR_MODES = Object.freeze(["mouse", "center"]);
+
+/**
+ * What happens when a navigation key is held (PT-26): `load` (default) drops
+ * repeat events while an image is loading — navigation advances at the load
+ * rate and every image actually displays; `skip` lets repeats navigate
+ * instantly (the legacy behavior — images are skipped until the key is
+ * released, with the chrome shown during the hold).
+ */
+export const HOLD_NAVIGATION_MODES = Object.freeze(["load", "skip"]);
 
 /** Modifier keys that can switch the wheel function to its opposite while held. */
 export const MOUSE_WHEEL_MODIFIERS = Object.freeze(["ctrl", "shift", "alt"]);
@@ -305,6 +315,7 @@ export function mergeSettings(partial = {}) {
     ),
     mouseWheelModifier: asMouseWheelModifier(raw.mouseWheelModifier, DEFAULT_SETTINGS.mouseWheelModifier),
     zoomAnchor: asZoomAnchor(raw.zoomAnchor, DEFAULT_SETTINGS.zoomAnchor),
+    holdNavigation: asEnum(raw.holdNavigation, HOLD_NAVIGATION_MODES, DEFAULT_SETTINGS.holdNavigation),
     panStepSmall: resolvedPanStepSmall,
     panStepLarge: resolvedPanStepLarge,
     restoreWindowSizePosition: asBoolean(

@@ -24,6 +24,7 @@ moves through the three themes and persists the choice immediately.
 | `mouseWheelFunction` | string | `"next-previous"` | `"next-previous"`, `"zoom"` | What the mouse wheel does while viewing |
 | `mouseWheelModifier` | string | `"ctrl"` | `"ctrl"`, `"shift"`, `"alt"` | Modifier key held to temporarily switch the wheel function to its opposite (see below) |
 | `zoomAnchor` | string | `"mouse"` | `"mouse"`, `"center"` | Where zoom operations are anchored (see below) |
+| `holdNavigation` | string | `"load"` | `"load"`, `"skip"` | What happens when a navigation key is held (PT-26): `"load"` drops key repeats while an image is loading — navigation advances at the load rate and no image is skipped; `"skip"` navigates on every repeat (the legacy behavior — images are skipped until the key is released; the chrome shows during the hold and hides on release) |
 | `panStepSmall` | number (px, whole pixels) | `250` | integer 10–2000; invalid values fall back to the default; must be smaller than `panStepLarge` | Small keyboard-pan step (Ctrl+Arrows) |
 | `panStepLarge` | number (px, whole pixels) | `500` | integer 10–2000; invalid values fall back to the default; must be larger than `panStepSmall` | Large keyboard-pan step (Shift+Arrows) |
 | `restoreWindowSizePosition` | boolean | `true` | — | Save/restore window size, position & fullscreen state |
@@ -154,7 +155,7 @@ visible while hovering it").
 | Field | Type | Default | Valid values | Notes |
 | --- | --- | --- | --- | --- |
 | `interval` | number (seconds) | `5` | `> 0`, floored | Clamped to a minimum of **0.5 s** by the engine. The interval is the time the image is **shown after the transition is done** — the transition duration is excluded from it |
-| `transition` | string | `"simple"` | `"simple"`, `"fade"`, `"slide"` | The slideshow image-swap animation. `"simple"` is the plain switch (no animation); `"fade"` crossfades the image; `"slide"` slides the image in from the side of the navigation direction (the old image slides out). Applied in slideshow mode only — browsing navigation stays an instant swap. Also changeable in the slideshow pill's upward menu |
+| `transition` | string | `"simple"` | `"simple"`, `"fade"`, `"slide"` | The slideshow image-swap animation. `"simple"` is the plain switch (no animation); `"fade"` crossfades the image; `"slide"` slides the image in from the side of the navigation direction (the old image slides out). Applied in slideshow mode only — browsing navigation swaps without animation, but in both modes the outgoing image stays on screen until the incoming one has loaded (PT-26), so navigation never blanks the stage. Also changeable in the slideshow pill's upward menu |
 | `transitionDuration` | number (seconds) | `0.5` | `0.1`–`5` | The transition duration in seconds (clamped to the bounds). Excluded from the interval: the next slide fires `interval + transitionDuration` after the previous one. Ignored by the `simple` transition |
 | `order` | string | `"sequential"` | `"sequential"`, `"random"` | Random order uses a Fisher-Yates permutation per cycle, with no immediate repeats |
 | `repeat` | string | `"once"` | `"once"`, `"endless"` | `"once"` stops at the end of the list; `"endless"` wraps around (sequential) or reshuffles (random) |

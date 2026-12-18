@@ -122,6 +122,7 @@ function modalMarkup(state) {
   const s = state.settings;
   const wheel = s.mouseWheelFunction === "zoom" ? "zoom" : "next-previous";
   const wheelModifier = MOUSE_WHEEL_MODIFIERS.includes(s.mouseWheelModifier) ? s.mouseWheelModifier : DEFAULT_SETTINGS.mouseWheelModifier;
+  const holdNav = s.holdNavigation === "skip" ? "skip" : "load";
   const zoomAnchor = ZOOM_ANCHOR_MODES.includes(s.zoomAnchor) ? s.zoomAnchor : DEFAULT_SETTINGS.zoomAnchor;
   const panStepSmall = clampPanStep(s.panStepSmall, DEFAULT_SETTINGS.panStepSmall);
   const panStepLarge = clampPanStep(s.panStepLarge, DEFAULT_SETTINGS.panStepLarge);
@@ -174,6 +175,12 @@ function modalMarkup(state) {
             <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="shift" ${wheelModifier === "shift" ? "checked" : ""} /> Shift</label>
             <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="alt" ${wheelModifier === "alt" ? "checked" : ""} /> Alt</label>
             <span class="settings-idle-hint">Hold the modifier while scrolling to temporarily switch between zoom and next/previous image. Ctrl = primary (Cmd on macOS).</span>
+          </fieldset>
+          <fieldset class="settings-field">
+            <legend class="settings-label">While holding a navigation key</legend>
+            <label class="settings-radio"><input type="radio" name="holdNavigation" value="load" ${holdNav === "load" ? "checked" : ""} /> Show every image (default)</label>
+            <label class="settings-radio"><input type="radio" name="holdNavigation" value="skip" ${holdNav === "skip" ? "checked" : ""} /> Jump ahead</label>
+            <span class="settings-idle-hint">"Show every image" advances one image per completed load — holding a key never skips images. "Jump ahead" moves on every key repeat; the chrome shows while the key is held and hides when it is released.</span>
           </fieldset>
           <fieldset class="settings-field">
             <legend class="settings-label">Zoom anchor</legend>
@@ -498,6 +505,12 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   for (const radio of wheelModifierRadios) {
     radio.addEventListener("change", () => {
       state.settings.mouseWheelModifier = radio.value;
+    });
+  }
+  const holdNavRadios = [...root.querySelectorAll('input[name="holdNavigation"]')];
+  for (const radio of holdNavRadios) {
+    radio.addEventListener("change", () => {
+      state.settings.holdNavigation = radio.value;
     });
   }
   const restoreCheckbox = root.querySelector(".settings-restore");

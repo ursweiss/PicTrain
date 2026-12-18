@@ -12,6 +12,7 @@ import {
   MIN_ZOOM,
   MAX_ZOOM_PERCENT,
   MAX_RENDERED_LAYER_PX,
+  SPINNER_DELAY_MS,
   maxRenderedScale,
   maxZoomFor,
   clampPan,
@@ -143,6 +144,12 @@ describe("createViewer", () => {
     expect(root.querySelector(".viewer-fit")).toBeNull(); // the fit button is gone — percent toggles instead
     expect(root.querySelector(".viewer-btn.viewer-slideshow")).toBeNull();
     expect(root.querySelector(".viewer-btn.viewer-fullscreen")).toBeTruthy();
+    // PT-26: the preload container and the single loading spinner element.
+    expect(root.querySelector(".viewer-preload")).toBeTruthy();
+    const loading = root.querySelector(".viewer-loading");
+    expect(loading).toBeTruthy();
+    expect(loading.innerHTML).toContain('data-icon="spinner"');
+    expect(loading.classList.contains("is-visible")).toBe(false);
     viewer.destroy();
   });
 
@@ -346,15 +353,19 @@ describe("createViewer", () => {
 
     viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 2, direction: "next" });
     const exit = root.querySelector(".viewer-image-exit");
+    // PT-26 element churn: the incoming image is a fresh wrapper element —
+    // the outgoing one moved out to the hold role (its stubbed width carries
+    // over and decides the slide distance).
+    const incoming = root.querySelector(".viewer-image");
     // Entry side (next): the new image enters from the right (edge of the stage).
-    expect(img.style.getPropertyValue("--slide-enter")).toBe("840px");
-    expect(img.style.getPropertyValue("--enter-opacity")).toBe("1");
+    expect(incoming.style.getPropertyValue("--slide-enter")).toBe("840px");
+    expect(incoming.style.getPropertyValue("--enter-opacity")).toBe("1");
     // Exit side (next): the old image slides out to the left.
     expect(exit.style.getPropertyValue("--slide-exit")).toBe("-840px");
     expect(exit.style.getPropertyValue("--exit-opacity")).toBe("1");
 
-    img.dispatchEvent(new Event("load"));
-    expect(img.classList.contains("is-entering")).toBe(false);
+    incoming.dispatchEvent(new Event("load"));
+    expect(incoming.classList.contains("is-entering")).toBe(false);
     expect(exit.classList.contains("is-leaving")).toBe(true);
     viewer.destroy();
   });
@@ -378,8 +389,10 @@ describe("createViewer", () => {
       { index: 1, total: 2, direction: "prev" },
     );
     const exit = root.querySelector(".viewer-image-exit");
+    // PT-26 element churn: the incoming image is a fresh wrapper element.
+    const incoming = root.querySelector(".viewer-image");
     // Entry side (prev): the new image enters from the left.
-    expect(img.style.getPropertyValue("--slide-enter")).toBe("-840px");
+    expect(incoming.style.getPropertyValue("--slide-enter")).toBe("-840px");
     // Exit side (prev): the old image slides out to the right.
     expect(exit.style.getPropertyValue("--slide-exit")).toBe("840px");
     viewer.destroy();
@@ -407,30 +420,35 @@ describe("createViewer", () => {
     viewer.setSlideshow(true);
     stubWidth(root.querySelector(".viewer-stage"), 1280);
     stubWidth(root.querySelector(".viewer-image"), 400);
-    const img = root.querySelector(".viewer-image");
 
     // One slide swap — it sets --slide-enter / --enter-opacity on the img.
     viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
-    img.dispatchEvent(new Event("load"));
+    root.querySelector(".viewer-image").dispatchEvent(new Event("load"));
     viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3, direction: "next" });
-    img.dispatchEvent(new Event("load"));
-    expect(img.style.getPropertyValue("--slide-enter")).not.toBe("");
+    // PT-26 element churn: the incoming image is a fresh wrapper element —
+    // stub its rendered width like the initial one (the hold element of the
+    // next swap carries it into the slide-distance math).
+    const imgB = root.querySelector(".viewer-image");
+    stubWidth(imgB, 400);
+    imgB.dispatchEvent(new Event("load"));
+    expect(imgB.style.getPropertyValue("--slide-enter")).not.toBe("");
 
     // Switch to fade and swap again — the entry state must be a pure fade.
     viewer.setTransition("fade");
     viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 2, total: 3, direction: "next" });
-    expect(img.classList.contains("is-entering")).toBe(true);
-    expect(img.style.getPropertyValue("--slide-enter")).toBe("");
-    expect(img.style.getPropertyValue("--enter-opacity")).toBe("");
-    expect(img.style.getPropertyValue("--transition-duration")).toBe("0.5s");
+    const imgC = root.querySelector(".viewer-image");
+    expect(imgC.classList.contains("is-entering")).toBe(true);
+    expect(imgC.style.getPropertyValue("--slide-enter")).toBe("");
+    expect(imgC.style.getPropertyValue("--enter-opacity")).toBe("");
+    expect(imgC.style.getPropertyValue("--transition-duration")).toBe("0.5s");
     const exit = root.querySelector(".viewer-image-exit");
     expect(exit).toBeTruthy();
     expect(exit.style.getPropertyValue("--slide-exit")).toBe("");
     expect(exit.style.getPropertyValue("--exit-opacity")).toBe("");
 
-    // Load completes the fade: the image is revealed, the clone leaves.
-    img.dispatchEvent(new Event("load"));
-    expect(img.classList.contains("is-entering")).toBe(false);
+    // Load completes the fade: the image is revealed, the held image leaves.
+    imgC.dispatchEvent(new Event("load"));
+    expect(imgC.classList.contains("is-entering")).toBe(false);
     expect(exit.classList.contains("is-leaving")).toBe(true);
     viewer.destroy();
   });
@@ -449,26 +467,33 @@ describe("createViewer", () => {
     viewer.setSlideshow(true);
     stubWidth(root.querySelector(".viewer-stage"), 1280);
     stubWidth(root.querySelector(".viewer-image"), 400);
-    const img = root.querySelector(".viewer-image");
 
     // Two swaps in the source mode — the second one leaves that mode's
-    // entry state behind on the img / exit clone.
+    // entry state behind on the img / hold element.
     viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
-    img.dispatchEvent(new Event("load"));
+    root.querySelector(".viewer-image").dispatchEvent(new Event("load"));
     viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3, direction: "next" });
-    img.dispatchEvent(new Event("load"));
+    // PT-26 element churn: the incoming image is a fresh wrapper element —
+    // stub its rendered width like the initial one (the hold element of the
+    // next swap carries it into the slide-distance math).
+    const imgB = root.querySelector(".viewer-image");
+    stubWidth(imgB, 400);
+    imgB.dispatchEvent(new Event("load"));
 
     // Switch the mode and swap again — the entry state is re-derived.
     viewer.setTransition(to);
     viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 2, total: 3, direction: "next" });
-
+    const img = root.querySelector(".viewer-image");
     const exit = root.querySelector(".viewer-image-exit");
     if (to === "simple") {
       expect(img.classList.contains("is-entering")).toBe(false);
       expect(img.style.getPropertyValue("--slide-enter")).toBe("");
       expect(img.style.getPropertyValue("--enter-opacity")).toBe("");
       expect(img.style.getPropertyValue("--transition-duration")).toBe("");
-      expect(exit).toBeNull();
+      // PT-26: the outgoing image is held (plain — no exit animation) until
+      // the incoming image loads.
+      expect(exit).toBeTruthy();
+      expect(exit.classList.contains("is-leaving")).toBe(false);
     } else if (to === "fade") {
       expect(img.classList.contains("is-entering")).toBe(true);
       // Pure fade entry: no slide offset, no forced opacity — the CSS
@@ -526,10 +551,14 @@ describe("createViewer", () => {
     }
   });
 
-  it("clears the leaving image on error", () => {
+  // PT-26: a failed load never blanks the stage — the held image stays up,
+  // the error is surfaced, and the viewer stays fully usable.
+  it("keeps the held image on error and stays usable", () => {
+    const onError = vi.fn();
     const viewer = createViewer(root, {
       toUrl: (p) => `test://${p}`,
       transition: "fade",
+      onError,
     });
     viewer.setSlideshow(true);
     viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 2 });
@@ -542,7 +571,24 @@ describe("createViewer", () => {
     expect(img.classList.contains("is-entering")).toBe(true);
     img.dispatchEvent(new Event("error"));
     expect(img.classList.contains("is-entering")).toBe(false);
-    expect(root.querySelector(".viewer-image-exit")).toBeNull();
+    expect(onError).toHaveBeenCalledWith("b.jpg");
+    // The held image stays on screen — the stage never blanks.
+    expect(root.querySelector(".viewer-image-exit")).toBeTruthy();
+
+    // The viewer recovers: the next item swaps in cleanly (fake timers — the
+    // animated exit of the held image runs out before it is removed).
+    vi.useFakeTimers();
+    try {
+      viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 0, total: 2 });
+      const incoming = root.querySelector(".viewer-image");
+      expect(incoming.getAttribute("src")).toBe("test:///photos/c.jpg");
+      incoming.dispatchEvent(new Event("load"));
+      expect(incoming.getAttribute("src")).toBe("test:///photos/c.jpg");
+      vi.advanceTimersByTime(600);
+      expect(root.querySelector(".viewer-image-exit")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
     viewer.destroy();
   });
 
@@ -1389,6 +1435,591 @@ describe("keyboard pan + slideshow gating (viewer wiring)", () => {
     expect(viewer.getZoom()).toBe(1);
     viewer.panBy(-48, 0); // no-op
     expect(viewer.getPan()).toEqual({ x: 0, y: 0 });
+    viewer.destroy();
+  });
+});
+
+// PT-26: hold-last-frame navigation, the delayed loading spinner, the zoom/pan
+// freeze during a swap, and the bounded neighbor prefetch pool.
+describe("hold-last-frame, spinner and prefetch (PT-26)", () => {
+  let root;
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    root = document.getElementById("app");
+  });
+
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const wrapImg = () => root.querySelector(".viewer-image");
+  const hold = () => root.querySelector(".viewer-image-exit");
+  const spinner = () => root.querySelector(".viewer-loading");
+  const poolEls = () => [...root.querySelectorAll(".viewer-preload-image")];
+
+  function stubNatural(el, w, h) {
+    Object.defineProperty(el, "naturalWidth", { configurable: true, get: () => w });
+    Object.defineProperty(el, "naturalHeight", { configurable: true, get: () => h });
+  }
+
+  function stubStage(width = 800, height = 600) {
+    const stage = root.querySelector(".viewer-stage");
+    Object.defineProperty(stage, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ width, height }),
+    });
+  }
+
+  // A viewer with one settled image — the base state for swap assertions.
+  function settledViewer(options = {}) {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, ...options });
+    stubStage();
+    const img = wrapImg();
+    stubNatural(img, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
+    img.dispatchEvent(new Event("load"));
+    return viewer;
+  }
+
+  // --- Hold-last-frame --------------------------------------------------------
+
+  it("holds the outgoing image until the incoming one loads (browsing)", () => {
+    const viewer = settledViewer();
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+
+    // The outgoing image element moved out of the wrapper — it covers the
+    // stage while the incoming image loads (no blank frame).
+    const held = hold();
+    expect(held).toBeTruthy();
+    expect(held.getAttribute("src")).toBe("test:///photos/a.jpg");
+    expect(held.classList.contains("is-leaving")).toBe(false); // plain hold — browsing has no exit animation
+    expect(held.parentElement).toBe(root.querySelector(".viewer-stage"));
+    // The wrapper hides until the load completes.
+    expect(wrapOf(root).style.visibility).toBe("hidden");
+
+    const incoming = wrapImg();
+    expect(incoming).not.toBe(held);
+    stubNatural(incoming, 800, 600);
+    incoming.dispatchEvent(new Event("load"));
+
+    // Settled — the hold is gone and the new image is on screen.
+    expect(hold()).toBeNull();
+    expect(wrapOf(root).style.visibility).toBe("");
+    expect(wrapImg().getAttribute("src")).toBe("test:///photos/b.jpg");
+    viewer.destroy();
+  });
+
+  it("keeps the outgoing image on screen while an async URL resolves", async () => {
+    let resolveSlow = null;
+    const viewer = createViewer(root, {
+      toUrl: (p) =>
+        p === "/photos/slow.heic"
+          ? new Promise((resolve) => {
+              resolveSlow = resolve;
+            })
+          : `test://${p}`,
+    });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 2 });
+    imgA.dispatchEvent(new Event("load"));
+
+    viewer.setItem({ path: "/photos/slow.heic", name: "slow.heic" }, { index: 1, total: 2 });
+    // The resolution has not run yet — the settled image still displays
+    // (nothing blanks the stage during the transcode wait).
+    expect(hold()).toBeNull();
+    expect(wrapImg().getAttribute("src")).toBe("test:///photos/a.jpg");
+    expect(wrapOf(root).style.visibility).toBe("");
+
+    resolveSlow("test://cached/slow.heic");
+    await flush();
+    // Now the target is prepared — the outgoing image moved to the hold.
+    expect(hold()).toBeTruthy();
+    expect(hold().getAttribute("src")).toBe("test:///photos/a.jpg");
+    const incoming = wrapImg();
+    expect(incoming.getAttribute("src")).toBe("test://cached/slow.heic");
+    stubNatural(incoming, 800, 600);
+    incoming.dispatchEvent(new Event("load"));
+    expect(hold()).toBeNull();
+    viewer.destroy();
+  });
+
+  it("keeps the settled image when an async resolution fails before the target was placed", async () => {
+    const onError = vi.fn();
+    const viewer = createViewer(root, {
+      toUrl: (p) => (p === "/photos/a.jpg" ? "test:///photos/a.jpg" : Promise.resolve(null)),
+      onError,
+    });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 2 });
+    imgA.dispatchEvent(new Event("load"));
+
+    viewer.setItem({ path: "/photos/b.heic", name: "b.heic" }, { index: 1, total: 2 });
+    await flush();
+    expect(onError).toHaveBeenCalledWith("b.heic");
+    // The settled image is untouched — the resolver failed before the target
+    // was placed, so nothing moved and nothing blanked.
+    expect(wrapImg().getAttribute("src")).toBe("test:///photos/a.jpg");
+    expect(wrapOf(root).style.visibility).toBe("");
+
+    // Repeated failures stay safe: the settled image keeps displaying and the
+    // error is surfaced every time.
+    viewer.setItem({ path: "/photos/c.heic", name: "c.heic" }, { index: 1, total: 2 });
+    await flush();
+    expect(onError).toHaveBeenCalledWith("c.heic");
+    expect(wrapImg().getAttribute("src")).toBe("test:///photos/a.jpg");
+    expect(wrapOf(root).style.visibility).toBe("");
+    viewer.destroy();
+  });
+
+  it("unload clears the hold, the pending load and the spinner", () => {
+    vi.useFakeTimers();
+    try {
+      const viewer = settledViewer();
+      viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+      vi.advanceTimersByTime(SPINNER_DELAY_MS);
+      expect(spinner().classList.contains("is-visible")).toBe(true);
+      expect(hold()).toBeTruthy();
+
+      viewer.setItem(null, { index: 0, total: 0 });
+      expect(hold()).toBeNull();
+      expect(spinner().classList.contains("is-visible")).toBe(false);
+      expect(wrapImg().getAttribute("src")).toBeNull();
+      expect(wrapOf(root).style.visibility).toBe("hidden");
+      viewer.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // --- Loading spinner ---------------------------------------------------------
+
+  it("shows the spinner only after SPINNER_DELAY_MS — never for a blink-fast load", () => {
+    vi.useFakeTimers();
+    try {
+      const viewer = settledViewer();
+      expect(spinner().classList.contains("is-visible")).toBe(false);
+
+      viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+      vi.advanceTimersByTime(SPINNER_DELAY_MS - 1);
+      expect(spinner().classList.contains("is-visible")).toBe(false); // still blink-fast
+      vi.advanceTimersByTime(1);
+      expect(spinner().classList.contains("is-visible")).toBe(true); // now it waits — show it
+      // Exactly one spinner element, ever.
+      expect(root.querySelectorAll(".viewer-loading").length).toBe(1);
+
+      const incoming = wrapImg();
+      stubNatural(incoming, 800, 600);
+      incoming.dispatchEvent(new Event("load"));
+      expect(spinner().classList.contains("is-visible")).toBe(false); // settled — hidden
+
+      // A load that settles within the delay never shows the spinner.
+      viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 2, total: 3 });
+      vi.advanceTimersByTime(SPINNER_DELAY_MS - 100);
+      const incoming2 = wrapImg();
+      stubNatural(incoming2, 800, 600);
+      incoming2.dispatchEvent(new Event("load"));
+      vi.advanceTimersByTime(2000);
+      expect(spinner().classList.contains("is-visible")).toBe(false);
+      viewer.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears the spinner on every terminal path (failure, unload, supersede, destroy)", () => {
+    vi.useFakeTimers();
+    try {
+      // Failure: an errored load hides the spinner.
+      const onError = vi.fn();
+      let viewer = settledViewer({ onError });
+      viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+      vi.advanceTimersByTime(SPINNER_DELAY_MS);
+      expect(spinner().classList.contains("is-visible")).toBe(true);
+      wrapImg().dispatchEvent(new Event("error"));
+      expect(spinner().classList.contains("is-visible")).toBe(false);
+      viewer.destroy();
+
+      // Supersede: still exactly one spinner element; the replacement's settle clears it.
+      document.body.innerHTML = '<div id="app"></div>';
+      root = document.getElementById("app");
+      viewer = settledViewer();
+      viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+      vi.advanceTimersByTime(SPINNER_DELAY_MS);
+      viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 2, total: 3 });
+      expect(root.querySelectorAll(".viewer-loading").length).toBe(1);
+      const incoming = wrapImg();
+      stubNatural(incoming, 800, 600);
+      incoming.dispatchEvent(new Event("load"));
+      expect(spinner().classList.contains("is-visible")).toBe(false);
+      viewer.destroy();
+
+      // Destroy: always clears, even mid-wait.
+      document.body.innerHTML = '<div id="app"></div>';
+      root = document.getElementById("app");
+      viewer = settledViewer();
+      viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+      vi.advanceTimersByTime(SPINNER_DELAY_MS);
+      expect(spinner().classList.contains("is-visible")).toBe(true);
+      viewer.destroy();
+      expect(spinner().classList.contains("is-visible")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // --- Zoom/pan freeze ---------------------------------------------------------
+
+  it("freezes zoom and pan while a swap is replacing a displayed image", () => {
+    const viewer = settledViewer();
+    viewer.zoomIn();
+    expect(viewer.getZoom()).toBeCloseTo(1.25);
+
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+    // The item change resets to fit; the swap is now pending...
+    expect(viewer.getZoom()).toBe(1);
+    // ...and zoom/pan are frozen until it settles.
+    viewer.zoomIn();
+    expect(viewer.getZoom()).toBe(1);
+    viewer.panBy(50, 0);
+    expect(viewer.getPan()).toEqual({ x: 0, y: 0 });
+
+    const incoming = wrapImg();
+    stubNatural(incoming, 1600, 1200); // overflows the 800x600 stage once zoomed
+    incoming.dispatchEvent(new Event("load"));
+
+    // Settled — live again.
+    viewer.zoomIn();
+    expect(viewer.getZoom()).toBeCloseTo(1.25);
+    viewer.panBy(50, 0);
+    expect(viewer.getPan().x).toBeCloseTo(50);
+    viewer.destroy();
+  });
+
+  it("does not freeze zoom/pan during a first load (nothing displayed to protect)", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    stubStage();
+    // First load — pending, but nothing is displayed: the legacy behavior applies.
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    viewer.zoomIn();
+    expect(viewer.getZoom()).toBeCloseTo(1.25);
+    viewer.destroy();
+  });
+
+  // --- Neighbor prefetch --------------------------------------------------------
+
+  it("prefetches the neighbors after settling and promotes a prefetched image instantly", async () => {
+    const list = ["/photos/a.jpg", "/photos/b.jpg", "/photos/c.jpg"];
+    const getNeighborPaths = (item) => {
+      const i = list.indexOf(item.path);
+      if (i < 0) return [];
+      const n = list.length; // wrap-around, like the state module
+      return [list[(i + 1) % n], list[(i - 1 + n) % n]].filter((p) => typeof p === "string");
+    };
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, getNeighborPaths });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
+    imgA.dispatchEvent(new Event("load"));
+
+    // The first image settled — its neighbors are prefetched.
+    await flush();
+    const preloads = poolEls();
+    expect(preloads.length).toBe(2);
+    expect(preloads.map((el) => el.getAttribute("src")).sort()).toEqual([
+      "test:///photos/b.jpg",
+      "test:///photos/c.jpg",
+    ]);
+
+    // Complete the prefetch for b (the pool element "loads").
+    const elB = preloads.find((el) => el.getAttribute("src") === "test:///photos/b.jpg");
+    stubNatural(elB, 800, 600);
+    elB.dispatchEvent(new Event("load"));
+
+    // Navigate to b — it is in the pool: promoted with no load wait.
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+    const incoming = wrapImg();
+    expect(incoming).toBe(elB); // the pooled element took the wrapper slot
+    expect(incoming.classList.contains("viewer-preload-image")).toBe(false);
+    expect(incoming.getAttribute("src")).toBe("test:///photos/b.jpg");
+    // Instant promotion — settled without any load event.
+    expect(wrapOf(root).style.visibility).toBe("");
+    expect(hold()).toBeNull(); // browsing — the hold was released immediately
+    // The pool slot is consumed; the other neighbor stays.
+    expect(poolEls().length).toBe(1);
+
+    // Settling on b prefetches its neighbors — a joins the pool (bounded: c stays).
+    await flush();
+    expect(poolEls().map((el) => el.getAttribute("src")).sort()).toEqual([
+      "test:///photos/a.jpg",
+      "test:///photos/c.jpg",
+    ]);
+    viewer.destroy();
+  });
+
+  it("adopts an in-flight prefetch — navigating to it never fetches twice", async () => {
+    const list = ["/photos/a.jpg", "/photos/b.jpg"];
+    const getNeighborPaths = (item) => {
+      const i = list.indexOf(item.path);
+      if (i < 0) return [];
+      const n = list.length; // wrap-around, like the state module — a's neighbors
+      // are b and a itself; the current path is skipped by the prefetcher.
+      return [list[(i + 1) % n], list[(i - 1 + n) % n]].filter((p) => typeof p === "string");
+    };
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, getNeighborPaths });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 2 });
+    imgA.dispatchEvent(new Event("load"));
+    await flush();
+
+    // b's prefetch is in flight (no load dispatched yet).
+    const preloads = poolEls();
+    expect(preloads.length).toBe(1); // the only neighbor of a in a two-item list
+    const elB = preloads[0];
+    expect(elB.getAttribute("src")).toBe("test:///photos/b.jpg");
+
+    // Navigate to b — the in-flight element is adopted into the wrapper.
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 2 });
+    const incoming = wrapImg();
+    expect(incoming).toBe(elB);
+    expect(root.querySelectorAll(".viewer-preload-image").length).toBe(0); // nothing left in the pool
+    // The wrapper is hidden while the adopted load is still in flight, and
+    // the settled image holds the stage.
+    expect(wrapOf(root).style.visibility).toBe("hidden");
+    expect(hold()).toBeTruthy();
+    expect(hold().getAttribute("src")).toBe("test:///photos/a.jpg");
+
+    // The adopted load completes — the swap settles on the adopted element.
+    stubNatural(incoming, 800, 600);
+    incoming.dispatchEvent(new Event("load"));
+    expect(wrapOf(root).style.visibility).toBe("");
+    expect(hold()).toBeNull();
+    viewer.destroy();
+  });
+
+  it("bounds the prefetch pool — the oldest entries are evicted", async () => {
+    const viewer = createViewer(root, {
+      toUrl: (p) => `test://${p}`,
+      getNeighborPaths: () => ["/photos/b.jpg", "/photos/c.jpg", "/photos/d.jpg"],
+    });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 4 });
+    imgA.dispatchEvent(new Event("load"));
+    await flush();
+    // Three neighbors requested, the pool bounded at two — oldest evicted.
+    expect(poolEls().map((el) => el.getAttribute("src")).sort()).toEqual([
+      "test:///photos/c.jpg",
+      "test:///photos/d.jpg",
+    ]);
+    viewer.destroy();
+  });
+
+  it("drops a prefetch that completes after the view moved on", async () => {
+    const viewer = createViewer(root, {
+      toUrl: (p) => `test://${p}`,
+      getNeighborPaths: () => ["/photos/b.jpg"],
+    });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 2 });
+    imgA.dispatchEvent(new Event("load"));
+    await flush();
+    const elB = poolEls()[0];
+    expect(elB).toBeTruthy();
+
+    // The view moves on — b's prefetch is now stale.
+    viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 1, total: 2 });
+    // b's prefetch load arrives late — stale generation: dropped, not pooled.
+    elB.dispatchEvent(new Event("load"));
+    expect(elB.isConnected).toBe(false);
+    expect(poolEls().length).toBe(0);
+    viewer.destroy();
+  });
+
+  it("survives a throwing getNeighborPaths", () => {
+    const viewer = createViewer(root, {
+      toUrl: (p) => `test://${p}`,
+      getNeighborPaths: () => {
+        throw new Error("boom");
+      },
+    });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    expect(() => imgA.dispatchEvent(new Event("load"))).not.toThrow();
+    expect(wrapOf(root).style.visibility).toBe(""); // settled fine
+    viewer.destroy();
+  });
+
+  it("passes the navigation direction to getNeighborPaths (direction-aware prefetch)", async () => {
+    const calls = [];
+    const getNeighborPaths = (item, direction) => {
+      calls.push({ path: item.path, direction });
+      // Direction-aware caller: 2 ahead while a direction is held, ±1 otherwise.
+      return direction === "next"
+        ? ["/photos/next1.jpg", "/photos/next2.jpg"]
+        : ["/photos/prev1.jpg"];
+    };
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}`, getNeighborPaths });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    // First settle: no direction yet — the ±1 branch.
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 4 });
+    imgA.dispatchEvent(new Event("load"));
+    await flush();
+    expect(calls[0]).toEqual({ path: "/photos/a.jpg", direction: null });
+    expect(poolEls().map((el) => el.getAttribute("src"))).toEqual(["test:///photos/prev1.jpg"]);
+
+    // Navigate "next" — the settle prefetches with the held direction: the
+    // two forward paths replace the pool (bounded — the stale prev1 evicted).
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 4, direction: "next" });
+    const incoming = wrapImg();
+    stubNatural(incoming, 800, 600);
+    incoming.dispatchEvent(new Event("load"));
+    await flush();
+    expect(calls[calls.length - 1]).toEqual({ path: "/photos/b.jpg", direction: "next" });
+    expect(poolEls().map((el) => el.getAttribute("src")).sort()).toEqual([
+      "test:///photos/next1.jpg",
+      "test:///photos/next2.jpg",
+    ]);
+    viewer.destroy();
+  });
+
+  it("decode-warms pool elements at load time (background decode)", async () => {
+    const viewer = createViewer(root, {
+      toUrl: (p) => `test://${p}`,
+      getNeighborPaths: () => ["/photos/b.jpg"],
+    });
+    stubStage();
+    const imgA = wrapImg();
+    stubNatural(imgA, 1600, 1200);
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 2 });
+    imgA.dispatchEvent(new Event("load"));
+    await flush();
+
+    const elB = poolEls()[0];
+    expect(elB).toBeTruthy();
+    // jsdom has no decode() — stub one that records the call. The warm-up
+    // fires in the pool element's load handler: the decode overlaps the
+    // current image's display time instead of stalling the promotion.
+    let decodeCalls = 0;
+    elB.decode = () => {
+      decodeCalls += 1;
+      return Promise.resolve();
+    };
+    elB.dispatchEvent(new Event("load"));
+    expect(decodeCalls).toBe(1);
+    viewer.destroy();
+  });
+
+  // --- Decode-gated reveal (PT-26 follow-up) ----------------------------------
+
+  // jsdom has no decode() — the viewer falls back to the immediate reveal.
+  // The real webview gates it: stub decode() to control when the reveal runs.
+  it("holds the stage until the incoming image is decoded, then switches once", async () => {
+    const viewer = settledViewer();
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+    const incoming = wrapImg();
+    stubNatural(incoming, 800, 600);
+    let resolveDecode = null;
+    incoming.decode = () =>
+      new Promise((resolve) => {
+        resolveDecode = resolve;
+      });
+
+    incoming.dispatchEvent(new Event("load"));
+    // The load event fired — but the reveal waits for the decode: the held
+    // image still covers the stage and the wrapper stays hidden (no unpainted
+    // frame is ever exposed).
+    expect(hold()).toBeTruthy();
+    expect(hold().getAttribute("src")).toBe("test:///photos/a.jpg");
+    expect(wrapOf(root).style.visibility).toBe("hidden");
+
+    resolveDecode();
+    await flush();
+    // Decoded — the switch happens exactly once.
+    expect(hold()).toBeNull();
+    expect(wrapOf(root).style.visibility).toBe("");
+    expect(wrapImg().getAttribute("src")).toBe("test:///photos/b.jpg");
+    viewer.destroy();
+  });
+
+  it("a superseded decode never reveals a stale image", async () => {
+    const viewer = settledViewer();
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3 });
+    const incoming = wrapImg();
+    stubNatural(incoming, 800, 600);
+    let resolveDecode = null;
+    incoming.decode = () =>
+      new Promise((resolve) => {
+        resolveDecode = resolve;
+      });
+    incoming.dispatchEvent(new Event("load"));
+
+    // Supersede before the decode resolves — the hold keeps covering.
+    viewer.setItem({ path: "/photos/c.jpg", name: "c.jpg" }, { index: 2, total: 3 });
+    expect(hold()).toBeTruthy();
+    expect(hold().getAttribute("src")).toBe("test:///photos/a.jpg");
+
+    // The stale decode resolves — generation-guarded: no effect on the stage.
+    resolveDecode();
+    await flush();
+    expect(hold()).toBeTruthy();
+    expect(hold().getAttribute("src")).toBe("test:///photos/a.jpg");
+    expect(wrapOf(root).style.visibility).toBe("hidden"); // c is still loading
+    viewer.destroy();
+  });
+
+  // --- isBusy (the held-key throttle's query) ---------------------------------
+
+  it("isBusy reflects the in-flight load", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    expect(viewer.isBusy()).toBe(false); // nothing loaded yet
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    expect(viewer.isBusy()).toBe(true); // load in flight
+    root.querySelector(".viewer-image").dispatchEvent(new Event("load"));
+    expect(viewer.isBusy()).toBe(false); // settled
+    viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 1 });
+    expect(viewer.isBusy()).toBe(true); // next swap in flight
+    viewer.destroy();
+    expect(viewer.isBusy()).toBe(false); // destroy clears the pending state
+  });
+
+  // PT-26 regression: the decode-gated reveal window must count as busy —
+  // otherwise held-key repeats slip through it, supersede the pending reveal
+  // (generation guard) and the stage freezes on the hold while navigation
+  // races ahead invisibly ("show every image" mode).
+  it("isBusy stays true during the decode-gated reveal window", async () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 1 });
+    const incoming = root.querySelector(".viewer-image");
+    stubNatural(incoming, 800, 600);
+    let resolveDecode = null;
+    incoming.decode = () =>
+      new Promise((resolve) => {
+        resolveDecode = resolve;
+      });
+
+    incoming.dispatchEvent(new Event("load"));
+    // The load settled, but the reveal waits for the decode — the swap is not
+    // on screen yet (the hold covers the stage): still busy.
+    expect(viewer.isBusy()).toBe(true);
+    expect(wrapOf(root).style.visibility).toBe("hidden"); // not revealed yet
+
+    resolveDecode();
+    await flush();
+    // Revealed — free again.
+    expect(viewer.isBusy()).toBe(false);
+    expect(wrapOf(root).style.visibility).toBe("");
     viewer.destroy();
   });
 });

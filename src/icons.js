@@ -30,6 +30,7 @@ import chevronUpMarkup from "./assets/icons/chevron-up.svg?raw";
 import chevronDownMarkup from "./assets/icons/chevron-down.svg?raw";
 import windowMaximizeMarkup from "./assets/icons/window-maximize.svg?raw";
 import windowRestoreMarkup from "./assets/icons/window-restore.svg?raw";
+import spinnerMarkup from "./assets/icons/spinner.svg?raw";
 
 /** Name → raw SVG markup. Frozen — do not mutate at runtime. */
 export const ICONS = Object.freeze({
@@ -52,6 +53,7 @@ export const ICONS = Object.freeze({
   "chevron-down": chevronDownMarkup,
   "window-maximize": windowMaximizeMarkup,
   "window-restore": windowRestoreMarkup,
+  spinner: spinnerMarkup,
 });
 
 /**

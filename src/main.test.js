@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Mock the Tauri bridges so the full bootstrap flow runs in jsdom. The
 // mocks are self-contained factories; the drag-drop handler is captured so
@@ -10,11 +10,17 @@ vi.mock("@tauri-apps/api/core", () => {
     { path: "/photos/b.jpg", name: "b.jpg" },
     { path: "/photos/c.jpg", name: "c.jpg" },
   ];
+  // Test hook: the raw settings `get_settings` returns (mergeSettings applies
+  // the defaults/validation on top).
+  let settingsRaw = {};
   return {
     convertFileSrc: (p) => `test://${p}`,
     isTauri: () => true,
+    __setSettingsRaw: (obj) => {
+      settingsRaw = obj ?? {};
+    },
     invoke: vi.fn(async (name, args) => {
-      if (name === "get_settings") return {};
+      if (name === "get_settings") return settingsRaw;
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
       if (name === "open_images") {
@@ -102,15 +108,24 @@ vi.mock("@tauri-apps/api/window", () => {
   };
 });
 
-const { bootstrap, __getViewer, __resetOsOpenedPaths } = await import("./main.js");
+const { bootstrap, __getViewer, __resetOsOpenedPaths, __resetNavThrottle } = await import("./main.js");
 const { __getDragDropHandler } = await import("@tauri-apps/api/webview");
+
+// Settings raw reset after every test — a test that opts into non-default
+// settings (e.g. holdNavigation) can never leak into the next test. The
+// held-key throttle state (rate window, deferred repeat) resets too — its
+// timing must not leak between tests.
+afterEach(() => {
+  __setSettingsRaw({});
+  __resetNavThrottle();
+});
 const {
   __getPointerLeftHandler,
   __getPointerEnteredHandler,
   __getFileOpenedHandler,
 } = await import("@tauri-apps/api/event");
 const { open } = await import("@tauri-apps/plugin-dialog");
-const { invoke } = await import("@tauri-apps/api/core");
+const { invoke, __setSettingsRaw } = await import("@tauri-apps/api/core");
 const { __getWindowCalls } = await import("@tauri-apps/api/window");
 
 function tick(ms = 30) {
@@ -188,6 +203,110 @@ describe("bootstrap", () => {
 
     key(" ");
     expect(viewer.classList.contains("overlay-visible")).toBe(false);
+  });
+
+  // PT-26: held-key behavior per the holdNavigation setting. ---------------
+
+  it("load mode (default): held-key repeats advance at the load rate", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    // The first image's load is in flight (jsdom never fires load events on
+    // its own) — a discrete tap still navigates immediately.
+    key("ArrowRight");
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+
+    // Settle the second image's load.
+    document.querySelector(".viewer-image").dispatchEvent(new Event("load"));
+
+    // A held repeat is deferred — after the delay it navigates (the swap is
+    // free now).
+    key("ArrowRight", { repeat: true });
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3"); // not yet — deferred
+    await tick(120);
+    expect(document.querySelector(".viewer-counter").textContent).toBe("3 / 3");
+
+    // The third image's load is in flight — past the rate window, the next
+    // repeat's deferred navigation hits the busy gate and is dropped: no
+    // skip-ahead.
+    await tick(150);
+    key("ArrowRight", { repeat: true });
+    await tick(120);
+    expect(document.querySelector(".viewer-counter").textContent).toBe("3 / 3");
+
+    // Settle it and step past the rate window — the next repeat navigates
+    // (wrapping around at the end).
+    document.querySelector(".viewer-image").dispatchEvent(new Event("load"));
+    await tick(150);
+    key("ArrowRight", { repeat: true });
+    await tick(120);
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+  });
+
+  it("a repeat burst collapses to a single advance (rate window, PT-26)", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    document.querySelector(".viewer-image").dispatchEvent(new Event("load"));
+
+    // Three repeats inside one window — the deferred-navigation guard keeps
+    // a single advance pending; the burst collapses to one navigation.
+    key("ArrowRight", { repeat: true });
+    key("ArrowRight", { repeat: true });
+    key("ArrowRight", { repeat: true });
+    await tick(200);
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+  });
+
+  it("a keyup cancels a deferred repeat navigation — the release wins (PT-26)", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    // Settle the first load so the deferred navigation would be accepted.
+    document.querySelector(".viewer-image").dispatchEvent(new Event("load"));
+
+    key("ArrowRight", { repeat: true }); // schedules the deferred navigation
+    // The user releases right behind the backlog — the keyup queues behind
+    // the repeat and cancels the deferred navigation.
+    document.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+
+    await tick(200); // the defer would have fired long ago
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3"); // cancelled — nothing advanced
+  });
+
+  it("skip mode: repeats navigate (deferred + rate-limited) and the chrome shows during the hold", async () => {
+    __setSettingsRaw({ holdNavigation: "skip" });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    const viewer = document.querySelector(".viewer");
+    const chromeVisible = () => viewer.classList.contains("overlay-visible");
+
+    // A repeat navigates after the short defer — and shows the chrome.
+    key("ArrowRight", { repeat: true });
+    expect(chromeVisible()).toBe(false); // not yet — deferred
+    await tick(120);
+    expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
+    expect(chromeVisible()).toBe(true);
+
+    // Past the rate window: another repeat navigates and keeps the chrome up.
+    await tick(150);
+    key("ArrowRight", { repeat: true });
+    await tick(120);
+    expect(document.querySelector(".viewer-counter").textContent).toBe("3 / 3");
+    expect(chromeVisible()).toBe(true);
+
+    // Releasing the key hides the chrome instantly.
+    document.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true }));
+    expect(chromeVisible()).toBe(false);
+
+    // A discrete tap never shows the chrome by itself (existing behavior).
+    key("ArrowRight");
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
+    expect(chromeVisible()).toBe(false);
   });
 
   it("does not show the chrome on wheel interaction", async () => {

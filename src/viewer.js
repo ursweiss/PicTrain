@@ -6,6 +6,19 @@
 // the window when the image is larger than it. Slideshow mode always shows
 // images fitted — zoom and pan are inert there.
 //
+// Navigation never blanks the stage (PT-26): the outgoing image element is
+// moved out of the wrapper and kept visible — the "hold" — until the incoming
+// image is loaded *and* paint-ready (the reveal is decode-gated: the load
+// event can fire before WebKit has the bitmap rendered, so the hold drops
+// only when decode() resolves), so fast navigation shows the previous photo
+// instead of a black flash. A small prefetch pool (the immediate neighbors,
+// resolved through the same URL converter) makes navigating to a prefetched
+// image an instant element promotion, and warms the HEIC transcode cache. A
+// single loading spinner appears only when a load takes longer than
+// SPINNER_DELAY_MS — blink-fast swaps never show it — and every terminal path
+// (settle, failure, unload, supersede, destroy) clears it, so it can never
+// get stuck.
+//
 // The DOM-heavy parts live in `createViewer`; the pure helpers (fitScale,
 // effectiveFitScale, maxRenderedScale, maxZoomFor, clampZoom, zoomIn,
 // zoomOut, clampPan, anchoredPan) are exported so they can be unit-tested
@@ -28,6 +41,20 @@ export const MAX_ZOOM_PERCENT = 16;
 // PT-12). The rendered scale is additionally capped so no axis of the rendered
 // image ever crosses this layer size, at any device pixel ratio.
 export const MAX_RENDERED_LAYER_PX = 8192;
+
+// PT-26: the loading spinner only appears when an image takes longer than
+// this to load — a blink-fast swap never shows it. One spinner element, one
+// timer; every terminal path (settle, failure, unload, supersede, destroy)
+// clears both, so the spinner can never get stuck.
+export const SPINNER_DELAY_MS = 400;
+
+// PT-26: the prefetch pool is bounded — the immediate neighbors (next + prev).
+const MAX_PREFETCH_ENTRIES = 2;
+
+// PT-26 follow-up: the decode-gated reveal safety valve — if decode() never
+// resolves (pathological), reveal anyway after this long, so the stage can
+// never wedge with a stuck spinner and a permanently held image.
+const DECODE_FALLBACK_MS = 3000;
 
 // Tolerance (±) used to judge whether the image is at one of the two anchor
 // zoom levels (fit / original). Rendered scale: ±1% of 100% counts as the
@@ -195,8 +222,10 @@ export async function toggleFullscreen() {
  * - `onUnload`: called when the home (unload) button is clicked.
  * - `transition`: the slideshow transition applied when the image changes in
  *   slideshow mode ("simple", "fade" or "slide" — anything else falls back to
- *   "simple"). Transitions only animate in slideshow mode; browsing
- *   navigation keeps the instant swap.
+ *   "simple"). Transitions only animate in slideshow mode; browsing navigation
+ *   swaps without animation. In both modes the outgoing image stays on screen
+ *   until the incoming one has loaded (PT-26 hold-last-frame), so navigation
+ *   never blanks the stage.
  * - `transitionDurationMs`: the transition duration in milliseconds (default
  *   500). The transition is excluded from the slideshow interval — the engine
  *   schedules the next slide `interval + duration` after the previous tick.
@@ -204,8 +233,15 @@ export async function toggleFullscreen() {
  *   when it is inside the window (falling back to stage center otherwise), or
  *   always on the stage center. Ignored while in slideshow mode — slideshow
  *   always shows images fitted, so zoom and pan are inert there.
+ * - `getNeighborPaths`: called with the settled item after each successful
+ *   load; returns the paths to prefetch (the immediate neighbors). PT-26: the
+ *   viewer resolves them through `toUrl` (warming the HEIC transcode cache)
+ *   and loads them into a small pool — navigating to a pooled image promotes
+ *   it directly, with no fetch wait. Prefetch only runs when the viewer has
+ *   settled, so a fast fling never triggers a per-skipped-image transcode.
+ *   Omit to disable prefetching.
  */
-export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500, zoomAnchor: initialZoomAnchor = "mouse" } = {}) {
+export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500, zoomAnchor: initialZoomAnchor = "mouse", getNeighborPaths = null } = {}) {
   if (!root) throw new Error("Missing viewer root element");
 
   const converter = toUrl ?? defaultToUrl;
@@ -239,12 +275,17 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       </div>
       <button class="viewer-arrow viewer-arrow-prev" type="button" aria-label="Previous image" title="Previous (ArrowLeft)">${icon("prev")}</button>
       <button class="viewer-arrow viewer-arrow-next" type="button" aria-label="Next image" title="Next (ArrowRight)">${icon("next")}</button>
+      <div class="viewer-preload" aria-hidden="true"></div>
+      <div class="viewer-loading" aria-hidden="true">${icon("spinner")}</div>
     </div>
   `;
 
   const stage = root.querySelector(".viewer-stage");
   const wrap = root.querySelector(".viewer-image-wrap");
-  const img = root.querySelector(".viewer-image");
+  // The wrapper image element churns across swaps (PT-26 hold-last-frame):
+  // the displayed element moves out to the hold role and a fresh element
+  // takes the slot — hence `let`.
+  let img = root.querySelector(".viewer-image");
   const counter = root.querySelector(".viewer-counter");
   const name = root.querySelector(".viewer-name");
   const prevBtn = root.querySelector(".viewer-arrow-prev");
@@ -268,7 +309,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   let dragging = null;
   // Set after a real drag so the trailing double-click does not reset zoom.
   let suppressNextDblClick = false;
-  // The last rendered geometry of the current image (used for the exit clone).
+  // The last rendered geometry of the current image (used for the hold element).
   let lastRendered = null;
 
   let zoom = 1;
@@ -277,24 +318,52 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   let transitionMode = TRANSITION_MODES.includes(transition) ? transition : "simple";
   let transitionDurationMs =
     Number.isFinite(initialTransitionDurationMs) && initialTransitionDurationMs >= 0 ? initialTransitionDurationMs : 500;
-  // Set while an animated swap is in flight; consumed by the img load handler.
-  let pendingSwap = null;
-  // The leaving image (a stacked clone of the old image) and its cleanup timer.
-  let exitImg = null;
+
+  // PT-26 — hold-last-frame swap state:
+  // `pending` is the in-flight item change (null when settled); `holdEl` is
+  // the outgoing image element, moved out of the wrapper and kept visible
+  // until the incoming image has loaded — navigation never blanks the stage.
+  // `imgReady` tracks whether the wrapper's image is fully loaded (settled).
+  let pending = null; // { generation, animate, direction }
+  let pendingItem = null; // the item being loaded (drives the prefetch on settle)
+  let holdEl = null; // the displayed outgoing image (a stage child)
+  let imgReady = false; // the wrapper image shows a settled image
+  // A decode-gated reveal is in flight: the load settled, but the swap is not
+  // on screen yet (the hold still covers the stage). isBusy() counts this too,
+  // so held-key repeats cannot slip through the window and supersede the
+  // reveal before it runs (PT-26).
+  let revealPending = false;
+  let currentItem = null; // the settled item (drives the neighbor prefetch)
+  let currentItemPath = null; // the path of the current item (item-change checks, prefetch dedupe)
+  // The last navigation direction ("next" | "prev" | null) — drives the
+  // direction-aware prefetch depth (look 2 ahead while holding a direction).
+  let lastDirection = null;
+
+  // PT-26 — the loading spinner: one element, one timer (see SPINNER_DELAY_MS).
+  const spinnerEl = root.querySelector(".viewer-loading");
+  let spinnerTimer = null;
+
+  // PT-26 — neighbor prefetch pool: path → { el, complete, adopted } (bounded
+  // FIFO). The elements live in the offscreen preload container.
+  const preloadBox = root.querySelector(".viewer-preload");
+  const pool = new Map();
+
+  // The leaving image (the hold element once it starts animating out) and its
+  // cleanup timer.
   let exitTimer = null;
   // The full-size URL of the current item (always — there is no preview pipeline).
-  let currentItemPath = null;
   let currentFullUrl = null;
   let loadGeneration = 0;
 
-  function clearExitImg() {
+  // The initial wrapper image gets the same load/error wiring as any element
+  // that takes the slot (the handlers are bound to the element — see
+  // attachImageHandlers).
+  attachImageHandlers(img);
+
+  function clearExitTimer() {
     if (exitTimer !== null) {
       clearTimeout(exitTimer);
       exitTimer = null;
-    }
-    if (exitImg) {
-      exitImg.remove();
-      exitImg = null;
     }
   }
 
@@ -393,52 +462,345 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     updateZoomPercent();
   }
 
-  img.addEventListener("load", () => {
-    // The loaded image always teaches its original size (it is the full-size
-    // source — there is no downscaled preview anymore).
-    if (img.getAttribute("src") === currentFullUrl && currentFullUrl) {
-      natural = { width: img.naturalWidth, height: img.naturalHeight };
+  // --- Swap machinery (PT-26 hold-last-frame) --------------------------------
+
+  // Creates an image element for the wrapper slot. The load/error handlers
+  // are bound to the element: when it later leaves the wrapper slot (it
+  // becomes the hold, or is superseded), its handlers go inert (`el !== img`)
+  // instead of acting on a stale swap.
+  function createImageEl() {
+    const el = document.createElement("img");
+    el.className = "viewer-image";
+    el.alt = "";
+    el.draggable = false;
+    attachImageHandlers(el);
+    return el;
+  }
+
+  function attachImageHandlers(el) {
+    el.addEventListener("load", () => {
+      if (el !== img) return; // the element left the wrapper slot — not ours
+      onImageLoad(el);
+    });
+    el.addEventListener("error", () => {
+      if (el !== img) return;
+      onImageError(el);
+    });
+  }
+
+  function onImageLoad(el) {
+    if (!pending || pending.generation !== loadGeneration) {
+      // A stray/reload event on a settled image (same URL, re-decoded): keep
+      // the natural size in sync and re-render — never completes a swap.
+      if (currentFullUrl && el.getAttribute("src") === currentFullUrl) {
+        natural = { width: el.naturalWidth, height: el.naturalHeight };
+      }
+      render();
+      return;
     }
-    render();
-    if (pendingSwap && pendingSwap.generation === loadGeneration) {
-      pendingSwap = null;
-      // The new image is ready — reveal it (the base transition runs from
-      // the snapped entry state) and let the leaving image fade/slide out.
-      void img.offsetWidth; // force a reflow so the snap is applied first
-      img.classList.remove("is-entering");
-      if (exitImg) exitImg.classList.add("is-leaving");
-      // Remove the leaving image once the animation has run.
+    completeSwap();
+  }
+
+  function onImageError() {
+    // The image failed — the held image (if any) stays on screen: a failed
+    // load never blanks the stage and never breaks navigation (PT-26).
+    failFullUrlLoad();
+  }
+
+  // The incoming image has loaded (or was promoted from the prefetch pool):
+  // reveal it, release the hold, stop the spinner and warm the neighbors.
+  // The reveal is decode-gated (PT-26 follow-up): the load event can fire
+  // before WebKit has the bitmap paint-ready — revealing the wrapper and
+  // dropping the hold in that moment exposes an unpainted (black) frame.
+  // decode() resolves when the image is ready for the renderer, so the hold
+  // (and the spinner) stay until then — the stage switches exactly once, and
+  // only when the new image can actually be shown. A superseded view skips
+  // the reveal entirely (the current swap owns the stage now).
+  function completeSwap() {
+    const { animate } = pending;
+    const generation = pending.generation;
+    pending = null;
+    currentItem = pendingItem;
+    pendingItem = null;
+    schedulePrefetch();
+
+    let revealed = false;
+    const reveal = () => {
+      if (revealed || generation !== loadGeneration) return;
+      revealed = true;
+      revealPending = false; // the swap is on screen — isBusy goes false
+      imgReady = true;
+      natural = { width: img.naturalWidth, height: img.naturalHeight };
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+      render();
+      if (img.classList.contains("is-entering")) {
+        void img.offsetWidth; // force a reflow so the snapped entry state applies first
+        img.classList.remove("is-entering");
+      }
+      releaseHold(animate);
+      stopSpinner();
+    };
+    if (typeof img.decode === "function") {
+      // The reveal waits for the decode — the swap is not on screen yet, so
+      // isBusy stays true until the reveal runs (held-key repeats must not
+      // slip through the window and supersede it).
+      revealPending = true;
+      // Safety: a decode that never resolves must not wedge the stage —
+      // reveal anyway after a generous fallback (a brief gap beats a stuck
+      // spinner and a permanently held image).
+      let fallback = null;
+      const settle = () => {
+        if (fallback !== null) clearTimeout(fallback);
+        reveal();
+      };
+      fallback = setTimeout(settle, DECODE_FALLBACK_MS);
+      img.decode().then(settle, settle);
+    } else {
+      reveal(); // no decode support (jsdom) — the immediate reveal
+    }
+  }
+
+  // Releases the held outgoing image: animated mode fades/slides it out for
+  // the transition duration; browsing mode removes it right away.
+  function releaseHold(animate) {
+    if (!holdEl) return;
+    if (animate) {
+      holdEl.classList.add("is-leaving");
       exitTimer = setTimeout(() => {
-        if (exitImg) {
-          exitImg.remove();
-          exitImg = null;
+        if (holdEl) {
+          holdEl.remove();
+          holdEl = null;
         }
         exitTimer = null;
       }, transitionDurationMs + 50);
+    } else {
+      holdEl.remove();
+      holdEl = null;
     }
-  });
+  }
 
-  img.addEventListener("error", () => {
-    natural = { width: 0, height: 0 };
-    // The new image failed — drop the leaving image and reveal the main img.
-    pendingSwap = null;
-    clearExitImg();
-    img.classList.remove("is-entering");
-    render(); // natural size is gone — hide the wrapper until a new image loads
-    if (onError) onError(img.alt || "image");
-  });
+  // Moves the currently displayed image out of the wrapper — it becomes the
+  // hold that covers the stage while the incoming image loads (PT-26). The
+  // element itself is reused: it is already loaded, so there is no refetch
+  // and no blank frame (unlike a fresh clone of the old URL). A fresh image
+  // element takes the wrapper slot for the incoming target.
+  function moveDisplayedToHold() {
+    clearExitTimer(); // a running exit animation ends — its element may become the hold
+    if (imgReady && img.getAttribute("src")) {
+      // The wrapper image is displaying — supersede any stale hold element
+      // (mid-exit from an interrupted transition) with it.
+      if (holdEl) holdEl.remove();
+      holdEl = img;
+      const geometry = lastRendered ? { ...lastRendered } : null;
+      holdEl.classList.remove("viewer-image");
+      holdEl.classList.add("viewer-image-exit");
+      // The outgoing element must not keep any entry state from a swap that
+      // never completed (PT-8: stale transition state must never leak).
+      holdEl.classList.remove("is-entering");
+      holdEl.style.removeProperty("--slide-enter");
+      holdEl.style.removeProperty("--enter-opacity");
+      holdEl.style.removeProperty("--slide-exit");
+      holdEl.style.removeProperty("--exit-opacity");
+      holdEl.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
+      if (geometry) {
+        holdEl.style.left = `${geometry.left}px`;
+        holdEl.style.top = `${geometry.top}px`;
+        holdEl.style.width = `${geometry.width}px`;
+        holdEl.style.height = `${geometry.height}px`;
+      }
+      stage.insertBefore(holdEl, wrap);
+      img = createImageEl();
+      wrap.appendChild(img);
+      imgReady = false;
+      return;
+    }
+    if (holdEl) {
+      // A hold already covers the stage (a previous swap still in flight, or
+      // a failed load): keep displaying it; snap a mid-exit hold back to
+      // fully visible and drop its stale exit state (PT-8).
+      holdEl.classList.remove("is-leaving");
+      holdEl.style.removeProperty("--slide-exit");
+      holdEl.style.removeProperty("--exit-opacity");
+      holdEl.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
+      return;
+    }
+    // Nothing displayed (first load / after unload): the wrapper image is
+    // reused as-is for the incoming target.
+    imgReady = false;
+  }
 
-  // Surfaces a failed full-size load (an async `toUrl` resolution returned
-  // null or rejected — PT-23) exactly like an img error event would, and
-  // clears any pending swap so a slideshow transition cannot hang.
+  // Applies the incoming element's swap state: the snapped entry state for an
+  // animated slideshow swap (revealed on load), or a clean slate for
+  // browsing/simple swaps. Running on the target element at item-change time
+  // keeps stale transition state impossible (PT-8).
+  function applySwapState(el, { animate, direction }) {
+    el.classList.remove("is-entering");
+    el.style.removeProperty("--slide-enter");
+    el.style.removeProperty("--enter-opacity");
+    el.style.removeProperty("--transition-duration");
+    if (!animate) return;
+    el.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
+    el.classList.add("is-entering");
+    if (transitionMode === "slide") {
+      const distance = slideDistance();
+      el.style.setProperty("--slide-enter", direction === "prev" ? `${-distance}px` : `${distance}px`);
+      // The slide is a pure translation — no fade.
+      el.style.setProperty("--enter-opacity", "1");
+    }
+  }
+
+  // Surfaces a failed full-size load (a null/rejected `toUrl` resolution or a
+  // broken image — PT-23/PT-26). Whatever is on screen stays: a failed load
+  // never blanks the stage and never breaks navigation.
   function failFullUrlLoad() {
+    pending = null;
+    pendingItem = null;
+    stopSpinner();
     currentFullUrl = null;
-    natural = { width: 0, height: 0 };
-    pendingSwap = null;
-    clearExitImg();
     img.classList.remove("is-entering");
-    render(); // natural size is gone — hide the wrapper until a new image loads
+    img.style.removeProperty("--slide-enter");
+    img.style.removeProperty("--enter-opacity");
+    if (holdEl || !imgReady) {
+      // The failed target took over the wrapper (a broken image after the
+      // hold moved out) or nothing was displaying: hide the wrapper — the
+      // hold (if any) still covers the stage.
+      imgReady = false;
+      natural = { width: 0, height: 0 };
+      render();
+    }
+    // else: a resolver failure before the target was placed — the wrapper
+    // still displays the settled outgoing image; leave it untouched.
     if (onError) onError(img.alt || "image");
+  }
+
+  // --- Loading spinner (PT-26) ------------------------------------------------
+
+  function startSpinnerTimer() {
+    stopSpinnerTimer();
+    spinnerTimer = setTimeout(() => {
+      spinnerTimer = null;
+      spinnerEl.classList.add("is-visible");
+      spinnerEl.setAttribute("aria-hidden", "false");
+    }, SPINNER_DELAY_MS);
+  }
+
+  function stopSpinnerTimer() {
+    if (spinnerTimer !== null) {
+      clearTimeout(spinnerTimer);
+      spinnerTimer = null;
+    }
+  }
+
+  function stopSpinner() {
+    stopSpinnerTimer();
+    spinnerEl.classList.remove("is-visible");
+    spinnerEl.setAttribute("aria-hidden", "true");
+  }
+
+  // --- Neighbor prefetch (PT-26) ----------------------------------------------
+
+  // True while a swap is replacing a displayed image — zoom/pan are frozen
+  // then (they would act on the dying image and be reset anyway). A first
+  // load with nothing displayed is not frozen (there is no displayed image
+  // to protect — the legacy behavior applies).
+  function swapPending() {
+    return pending !== null && (imgReady || holdEl !== null);
+  }
+
+  // After each settled image, the prefetch paths are resolved and loaded into
+  // the pool. Navigating to a pooled image promotes it directly — the asset
+  // protocol is not webview-cacheable, so the pool is the only way a prefetch
+  // can make a swap instant. For HEIC the resolution also warms the backend
+  // transcode cache — the expensive part. The callback receives the settled
+  // item and the last navigation direction, so the caller can look 2 ahead
+  // while a direction is being held (the target is then fully warm — fetched
+  // and decoded — before it is needed). Pool elements get their decode warm-
+  // up fired at load time (see prefetchPath), overlapping the decode with
+  // the current image's display time. Prefetch runs only when the viewer has
+  // settled: during a fast fling nothing settles, so no per-skipped-image
+  // transcode storm.
+  function schedulePrefetch() {
+    if (typeof getNeighborPaths !== "function" || !currentItem) return;
+    let paths;
+    try {
+      paths = getNeighborPaths(currentItem, lastDirection);
+    } catch {
+      return; // the caller's problem must never break the viewer
+    }
+    if (!Array.isArray(paths)) return;
+    const generation = loadGeneration;
+    for (const path of paths) {
+      if (!path || typeof path !== "string") continue;
+      if (path === currentItemPath) continue;
+      if (pool.has(path)) continue; // complete or in flight
+      while (pool.size >= MAX_PREFETCH_ENTRIES) evictOldest();
+      prefetchPath(path, generation);
+    }
+  }
+
+  function prefetchPath(path, generation) {
+    const entry = { el: null, complete: false, adopted: false };
+    pool.set(path, entry);
+    const resolved = converter(path);
+    Promise.resolve(resolved).then(
+      (url) => {
+        // Superseded by a newer view, or the entry was consumed (adopted /
+        // promoted) — never touch the element again.
+        if (generation !== loadGeneration || pool.get(path) !== entry || entry.adopted) return;
+        if (!url) {
+          dropPoolEntry(path, entry);
+          return;
+        }
+        const el = document.createElement("img");
+        el.className = "viewer-preload-image";
+        el.alt = "";
+        el.draggable = false;
+        el.addEventListener("load", () => {
+          if (entry.adopted) return; // promoted into the wrapper — the swap handlers own it now
+          if (generation !== loadGeneration || pool.get(path) !== entry) {
+            dropPoolEntry(path, entry); // superseded or consumed — never touch it again
+            return;
+          }
+          entry.complete = true;
+          // Decode warm-up: decode in the background now, while the current
+          // image is still on screen — a promotion later finds the bitmap
+          // ready and the decode-gated reveal resolves instantly instead of
+          // paying the full decode at promotion time. Fire-and-forget: a
+          // rejection (or no decode support) simply leaves the promotion to
+          // decode on demand. Memory: the decoded bitmap is held for the
+          // pooled element — bounded by the pool cap, freed on eviction and
+          // destroy.
+          if (typeof el.decode === "function") {
+            el.decode().catch(() => {});
+          }
+        });
+        el.addEventListener("error", () => {
+          if (entry.adopted) return;
+          dropPoolEntry(path, entry);
+        });
+        preloadBox.appendChild(el);
+        entry.el = el;
+        el.src = url;
+      },
+      () => dropPoolEntry(path, entry),
+    );
+  }
+
+  function dropPoolEntry(path, entry) {
+    if (pool.get(path) === entry) pool.delete(path);
+    if (entry.el && !entry.adopted) {
+      entry.el.remove();
+    }
+    entry.el = null;
+    entry.complete = false;
+  }
+
+  function evictOldest() {
+    const oldest = pool.keys().next();
+    if (oldest.done) return;
+    dropPoolEntry(oldest.value, pool.get(oldest.value));
   }
 
   function setZoom(z) {
@@ -450,6 +812,9 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       render();
       return zoom;
     }
+    // PT-26: frozen while a swap is replacing a displayed image — the zoom
+    // would act on the dying image and be reset when the new one lands.
+    if (swapPending()) return zoom;
     const next = clampZoom(z, currentMaxZoom());
     if (natural.width && natural.height && next !== zoom) {
       const rect = stage.getBoundingClientRect();
@@ -525,7 +890,10 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
    */
   function slideDistance() {
     const stageWidth = stage.clientWidth || stage.getBoundingClientRect().width || 0;
-    const imgWidth = img.clientWidth || 0;
+    // The outgoing image's rendered width decides the travel distance — once
+    // the swap started the hold element carries it (the incoming element is
+    // not laid out yet).
+    const imgWidth = holdEl ? holdEl.clientWidth || 0 : img.clientWidth || 0;
     return Math.round((stageWidth + imgWidth) / 2);
   }
 
@@ -544,98 +912,58 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       return item;
     }
 
-    // Capture the leaving image's rendered geometry before the reset (the exit
-    // clone is positioned from it — in fit mode this is simply the contain size).
-    const prevGeometry = lastRendered ? { ...lastRendered } : null;
-    natural = { width: 0, height: 0 };
-    zoom = 1;
-    panX = 0;
-    panY = 0;
-    currentItemPath = item ? item.path : null;
-    currentFullUrl = null; // (re)set below — sync immediately, async on resolution
-
     const generation = ++loadGeneration;
-    // Animate the swap only when the item actually changed, we are in
-    // slideshow mode, the transition is animated ("fade" / "slide") and the
-    // duration is positive. The leaving image (a stacked clone of the old
-    // image) fades/slides out while the new image fades/slides in on load.
+    pendingItem = item;
+    // A new item change supersedes any pending reveal — the new swap manages
+    // its own reveal state (the stale one is generation-guarded anyway).
+    revealPending = false;
+
+    // The unload path: everything down, immediately.
+    if (!item) {
+      pending = null;
+      pendingItem = null;
+      currentItem = null;
+      currentItemPath = null;
+      lastDirection = null;
+      clearExitTimer();
+      if (holdEl) {
+        holdEl.remove();
+        holdEl = null;
+      }
+      stopSpinner();
+      imgReady = false;
+      img.removeAttribute("src");
+      currentFullUrl = null;
+      natural = { width: 0, height: 0 };
+      zoom = 1;
+      panX = 0;
+      panY = 0;
+      render();
+      return item;
+    }
+
+    currentItemPath = item.path;
+    lastDirection = direction; // drives the direction-aware prefetch depth
+
+    // Animate the swap only when we are in slideshow mode, the transition is
+    // animated ("fade" / "slide") and the duration is positive. The held
+    // outgoing image fades/slides out once the incoming image loads.
     const animate =
-      itemChanged &&
-      Boolean(item) &&
       isSlideshow &&
       (transitionMode === "fade" || transitionMode === "slide") &&
       transitionDurationMs > 0;
-    if (animate) {
-      const exitSrc = img.getAttribute("src");
-      clearExitImg();
-      if (exitSrc) {
-        const exit = document.createElement("img");
-        exit.className = "viewer-image-exit";
-        exit.alt = "";
-        exit.draggable = false;
-        exit.src = exitSrc;
-        // Match the leaving image's layout (the wrapper carries position+size —
-        // copy it so the clone sits exactly where the old image was).
-        if (prevGeometry) {
-          exit.style.left = `${prevGeometry.left}px`;
-          exit.style.top = `${prevGeometry.top}px`;
-          exit.style.width = `${prevGeometry.width}px`;
-          exit.style.height = `${prevGeometry.height}px`;
-        }
-        exit.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
-        // The leaving image travels the same distance as the new one:
-        // it slides out to the edge (next → left) and the new one slides in
-        // from the opposite edge, pushing it off.
-        if (transitionMode === "slide") {
-          const distance = slideDistance();
-          exit.style.setProperty("--slide-exit", direction === "prev" ? `${distance}px` : `${-distance}px`);
-          // The slide is a pure translation — no fade.
-          exit.style.setProperty("--exit-opacity", "1");
-        }
-        stage.insertBefore(exit, wrap);
-        exitImg = exit;
-      }
-      // The entry state is re-derived on every swap — clear any slide
-      // properties left over from a previous slide swap first. Otherwise a
-      // slide → fade switch would keep the stale --slide-enter/--enter-opacity
-      // values on the img and the new image would still slide in at full
-      // opacity instead of fading in (PT-8).
-      img.style.removeProperty("--slide-enter");
-      img.style.removeProperty("--enter-opacity");
-      img.style.setProperty("--transition-duration", `${transitionDurationMs / 1000}s`);
-      img.classList.add("is-entering");
-      if (transitionMode === "slide") {
-        // The new image enters from the edge — it starts just outside the
-        // stage (next → right, prev → left) and slides to its resting spot.
-        const distance = slideDistance();
-        img.style.setProperty("--slide-enter", direction === "prev" ? `${-distance}px` : `${distance}px`);
-        // The slide is a pure translation — no fade.
-        img.style.setProperty("--enter-opacity", "1");
-      }
-      pendingSwap = { generation };
-    } else {
-      clearExitImg();
-      pendingSwap = null;
-      img.classList.remove("is-entering");
-      img.style.removeProperty("--slide-enter");
-      img.style.removeProperty("--enter-opacity");
-      img.style.removeProperty("--transition-duration");
-    }
+    pending = { generation, animate, direction };
+    // The spinner waits from the moment of navigation — an async HEIC
+    // resolution is part of the wait the user perceives.
+    startSpinnerTimer();
 
-    // The previous item's geometry must not leak into the new item —
-    // the exit clone (if any) already captured the leaving image's layout.
-    render(); // natural size is reset — hide the wrapper until the new image loads
-
-    if (!item) {
-      img.removeAttribute("src");
-      return item;
-    }
     // Always load the full-size image (no backend preview pipeline). A sync
-    // converter sets the src immediately; an async one (the HEIC transcode
-    // resolver, PT-23) resolves in the background — guarded by the generation
-    // so a slow resolution of an older item can never clobber the current
-    // one. A null/rejected resolution surfaces through onError.
-    img.removeAttribute("src"); // cancel any in-flight load of the previous item
+    // converter prepares the target right away; an async one (the HEIC
+    // transcode resolver, PT-23) resolves in the background — guarded by the
+    // generation so a slow resolution of an older item can never clobber the
+    // current one. Until the target is ready and loaded the outgoing image
+    // keeps displaying — the stage never blanks (PT-26). A null/rejected
+    // resolution surfaces through onError.
     const resolved = converter(item.path);
     if (resolved && typeof resolved.then === "function") {
       resolved.then(
@@ -645,20 +973,79 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
             failFullUrlLoad();
             return;
           }
-          currentFullUrl = url;
-          img.src = url;
+          prepareTarget(url, item);
         },
         () => {
           if (generation === loadGeneration) failFullUrlLoad();
         },
       );
     } else if (resolved) {
-      currentFullUrl = resolved;
-      img.src = resolved;
+      prepareTarget(resolved, item);
     } else {
       failFullUrlLoad();
     }
     return item;
+  }
+
+  // The pending item's URL is ready: place the incoming image — promote a
+  // prefetched copy (instant), adopt an in-flight prefetch, or use the
+  // wrapper slot — hide the wrapper behind the hold, then either complete
+  // the swap right away (a prefetched copy is already loaded) or start the
+  // load.
+  function prepareTarget(url, item) {
+    if (!pending || !pendingItem) return; // superseded between resolution and now — defensive
+    currentFullUrl = url;
+
+    // A prefetched copy of the target: promote it (complete) or adopt its
+    // in-flight element — never fetch the same image twice.
+    const pooled = pool.get(item.path);
+    let targetEl = null;
+    let instant = false;
+    if (pooled && pooled.el && pooled.el.getAttribute("src") === url) {
+      pooled.adopted = true;
+      pool.delete(item.path);
+      targetEl = pooled.el;
+      instant = pooled.complete;
+    } else if (pooled) {
+      // Complete but for a stale URL (the source changed under the cache
+      // key) — it can never match again; drop it.
+      dropPoolEntry(item.path, pooled);
+    }
+
+    moveDisplayedToHold();
+
+    // The exit side of an animated slide swap: the held image slides out to
+    // the edge (next → left, prev → right) — a pure translation, no fade.
+    if (pending.animate && transitionMode === "slide" && holdEl) {
+      const distance = slideDistance();
+      holdEl.style.setProperty("--slide-exit", pending.direction === "prev" ? `${distance}px` : `${-distance}px`);
+      holdEl.style.setProperty("--exit-opacity", "1");
+    }
+
+    if (targetEl) {
+      // The pooled element becomes the wrapper image and takes the slot.
+      targetEl.classList.remove("viewer-preload-image");
+      targetEl.classList.add("viewer-image");
+      attachImageHandlers(targetEl);
+      wrap.replaceChild(targetEl, img);
+      img = targetEl;
+    }
+
+    img.alt = item.name ?? "";
+    natural = { width: 0, height: 0 };
+    zoom = 1;
+    panX = 0;
+    panY = 0;
+    render(); // hide the wrapper — the hold (if any) covers the stage
+    applySwapState(img, pending);
+
+    if (instant) {
+      completeSwap(); // the prefetched copy is loaded — no wait
+      return;
+    }
+    if (img.getAttribute("src") !== url) {
+      img.src = url; // (re)start the load — the hold covers the stage meanwhile
+    }
   }
 
   // Updates the slideshow flag (no UI of its own: the browsing footer has no
@@ -729,7 +1116,8 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // clamped by render(), so the edge constraint always holds; inert while in
   // slideshow mode (images are fitted there). Returns the clamped pan.
   function panBy(dx, dy) {
-    if (isSlideshow || !natural.width || !natural.height) return { x: panX, y: panY };
+    // PT-26: also frozen while a swap is replacing a displayed image.
+    if (isSlideshow || swapPending() || !natural.width || !natural.height) return { x: panX, y: panY };
     const ddx = Number(dx);
     const ddy = Number(dy);
     panX += Number.isFinite(ddx) ? ddx : 0;
@@ -756,7 +1144,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
 
   // Drag-pan on the image (only while it can actually be panned).
   function onDragStart(e) {
-    if (isSlideshow || !natural.width || !natural.height) return;
+    if (isSlideshow || swapPending() || !natural.width || !natural.height) return;
     if (e.pointerType === "mouse" && e.button !== 0) return; // left button only (mouse)
     if (!stage.classList.contains("can-pan")) return; // nothing to pan
     e.preventDefault();
@@ -821,8 +1209,16 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     dragging = null;
     stage.classList.remove("is-panning");
     suppressNextDblClick = false;
-    pendingSwap = null;
-    clearExitImg();
+    pending = null;
+    pendingItem = null;
+    revealPending = false;
+    clearExitTimer();
+    if (holdEl) {
+      holdEl.remove();
+      holdEl = null;
+    }
+    stopSpinner();
+    for (const [path, entry] of pool) dropPoolEntry(path, entry);
     loadGeneration++; // invalidate any in-flight transitions/loads from a previous item
   }
 
@@ -840,6 +1236,15 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     toggleZoomLevel,
     toggleFullscreen: handleToggleFullscreen,
     getZoom: () => zoom,
+    /**
+     * True while a swap is in flight — either a load/resolve is pending, or
+     * the load settled and the decode-gated reveal is still waiting (the
+     * swap is not on screen yet; the hold still covers the stage). PT-26:
+     * the held-key throttle (main.js, "load" mode) drops repeat events while
+     * this is true, so navigation advances at the rate images load — repeats
+     * must not slip through the decode window and supersede the reveal.
+     */
+    isBusy: () => pending !== null || revealPending,
     panBy,
     getPan: () => ({ x: panX, y: panY }),
     setZoomAnchor,

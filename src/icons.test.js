@@ -20,6 +20,7 @@ describe("ICONS", () => {
       "plus",
       "prev",
       "settings",
+      "spinner",
       "system",
       "window-maximize",
       "window-restore",

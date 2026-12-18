@@ -21,6 +21,7 @@ describe("DEFAULT_SETTINGS", () => {
     expect(DEFAULT_SETTINGS.theme).toBe("system");
     expect(DEFAULT_SETTINGS.highlightColor).toBe("#d97706");
     expect(DEFAULT_SETTINGS.mouseWheelFunction).toBe("next-previous");
+    expect(DEFAULT_SETTINGS.holdNavigation).toBe("load");
     expect(DEFAULT_SETTINGS.restoreWindowSizePosition).toBe(true);
     expect(DEFAULT_SETTINGS.hideOverlayAfterSeconds).toBe(2);
     expect(DEFAULT_SETTINGS.holdOverlayWhileHovered).toBe(true);
@@ -38,6 +39,16 @@ describe("DEFAULT_SETTINGS", () => {
       // Full-size HEIC transcode cache (PT-23) — same default limits.
       full: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
     });
+  });
+});
+
+describe("holdNavigation validation (PT-26)", () => {
+  it("defaults to 'load' and keeps valid values, falling back for invalid ones", () => {
+    expect(mergeSettings().holdNavigation).toBe("load");
+    expect(mergeSettings({ holdNavigation: "skip" }).holdNavigation).toBe("skip");
+    expect(mergeSettings({ holdNavigation: "load" }).holdNavigation).toBe("load");
+    expect(mergeSettings({ holdNavigation: "turbo" }).holdNavigation).toBe("load");
+    expect(mergeSettings({ holdNavigation: 42 }).holdNavigation).toBe("load");
   });
 });
 
