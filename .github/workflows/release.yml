@@ -52,7 +52,10 @@ jobs:
       # Runs BEFORE tauri-action consumes the tag: fail fast when the tag
       # does not match the app version (versions live in three files — the
       # release procedure documents the bump; PT-8 §5.1 / D7).
+      # shell: bash is explicit — the windows runner defaults to pwsh and
+      # the guard is bash (Phase 2 finding F4: pwsh ParserError).
       - name: Verify tag matches app version
+        shell: bash
         run: |
           conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
           tag="${GITHUB_REF_NAME#v}"
@@ -102,12 +105,18 @@ jobs:
       - name: Attach pacman source package to the release
         # tauri-action does not detect pacman bundles — remove this step
         # if that ever changes (PT-8 §3.3 / D2).
+        # The tarball contains only the staged `data/` tree — PKGBUILD and
+        # SRCINFO are separate files (verified from the PT-7 build).
+        # .SRCINFO is uploaded as "SRCINFO": leading-dot asset names get
+        # mangled by the release-upload path (first v0.1.0 attempt: the
+        # asset landed as "default.SRCINFO" — Phase 2 finding F5).
         if: matrix.platform == 'ubuntu-22.04'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" \
-            src-tauri/target/release/bundle/pacman/PKGBUILD \
-            src-tauri/target/release/bundle/pacman/.SRCINFO \
-            src-tauri/target/release/bundle/pacman/*.tar.gz \
-            --clobber
+          pacman_dir=src-tauri/target/release/bundle/pacman
+          stage=$(mktemp -d)
+          cp "$pacman_dir/PKGBUILD" "$stage/"
+          cp "$pacman_dir/.SRCINFO" "$stage/SRCINFO"
+          cp "$pacman_dir"/*.tar.gz "$stage/"
+          gh release upload "$GITHUB_REF_NAME" "$stage"/* --clobber
