@@ -6,6 +6,11 @@ tmp/
 target/
 src-tauri/target/
 
+# Tauri-generated capability/ACL schemas — tauri-build rewrites them on every
+# build (content depends on the compiled plugin/feature set), so tracking them
+# only creates churn. The official create-tauri-app template ignores them too.
+src-tauri/gen/schemas/
+
 # Node
 node_modules/
 dist/
