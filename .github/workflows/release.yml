@@ -1,10 +1,16 @@
 # PicTrain release builds (PT-8 §4.3).
-# Triggered by pushing a tag (v*) — builds all platforms, creates a DRAFT
-# GitHub Release and uploads every bundle. Manual publish: review the
-# assets, then publish (PT-8 D1).
+# Triggered by pushing a tag (v*) — builds all platforms into ONE draft
+# GitHub Release. Manual publish: review the assets, then publish (D1).
+#
+# Release creation is serialized in a dedicated create-release job:
+# tauri-action's per-job find-or-create races when matrix jobs finish
+# nearly simultaneously (tauri-action#914 — duplicate releases for the
+# same tag split the assets; Phase 2 finding F6, observed 2026-12-18
+# between the two macOS jobs finishing ~2s apart). The create job makes
+# (or reuses) the draft release once; the matrix uploads via releaseId.
 #
 # Hardening notes (PT-8 §4.7):
-# - deny-all permissions at the top level; the job grants its minimum
+# - deny-all permissions at the top level; every job grants its minimum
 # - every `uses:` is SHA-pinned with a version comment; Dependabot keeps
 #   the pins current (.github/dependabot.yml)
 # - no ${{ }} inside any run: block — shell interpolation uses env vars
@@ -17,10 +23,59 @@ on:
 permissions: {}
 
 jobs:
+  create-release:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create/find the release (the only scope used here)
+    outputs:
+      release-id: ${{ steps.prepare.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no step pushes via the checkout token
+
+      # The guard runs ONCE here (not in the matrix): a mismatched tag
+      # fails fast in ~30s and the build jobs are skipped via `needs`.
+      # jq is preinstalled — no node setup needed in this job.
+      - name: Verify tag matches app version
+        run: |
+          conf=$(jq -r .version src-tauri/tauri.conf.json)
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$conf" != "$tag" ]; then
+            echo "::error::Tag v$tag does not match tauri.conf.json version $conf"
+            exit 1
+          fi
+
+      - name: Create or reuse the draft release
+        id: prepare
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Match by tag across ALL releases: the /releases/tags endpoint
+          # hides drafts, so a re-run after a failed build would otherwise
+          # create a duplicate (tauri-action#914 / Phase 2 F6).
+          conf=$(jq -r .version src-tauri/tauri.conf.json)
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq "[.[] | select(.tag_name==\"$GITHUB_REF_NAME\")] | .[0].id // empty")
+          if [ -z "$id" ]; then
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$GITHUB_REF_NAME" \
+              -f name="PicTrain $conf" \
+              -f body="Unsigned build — macOS Gatekeeper and Windows SmartScreen will warn on first launch; see docs/distribution.md for details." \
+              -F draft=true \
+              --jq .id)
+            echo "Created draft release $id for $GITHUB_REF_NAME"
+          else
+            echo "Reusing existing release $id for $GITHUB_REF_NAME"
+          fi
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.label }}
+    needs: create-release
     permissions:
-      contents: write # create release + upload assets (the only scope used)
+      contents: write # upload release assets (the only scope used)
     strategy:
       fail-fast: false # one platform failing must not cancel the others
       matrix:
@@ -49,21 +104,6 @@ jobs:
           node-version: "22" # Vite 8 requires >=22.12
           cache: npm
 
-      # Runs BEFORE tauri-action consumes the tag: fail fast when the tag
-      # does not match the app version (versions live in three files — the
-      # release procedure documents the bump; PT-8 §5.1 / D7).
-      # shell: bash is explicit — the windows runner defaults to pwsh and
-      # the guard is bash (Phase 2 finding F4: pwsh ParserError).
-      - name: Verify tag matches app version
-        shell: bash
-        run: |
-          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          tag="${GITHUB_REF_NAME#v}"
-          if [ "$conf" != "$tag" ]; then
-            echo "::error::Tag v$tag does not match tauri.conf.json version $conf"
-            exit 1
-          fi
-
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable @ 2026-12-10
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
@@ -81,19 +121,16 @@ jobs:
         run: npm ci
 
       # Uses the project's pinned @tauri-apps/cli via the `tauri` npm
-      # script. Every detected bundle is uploaded to the draft release.
+      # script. Uploads go into the release pre-created by create-release
+      # (releaseId — NOT tagName/find-or-create, which races; #914/F6).
       # NOTE: tauri-action does NOT detect pacman bundles — the
       # supplementary upload step below is load-bearing (PT-8 §3.3).
       - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: PicTrain __VERSION__
-          releaseBody: >-
-            Unsigned build — macOS Gatekeeper and Windows SmartScreen will
-            warn on first launch; see docs/distribution.md for details.
-          releaseDraft: true # manual publish: review assets, then publish
+          releaseId: ${{ needs.create-release.outputs.release-id }}
+          releaseDraft: true # the pre-created release is a draft (D1)
           uploadUpdaterJson: false # no updater plugin → no latest.json
           args: ${{ matrix.args }}
           # --- Code signing (future phase — no certificates yet) ---
