@@ -274,4 +274,8 @@ split and state flow.
 
 ## License
 
-No license file yet — all rights reserved by the PicTrain contributors.
+PicTrain is released under the **Apache License, Version 2.0** (SPDX:
+`Apache-2.0`) — see [LICENSE](LICENSE) for the official, unmodified text.
+You may use, modify and distribute it under its terms, including its
+express patent grant. Contributions you submit are licensed under the
+same terms (see [CONTRIBUTING.md](CONTRIBUTING.md)).

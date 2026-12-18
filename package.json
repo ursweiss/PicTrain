@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "PicTrain \u2014 a cross-platform image and slideshow viewer",
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

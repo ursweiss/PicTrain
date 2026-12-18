@@ -137,6 +137,8 @@ TypeScript, no frameworks), and the conventions below apply.
 PicTrain/
 ├── AGENTS.md                  # this file
 ├── README.md                  # user-facing docs
+├── LICENSE                    # Apache-2.0 (official, unmodified text)
+├── CONTRIBUTING.md            # contribution terms + ground rules
 ├── package.json / vite.config.js / index.html
 ├── docs/                      # architecture, settings, shortcuts, testing, performance, distribution
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
@@ -303,6 +305,9 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
   phase begin. Tests passing is necessary but not sufficient.
 - **Scope**: do not add frameworks, TypeScript, or build tooling beyond this
   stack without explicit approval.
+- **License**: Apache-2.0 — see `LICENSE` (official, unmodified text). New
+  source files inherit the project license; never add content under
+  different terms without explicit approval.
 
 ## Icons
 
