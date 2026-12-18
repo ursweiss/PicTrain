@@ -35,6 +35,8 @@ describe("DEFAULT_SETTINGS", () => {
     expect(DEFAULT_SETTINGS.cachePolicy).toEqual({
       mode: "limited",
       thumbnails: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
+      // Full-size HEIC transcode cache (PT-23) — same default limits.
+      full: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
     });
   });
 });
@@ -199,6 +201,19 @@ describe("mergeSettings", () => {
     expect(merged.cachePolicy.mode).toBe("onExit");
     // Absent fields fall back to the default folder policy.
     expect(merged.cachePolicy.thumbnails).toEqual({ maxAgeHours: 48, maxSizeBytes: 256 * 1024 * 1024 });
+    // A settings file without the PT-23 `full` folder gets the default too.
+    expect(merged.cachePolicy.full).toEqual({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 });
+  });
+
+  it("merges and validates the full-image cache folder independently (PT-23)", () => {
+    const merged = mergeSettings({ cachePolicy: { mode: "limited", full: { maxAgeHours: 48 } } });
+    expect(merged.cachePolicy.full).toEqual({ maxAgeHours: 48, maxSizeBytes: 256 * 1024 * 1024 });
+    // An invalid full folder (no limit) falls back to the default.
+    const invalid = mergeSettings({ cachePolicy: { mode: "limited", full: { maxAgeHours: null, maxSizeBytes: null } } });
+    expect(invalid.cachePolicy.full).toEqual({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 });
+    // neverCache keeps stored full limits (ignored, not erased).
+    const never = mergeSettings({ cachePolicy: { mode: "neverCache", full: { maxAgeHours: null, maxSizeBytes: null } } });
+    expect(never.cachePolicy.full).toEqual({ maxAgeHours: null, maxSizeBytes: null });
   });
 
   it("treats explicit null limits as unlimited and requires at least one limit per folder", () => {

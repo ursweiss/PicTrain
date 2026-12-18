@@ -220,6 +220,14 @@ Images decoded via the [`image`](https://crates.io/crates/image) crate:
 - BMP (`.bmp`)
 - ICO (`.ico`)
 
+HEIC/HEIF photos (`.heic`, `.heif`, `.hif` — e.g. from iPhones) are decoded
+via the pure-Rust [`heifer`](https://crates.io/crates/heifer) crate. No
+webview can render HEIC, so the backend transcodes each photo to a JPEG
+viewing copy on first display (about a third of a second for a 12 MP photo,
+cached afterwards) and thumbnails use the photo's embedded preview when
+available. See [docs/distribution.md](docs/distribution.md) for the HEVC
+patent note.
+
 **Raw formats (Canon `.cr2`, Nikon `.nef`, Sony `.arw`, Adobe `.dng`) are NOT
 supported yet** — raw decoding is planned but postponed (see below).
 Unsupported files are skipped with a warning.

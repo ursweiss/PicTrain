@@ -169,6 +169,71 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
+  // --- async toUrl resolution (HEIC transcode, PT-23) ---------------------
+
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it("resolves an async toUrl before setting the src", async () => {
+    const viewer = createViewer(root, {
+      toUrl: async (p) => `test://cached/${p.split("/").pop()}`,
+    });
+    viewer.setItem({ path: "/photos/a.heic", name: "a.heic" }, { index: 0, total: 1 });
+    const img = root.querySelector(".viewer-image");
+    // The async resolution has not run yet — nothing is set synchronously.
+    expect(img.getAttribute("src")).toBeNull();
+    await flush();
+    expect(img.getAttribute("src")).toBe("test://cached/a.heic");
+    viewer.destroy();
+  });
+
+  it("surfaces a null async toUrl through onError without setting the src", async () => {
+    const onError = vi.fn();
+    const viewer = createViewer(root, { toUrl: async () => null, onError });
+    viewer.setItem({ path: "/photos/a.heic", name: "a.heic" }, { index: 0, total: 1 });
+    await flush();
+    const img = root.querySelector(".viewer-image");
+    expect(img.getAttribute("src")).toBeNull();
+    expect(onError).toHaveBeenCalledWith("a.heic");
+    viewer.destroy();
+  });
+
+  it("surfaces a rejected async toUrl through onError", async () => {
+    const onError = vi.fn();
+    const viewer = createViewer(root, {
+      toUrl: async () => {
+        throw new Error("decode failed");
+      },
+      onError,
+    });
+    viewer.setItem({ path: "/photos/a.heic", name: "a.heic" }, { index: 0, total: 1 });
+    await flush();
+    expect(root.querySelector(".viewer-image").getAttribute("src")).toBeNull();
+    expect(onError).toHaveBeenCalledWith("a.heic");
+    viewer.destroy();
+  });
+
+  it("drops a stale async toUrl resolution when a newer item took over", async () => {
+    let resolveSlow = null;
+    const viewer = createViewer(root, {
+      toUrl: (p) =>
+        p === "/photos/slow.heic"
+          ? new Promise((resolve) => {
+              resolveSlow = resolve;
+            })
+          : `test://${p}`,
+    });
+    viewer.setItem({ path: "/photos/slow.heic", name: "slow.heic" }, { index: 0, total: 2 });
+    viewer.setItem({ path: "/photos/fast.jpg", name: "fast.jpg" }, { index: 1, total: 2 });
+    const img = root.querySelector(".viewer-image");
+    // The sync converter put fast.jpg on screen immediately.
+    expect(img.getAttribute("src")).toBe("test:///photos/fast.jpg");
+    // The slow HEIC resolution arrives late — it must not clobber fast.jpg.
+    resolveSlow("test://stale.heic");
+    await flush();
+    expect(img.getAttribute("src")).toBe("test:///photos/fast.jpg");
+    viewer.destroy();
+  });
+
   it("setSlideshow updates the transition flag without a button (footer has none)", () => {
     const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     // The browsing footer has no slideshow button — the flag is pure internal

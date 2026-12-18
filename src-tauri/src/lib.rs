@@ -17,6 +17,9 @@ pub(crate) mod settings;
 pub(crate) mod cache_policy;
 #[cfg(target_os = "linux")]
 mod desktop_integration;
+// HEIC support (PT-23): decoder init/helpers + the full-size transcode cache.
+pub(crate) mod full_images;
+pub(crate) mod heic;
 #[cfg(test)]
 mod large_profile;
 #[cfg_attr(not(test), allow(dead_code))]
@@ -192,7 +195,21 @@ fn apply_cache_policy_on_startup() {
         return;
     };
     let thumbs = crate::thumbnails::thumbnails_dir(&cache_dir);
-    let _ = crate::cache_policy::apply_policy(&thumbs, &settings.cache_policy, &[]);
+    let _ = crate::cache_policy::apply_policy(
+        &thumbs,
+        &settings.cache_policy,
+        &settings.cache_policy.thumbnails,
+        &[],
+    );
+    // The full-size transcode cache (HEIC viewing copies, PT-23) sweeps under
+    // its own folder policy.
+    let full = crate::full_images::full_dir(&cache_dir);
+    let _ = crate::cache_policy::apply_policy(
+        &full,
+        &settings.cache_policy,
+        &settings.cache_policy.full,
+        &[],
+    );
     // Previews were removed (no backend preview pipeline anymore) — delete the
     // stale previews folder left behind by older versions. Best effort; it is
     // only ever PicTrain's own regenerable cache, so removing it is safe.
@@ -216,6 +233,8 @@ fn clear_cache_on_exit() {
     };
     let thumbs = crate::thumbnails::thumbnails_dir(&cache_dir);
     let _ = crate::cache_policy::clear_folder(&thumbs, &[]);
+    let full = crate::full_images::full_dir(&cache_dir);
+    let _ = crate::cache_policy::clear_folder(&full, &[]);
 }
 
 /// Saves the window size/position/fullscreen state on close.
@@ -279,6 +298,10 @@ fn handle_opened_urls(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // HEIC decoding (PT-23): register the heifer hooks with the `image` crate
+    // before anything can decode — idempotent, called once here.
+    heic::init();
+
     let builder = tauri::Builder::default();
 
     // Embedded WebDriver server for GUI E2E testing (debug builds only —
@@ -304,11 +327,15 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             desktop_integration::register_if_appimage();
             // Grant asset-protocol access to the thumbnail cache directory so
-            // the frontend can render generated thumbnails. Best effort — the
-            // ensure_thumbnail command re-grants it on first use as well.
+            // the frontend can render generated thumbnails, and to the
+            // full-size transcode cache (HEIC viewing copies, PT-23). Best
+            // effort — ensure_thumbnail / ensure_transcoded_image re-grant it
+            // on first use as well.
             if let Some(cache_dir) = dirs::cache_dir() {
                 let thumbs_dir = crate::thumbnails::thumbnails_dir(&cache_dir);
                 let _ = app.asset_protocol_scope().allow_directory(thumbs_dir, true);
+                let full_dir = crate::full_images::full_dir(&cache_dir);
+                let _ = app.asset_protocol_scope().allow_directory(full_dir, true);
             }
             // Create the main window hidden and restore it before it is
             // shown — the user never sees it flash in the default position
@@ -346,6 +373,7 @@ pub fn run() {
             commands::settings::get_settings,
             commands::settings::save_settings,
             commands::thumbnails::ensure_thumbnail,
+            commands::full_images::ensure_transcoded_image,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {

@@ -62,12 +62,15 @@ fn is_dotfile(path: &Path) -> bool {
 ///
 /// Format detection goes through the `image` crate's `ImageFormat::from_path`,
 /// which is extension-based; only the formats in [`SUPPORTED_FORMATS`] are
-/// accepted.
+/// accepted. The HEIC family (PT-23) is not part of that map — the `image`
+/// crate has no HEIF codec — so it is detected via [`crate::heic::is_heic_family`]
+/// and decoded through heifer.
 pub fn is_supported_image(path: &Path) -> bool {
     !is_dotfile(path)
-        && ImageFormat::from_path(path)
-            .map(|fmt| SUPPORTED_FORMATS.contains(&fmt))
-            .unwrap_or(false)
+        && (crate::heic::is_heic_family(path)
+            || ImageFormat::from_path(path)
+                .map(|fmt| SUPPORTED_FORMATS.contains(&fmt))
+                .unwrap_or(false))
 }
 
 // ---------------------------------------------------------------------------
@@ -330,7 +333,7 @@ mod tests {
     #[test]
     fn supported_extensions_are_accepted() {
         for ext in [
-            "jpg", "jpeg", "png", "tif", "tiff", "gif", "webp", "bmp", "ico",
+            "jpg", "jpeg", "png", "tif", "tiff", "gif", "webp", "bmp", "ico", "heic", "heif", "hif",
         ] {
             let path = PathBuf::from(format!("/tmp/photo.{ext}"));
             assert!(
@@ -344,11 +347,29 @@ mod tests {
     fn uppercase_extensions_are_accepted() {
         assert!(is_supported_image(Path::new("/tmp/PHOTO.JPG")));
         assert!(is_supported_image(Path::new("/tmp/photo.PNG")));
+        // The HEIC family is matched case-insensitively (PT-23).
+        assert!(is_supported_image(Path::new("/tmp/PHOTO.HEIC")));
+        assert!(is_supported_image(Path::new("/tmp/photo.HiF")));
+    }
+
+    #[test]
+    fn dotfiles_with_heic_extensions_are_rejected() {
+        for name in [".photo.heic", ".photo.HEIC", ".photo.heif"] {
+            let path = PathBuf::from(format!("/tmp/{name}"));
+            assert!(
+                !is_supported_image(&path),
+                "{name} should be rejected (dotfile rule)"
+            );
+        }
     }
 
     #[test]
     fn unsupported_extensions_are_rejected() {
-        for ext in ["txt", "pdf", "svg", "mp4", "raw", "cr2", "json", "zip"] {
+        // `heics` (sequences) and `avif` are deliberately unsupported (PT-23
+        // decisions D2/D3).
+        for ext in [
+            "txt", "pdf", "svg", "mp4", "raw", "cr2", "json", "zip", "heics", "avif",
+        ] {
             let path = PathBuf::from(format!("/tmp/photo.{ext}"));
             assert!(
                 !is_supported_image(&path),

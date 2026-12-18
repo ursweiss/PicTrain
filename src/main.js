@@ -43,6 +43,9 @@ const IMAGE_EXTENSIONS = [
   "webp",
   "bmp",
   "ico",
+  "heic",
+  "heif",
+  "hif",
 ];
 
 // Commands that only make sense with a list of images loaded.
@@ -140,6 +143,7 @@ async function showViewer() {
   destroyViewer();
 
   viewer = createViewer(root, {
+    toUrl: resolveFullUrl,
     onPrev: () => navigate(-1),
     onNext: () => navigate(1),
     onError: (name) => showError(`Couldn't load ${name}`),
@@ -476,6 +480,35 @@ function selectTransition(value) {
 function toggleThumbnails() {
   if (!overlay) return false;
   return overlay.toggleThumbnails();
+}
+
+// HEIC-family extensions (PT-23): no webview renders HEIC on any platform,
+// so these are transcoded to JPEG by the backend before display.
+const HEIC_FAMILY_EXTENSIONS = ["heic", "heif", "hif"];
+
+function isHeicFamily(path) {
+  if (!path || typeof path !== "string") return false;
+  const dot = path.lastIndexOf(".");
+  if (dot === -1) return false;
+  return HEIC_FAMILY_EXTENSIONS.includes(path.slice(dot + 1).toLowerCase());
+}
+
+// Resolves the full-size URL for the viewer: non-HEIC files render directly
+// through the asset protocol; HEIC-family files get the backend-transcoded
+// JPEG viewing copy (ensure_transcoded_image). Returns null on failure — the
+// viewer surfaces the existing "Couldn't load ..." error.
+async function resolveFullUrl(path) {
+  if (!isHeicFamily(path)) return convertFileSrc(path);
+  try {
+    const result = await invoke("ensure_transcoded_image", { path });
+    if (result && typeof result === "object") {
+      if (result.dataUri) return result.dataUri;
+      if (result.path) return convertFileSrc(result.path);
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 async function resolveThumbUrl(item, epoch) {

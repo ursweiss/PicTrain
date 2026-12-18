@@ -43,6 +43,7 @@ function cloneSettings(settings) {
     cachePolicy: {
       mode: cp.mode ?? "limited",
       thumbnails: { ...(cp.thumbnails ?? {}) },
+      full: { ...(cp.full ?? {}) },
     },
     shortcuts: { ...settings.shortcuts },
   };
@@ -67,7 +68,11 @@ export function formatCacheInfoLine(label, info) {
   return `${label} cache: ${formatCacheBytes(bytes)} (${files} ${plural})`;
 }
 
-/** The single folder section (Thumbnails) of the Cache tab markup. */
+/** Display labels for the cache-policy folders — markup legends, validation
+ *  messages and info lines all derive from this map (PT-23 added `full`). */
+const CACHE_FOLDER_LABELS = { thumbnails: "Thumbnails", full: "Full images" };
+
+/** One folder section of the Cache tab markup (Thumbnails, Full images). */
 function cacheFolderMarkup(folderKey, label, folder) {
   const age = (folder?.maxAgeHours ?? null) != null ? ageToDisplay(folder.maxAgeHours) : null;
   const size = (folder?.maxSizeBytes ?? null) != null ? sizeToDisplay(folder.maxSizeBytes) : null;
@@ -270,10 +275,12 @@ function modalMarkup(state) {
             <label class="settings-radio settings-option"><input type="radio" name="cache-mode" value="neverCache" ${cacheMode === "neverCache" ? "checked" : ""} /> <span class="settings-option-text"><span class="settings-option-label">Very secure (slow)</span> <span class="settings-option-desc">Nothing on disk — thumbnails are generated in memory.</span></span></label>
           </fieldset>
           <div class="settings-cache-limits" ${cacheMode === "neverCache" ? 'hidden' : ''}>
-            ${cacheFolderMarkup("thumbnails", "Thumbnails", cacheFolder("thumbnails"))}
+            ${cacheFolderMarkup("thumbnails", CACHE_FOLDER_LABELS.thumbnails, cacheFolder("thumbnails"))}
+            ${cacheFolderMarkup("full", CACHE_FOLDER_LABELS.full, cacheFolder("full"))}
           </div>
           <div class="settings-cache-info" aria-live="polite">
             <div class="settings-cache-info-line" data-folder="thumbnails">Thumbnails cache: —</div>
+            <div class="settings-cache-info-line" data-folder="full">Full images cache: —</div>
           </div>
           <button type="button" class="btn-secondary settings-clear-cache">Clear cache</button>
           <p class="settings-cache-error" role="alert" hidden></p>
@@ -304,7 +311,7 @@ function modalMarkup(state) {
     <div class="settings-confirm settings-cache-clear-confirm" role="alertdialog" aria-modal="true" aria-label="Clear cache" hidden>
       <div class="settings-confirm-dialog">
         <p class="settings-confirm-title">Clear cache</p>
-        <p class="settings-confirm-text">Delete all cached thumbnails? Images currently on screen are kept; they will be regenerated when needed.</p>
+        <p class="settings-confirm-text">Delete all cached thumbnails and full-image copies? Images currently on screen are kept; they will be regenerated when needed.</p>
         <div class="settings-confirm-actions">
           <button type="button" class="btn-secondary" data-action="keep">Keep cache</button>
           <button type="button" class="btn-danger" data-action="clear">Clear cache</button>
@@ -408,6 +415,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     return {
       mode: cp?.mode ?? "limited",
       thumbnails: { ...(cp?.thumbnails ?? {}) },
+      full: { ...(cp?.full ?? {}) },
     };
   }
 
@@ -697,7 +705,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   const cacheClearKeepBtn = cacheClearConfirmBox?.querySelector('[data-action="keep"]');
   const cacheClearConfirmBtn = cacheClearConfirmBox?.querySelector('[data-action="clear"]');
   const cacheInfoLines = [...root.querySelectorAll(".settings-cache-info-line")];
-  const cacheDisplayUnits = { thumbnails: {} };
+  const cacheDisplayUnits = { thumbnails: {}, full: {} };
 
   function folderState(folderKey) {
     return state.settings.cachePolicy[folderKey];
@@ -822,7 +830,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     hideCacheError();
   }
 
-  for (const folderKey of ["thumbnails"]) {
+  for (const folderKey of ["thumbnails", "full"]) {
     const folderRoot = root.querySelector(`fieldset[data-folder="${folderKey}"]`);
     for (const kind of ["age", "size"]) {
       const input = folderRoot.querySelector(kind === "age" ? ".settings-cache-age" : ".settings-cache-size");
@@ -866,10 +874,9 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function validateCachePolicy() {
     if (state.settings.cachePolicy.mode === "neverCache") return true; // no limits needed
-    const labels = { thumbnails: "Thumbnails" };
-    for (const folderKey of ["thumbnails"]) {
+    for (const folderKey of ["thumbnails", "full"]) {
       if (!cacheFolderIsValid(folderKey)) {
-        showCacheError(`Set at least one limit for the ${labels[folderKey]} cache (age or size) — or switch to never cache.`);
+        showCacheError(`Set at least one limit for the ${CACHE_FOLDER_LABELS[folderKey]} cache (age or size) — or switch to never cache.`);
         return false;
       }
     }
@@ -886,8 +893,8 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       return; // keep the previous lines on a transient failure
     }
     for (const line of cacheInfoLines) {
-      const folder = line.dataset.folder; // "thumbnails"
-      const label = folder === "thumbnails" ? "Thumbnails" : folder;
+      const folder = line.dataset.folder; // "thumbnails" | "full"
+      const label = CACHE_FOLDER_LABELS[folder] ?? folder;
       line.textContent = formatCacheInfoLine(label, info?.[folder]);
     }
   }

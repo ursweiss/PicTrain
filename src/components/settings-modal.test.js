@@ -12,6 +12,7 @@ function makeSettings(overrides = {}) {
       ...DEFAULT_SETTINGS.cachePolicy,
       ...(overrides.cachePolicy ?? {}),
       thumbnails: { ...DEFAULT_SETTINGS.cachePolicy.thumbnails, ...(overrides.cachePolicy?.thumbnails ?? {}) },
+      full: { ...DEFAULT_SETTINGS.cachePolicy.full, ...(overrides.cachePolicy?.full ?? {}) },
     },
     shortcuts: { ...DEFAULT_SETTINGS.shortcuts, ...(overrides.shortcuts ?? {}) },
   };
@@ -850,6 +851,7 @@ describe("Cache tab", () => {
     const onCancel = vi.fn();
     const fetchCacheInfo = vi.fn(async () => ({
       thumbnails: { bytes: 1024, files: 2 },
+      full: { bytes: 2048, files: 1 },
     }));
     const onClearCache = vi.fn(async () => ({ removedBytes: 3072, removedFiles: 3 }));
     const modal = renderSettingsModal(root, {
@@ -866,7 +868,7 @@ describe("Cache tab", () => {
 
   const tick = () => new Promise((r) => setTimeout(r, 0));
 
-  it("renders the cache pane with three labeled modes and thumbnail-folder limits in fast mode", () => {
+  it("renders the cache pane with three labeled modes and per-folder limits in fast mode", () => {
     const { root } = open();
     expect(root.querySelectorAll('input[name="cache-mode"]').length).toBe(3);
     const labels = [...root.querySelectorAll('.settings-pane[data-pane="cache"] .settings-option-label')].map(
@@ -877,8 +879,10 @@ describe("Cache tab", () => {
     expect(labels).toContain("Very secure (slow)");
     const limits = root.querySelector(".settings-cache-limits");
     expect(limits.hidden).toBe(false); // fast mode: limits visible
-    expect(root.querySelectorAll('fieldset[data-folder]').length).toBe(1); // thumbnails
+    expect(root.querySelectorAll('fieldset[data-folder]').length).toBe(2); // thumbnails + full (PT-23)
     expect(root.querySelectorAll('fieldset[data-folder="thumbnails"] .settings-cache-age').length).toBe(1);
+    expect(root.querySelectorAll('fieldset[data-folder="full"] .settings-cache-age').length).toBe(1);
+    expect(root.querySelectorAll('fieldset[data-folder="full"] .settings-cache-size').length).toBe(1);
   });
 
   it("shows default values in display units (7 days / 256 MB) with the unit selects", () => {
@@ -948,6 +952,7 @@ describe("Cache tab", () => {
     expect(saved.cachePolicy).toEqual({
       mode: "limited",
       thumbnails: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
+      full: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
     });
   });
 
@@ -959,6 +964,19 @@ describe("Cache tab", () => {
     expect(fetchCacheInfo).toHaveBeenCalledTimes(1);
     const thumbsLine = root.querySelector('[data-folder="thumbnails"] .settings-cache-info-line') ?? root.querySelector('.settings-cache-info-line[data-folder="thumbnails"]');
     expect(thumbsLine.textContent).toContain("Thumbnails cache: 1.0 KB (2 files)");
+    const fullLine = root.querySelector('.settings-cache-info-line[data-folder="full"]');
+    expect(fullLine.textContent).toContain("Full images cache: 2.0 KB (1 file)");
+  });
+
+  it("blocks Apply without a limit for the full-image cache (PT-23)", () => {
+    const settings = makeSettings();
+    settings.cachePolicy.full = { maxAgeHours: null, maxSizeBytes: null };
+    const { root, onApply } = openWithCallbacks(settings);
+    root.querySelector('.settings-modal-footer [data-action="apply"]').click();
+    expect(onApply).not.toHaveBeenCalled();
+    const error = root.querySelector(".settings-cache-error");
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain("Full images cache");
   });
 
   it("clear flow: confirm dialog → clear → info refreshed (onClearCache callback)", async () => {

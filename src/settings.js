@@ -35,6 +35,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   cachePolicy: Object.freeze({
     mode: "limited",
     thumbnails: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
+    // Full-size HEIC transcode cache (PT-23) — same default limits.
+    full: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
   }),
   shortcuts: Object.freeze(defaultShortcuts()),
 });
@@ -198,9 +200,11 @@ function asCachePolicy(value) {
   const policy = {
     mode,
     thumbnails: asFolderPolicy(raw.thumbnails),
+    full: asFolderPolicy(raw.full),
   };
   if (mode === "neverCache") return policy; // limits are ignored in neverCache mode — keep the stored values
   if (!hasLimit(policy.thumbnails)) policy.thumbnails = { ...DEFAULT_FOLDER_POLICY };
+  if (!hasLimit(policy.full)) policy.full = { ...DEFAULT_FOLDER_POLICY };
   return policy;
 }
 

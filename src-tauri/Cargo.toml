@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "PicTrain — a cross-platform image and slideshow viewer"
 authors = ["PicTrain contributors"]
 edition = "2021"
-rust-version = "1.77.2"
+# 1.88: required by heifer (PT-23) and by image 0.25.10 (Cargo.lock).
+rust-version = "1.88"
 publish = false
 
 [lib]
@@ -30,6 +31,10 @@ serde_json = "1"
 tokio = { version = "1", features = ["sync"] }
 dirs = "7"
 image = "0.25"
+# HEIC/HEIF decoding (PT-23): pure-Rust decoder (MIT OR Apache-2.0, no C
+# dependencies), decode-only feature set, exact pin (plan decision D9 —
+# plans/20261218T132352Z_PLAN.md). Drives the MSRV below.
+heifer = { version = "=1.7.0", default-features = false, features = ["heic", "image"] }
 # XDG Desktop Portal backend (native on KDE Plasma / Wayland) — the GTK3
 # backend logs GLib-GIO-CRITICAL warnings when the file chooser opens a
 # folder. Requires the XDG portal backend + zenity (both present here).

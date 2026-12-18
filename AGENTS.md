@@ -5,7 +5,7 @@ Performance-first, keyboard-driven. No editing.
 
 ## Stack
 
-- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.0"`), `tauri-plugin-dialog`, `serde`/`serde_json`, `dirs`, `image`
+- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.0"`), `tauri-plugin-dialog`, `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23)
 - **Frontend**: Vanilla JS (plain ES modules) + Vite 8 — **no framework, no TypeScript**
 - **Frontend tests**: vitest + jsdom + v8 coverage (`vitest run --coverage`)
 - **Backend tests**: cargo test (unit + integration); coverage via `cargo-llvm-cov` (installed, pinned — see below)
@@ -170,11 +170,13 @@ PicTrain/
 │       ├── slideshow.rs       # slideshow rules (interval, order, repeat) (pure)
 │       ├── thumb_worker.rs    # bounded generation pool (auto-sized) + LRU
 │       ├── thumbnails.rs      # thumbnail gen + atomic disk cache (pure)
+│       ├── heic.rs            # HEIC family (PT-23): heifer hooks + decode helpers (pure)
+│       ├── full_images.rs     # full-size HEIC transcode cache (pure; PT-23)
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
 │       ├── desktop_integration.rs # user-level .desktop entry for the AppImage (Linux; PT-7)
 │       ├── window_state.rs    # window size/position persistence (pure)
 │       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
-│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails)
+│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, full-images)
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
@@ -186,10 +188,10 @@ The frontend is plain JS loaded by Vite; `main.js` wires settings/theme,
 the landing screen, the viewer, keyboard controls, drag & drop and CLI
 arguments. The backend also creates, restores and saves the main window
 (`create: false` in `tauri.conf.json` — the window is created hidden,
-restored, then shown). Rust exposes the image/settings/cache/thumbnail
-commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
+restored, then shown). Rust exposes the image/settings/cache/thumbnail/
+full-image-transcode commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
 `image_list` / `settings` / `slideshow` / `thumbnails` / `thumb_worker` /
-`cache_policy` / `window_state` (Rust) and `state` / `settings` / `shortcuts` /
+`cache_policy` / `heic` / `full_images` / `window_state` (Rust) and `state` / `settings` / `shortcuts` /
 `slideshow` / `viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
 unit-tested without a webview. Heavy commands are `async`: cache cleanup runs
 its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail
@@ -243,7 +245,10 @@ binary and no display access.
   next background run rebuilds it back. **Trade-off**: watching the tests
   opens a real window that steals focus — only use it when you need to.
 - Test images are generated at test time into `tests/e2e/.fixtures/photos/`
-  by `tests/e2e/fixtures/generate.mjs` (pure Node, no binary assets).
+  by `tests/e2e/fixtures/generate.mjs` (pure Node for the PNGs). The HEIC
+  fixture is an exception (PT-23): pure Node cannot synthesize HEIC, so
+  `tests/e2e/fixtures/heic/photo4.heic` is a committed binary (629 B,
+  generated with heifer's encoder) that the generator copies on every run.
 - Two configs launch the app twice (once per scenario):
   - `wdio.conf.js` — viewer path: app launched with the fixture folder as a
     CLI argument, spec `tests/e2e/viewer.e2e.js`.

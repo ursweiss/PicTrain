@@ -1983,3 +1983,67 @@ describe("OS file-open events (PT-7)", () => {
     expect(openImageCalls()).toHaveLength(0);
   });
 });
+
+describe("HEIC transcode flow (PT-23)", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "open_images") {
+        return [{ path: "/photos/d.heic", name: "d.heic" }];
+      }
+      if (name === "ensure_thumbnail") return { path: "/thumbs/d.jpg" };
+      if (name === "ensure_transcoded_image") {
+        return { path: `/full/${(args?.path ?? "img.heic").split("/").pop()}.jpg` };
+      }
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, full: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      throw new Error(`unexpected command ${name}`);
+    });
+    __resetOsOpenedPaths();
+  });
+
+  it("displays a HEIC image through the backend-transcoded viewing copy", async () => {
+    await bootstrap();
+    __getFileOpenedHandler()({ payload: ["/photos/d.heic"] });
+    await tick();
+
+    expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 1");
+    expect(document.querySelector(".viewer-name").textContent).toBe("d.heic");
+    // The webview never renders the .heic itself — the viewer shows the
+    // transcoded cache copy through the asset protocol (convertFileSrc mock).
+    expect(document.querySelector(".viewer-image").getAttribute("src")).toBe(
+      "test:///full/d.heic.jpg",
+    );
+  });
+
+  it("surfaces a failed transcode through the error banner", async () => {
+    invoke.mockImplementation(async (name) => {
+      if (name === "ensure_transcoded_image") throw new Error("decode failed");
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "open_images") {
+        return [{ path: "/photos/d.heic", name: "d.heic" }];
+      }
+      if (name === "ensure_thumbnail") return { path: "/thumbs/d.jpg" };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, full: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      throw new Error(`unexpected command ${name}`);
+    });
+    await bootstrap();
+    __getFileOpenedHandler()({ payload: ["/photos/d.heic"] });
+    await tick();
+
+    // resolveFullUrl caught the failure → null → the viewer surfaced onError.
+    const banner = document.querySelector(".app-error");
+    expect(banner?.textContent ?? "").toContain("Couldn't load d.heic");
+  });
+});

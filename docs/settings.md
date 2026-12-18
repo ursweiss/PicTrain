@@ -209,29 +209,32 @@ content also closes an open settings modal.
 
 ## `cachePolicy`
 
-The disk cache (thumbnails under `<cache_dir>/pictrain/`)
-is bounded so it can never grow without limit. The policy is stored in camelCase
-JSON as `{ "mode": ..., "thumbnails": {...} }` — one mode plus a single age/size limit.
+The disk caches (thumbnails under `<cache_dir>/pictrain/thumbnails/` and the
+HEIC full-size transcode copies under `<cache_dir>/pictrain/full/`, PT-23)
+are bounded so they can never grow without limit. The policy is stored in camelCase
+JSON as `{ "mode": ..., "thumbnails": {...}, "full": {...} }` — one mode plus
+a per-folder age/size limit.
 
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
-| `mode` | string | `"limited"` | `"limited"` (Fast, default): bounded on-disk cache. `"onExit"` (Secure): the same bounded cache, deleted entirely when the app closes. `"neverCache"` (Very secure): nothing is written to disk — thumbnails are generated in memory |
+| `mode` | string | `"limited"` | `"limited"` (Fast, default): bounded on-disk cache. `"onExit"` (Secure): the same bounded cache, deleted entirely when the app closes. `"neverCache"` (Very secure): nothing is written to disk — thumbnails and HEIC viewing copies are generated in memory |
 | `thumbnails` | object | see below | Limits (ignored in neverCache mode, but stored and restored). Has `maxAgeHours` (number, hours — null = unlimited) and `maxSizeBytes` (number, bytes — null = unlimited) |
-| Default limits | object | `{ "maxAgeHours": 168, "maxSizeBytes": 268435456 }` | The cache starts at **7 days / 256 MiB** — small, generous, and easy to raise in Settings → Cache |
+| `full` | object | see below | Limits for the full-size HEIC transcode cache (PT-23) — same fields. Settings files written before PT-23 lack this field; it falls back to the defaults on load |
+| Default limits | object | `{ "maxAgeHours": 168, "maxSizeBytes": 268435456 }` | Both caches start at **7 days / 256 MiB** — small, generous, and easy to raise in Settings → Cache |
 
 ### Behavior
 
-- **Fast (default)** — the thumbnail cache is bounded by age and size.
+- **Fast (default)** — the cache folders are bounded by age and size.
 - **Secure** — same boundaries as Fast, plus the cache is deleted on app exit (window close; crashes and forced kills are not hooked — see note below).
-- **Very secure** — nothing is written to disk: `ensure_thumbnail` returns an in-memory JPEG data URI.
+- **Very secure** — nothing is written to disk: `ensure_thumbnail` and `ensure_transcoded_image` (HEIC viewing copies, PT-23) return in-memory JPEG data URIs.
 
-The boundaries are applied at startup (before the window is shown — nothing is in use) and after every settings save. In **Secure** mode, the cache folder is also cleared on exit; in **Very secure** mode, leftover files from an earlier Fast/Secure session are removed at startup and nothing is ever written.
+The boundaries are applied at startup (before the window is shown — nothing is in use) and after every settings save. In **Secure** mode, the cache folders are also cleared on exit; in **Very secure** mode, leftover files from an earlier Fast/Secure session are removed at startup and nothing is ever written.
 
 - Age is measured from the cache file's modification time (oldest files go first).
 - Size is measured across the whole folder; over-budget folders evict oldest files first.
 - In both limited modes at least one limit must be set — the settings modal refuses to apply and the backend rejects an invalid save. Explicit `null` means unlimited (one of age/size may still be set).
 - Files for images currently on screen are never evicted by a cleanup (the frontend passes the current list's source paths; a cache file matching one is kept).
-- **Clear cache** (Settings → Cache) deletes everything in the thumbnail folder except files for images currently on screen. The current size is shown next to the button and refreshes after clearing.
+- **Clear cache** (Settings → Cache) deletes everything in both cache folders (thumbnails and full-image copies) except files for images currently on screen. The current size is shown per folder and refreshes after clearing.
 
 ### Units and storage format
 

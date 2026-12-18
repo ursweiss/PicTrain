@@ -31,9 +31,10 @@ const LEGACY_ENTRY_FILE_NAME: &str = "com.pictrain.app.desktop";
 const LEGACY_ICON_FILE_NAME: &str = "com.pictrain.app.png";
 
 /// The image MIME types PicTrain opens — one per format in
-/// `image_list::SUPPORTED_FORMATS` (the tests below guard the sync).
-pub const MIME_TYPES: &str =
-    "image/jpeg;image/png;image/tiff;image/gif;image/webp;image/bmp;image/vnd.microsoft.icon";
+/// `image_list::SUPPORTED_FORMATS` plus the HEIC family (PT-23: `image/heic`
+/// and `image/heif` cover `.heic`/`.heif`/`.hif`; the tests below guard the
+/// sync).
+pub const MIME_TYPES: &str = "image/jpeg;image/png;image/tiff;image/gif;image/webp;image/bmp;image/vnd.microsoft.icon;image/heic;image/heif";
 
 const APP_NAME: &str = "PicTrain";
 const GENERIC_NAME: &str = "Image Viewer";
@@ -293,7 +294,7 @@ mod tests {
         let entry = desktop_entry("/home/u/Apps/PicTrain.AppImage", ICON);
         assert!(
             entry.contains(
-                "MimeType=image/jpeg;image/png;image/tiff;image/gif;image/webp;image/bmp;image/vnd.microsoft.icon\n"
+                "MimeType=image/jpeg;image/png;image/tiff;image/gif;image/webp;image/bmp;image/vnd.microsoft.icon;image/heic;image/heif\n"
             ),
             "MimeType line missing or wrong"
         );
@@ -324,10 +325,11 @@ mod tests {
     }
 
     #[test]
-    fn mime_types_cover_exactly_the_seven_supported_formats() {
+    fn mime_types_cover_the_supported_formats_and_the_heic_family() {
         // Sync guard with image_list::SUPPORTED_FORMATS (Jpeg, Png, Tiff,
-        // Gif, WebP, Bmp, Ico).
-        assert_eq!(MIME_TYPES.split(';').count(), 7);
+        // Gif, WebP, Bmp, Ico) + the HEIC family (PT-23: image/heic and
+        // image/heif).
+        assert_eq!(MIME_TYPES.split(';').count(), 9);
     }
 
     #[test]

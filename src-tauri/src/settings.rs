@@ -215,6 +215,11 @@ pub struct CachePolicy {
     pub mode: CachePolicyMode,
     /// Thumbnail cache limits. Ignored in neverCache mode (still stored).
     pub thumbnails: FolderCachePolicy,
+    /// Full-size transcode cache limits (HEIC viewing copies, PT-23).
+    /// Ignored in neverCache mode (still stored). Settings files written
+    /// before PT-23 lack this field — serde's struct-level `default`
+    /// fills it in from `FolderCachePolicy::default()`.
+    pub full: FolderCachePolicy,
 }
 
 impl Default for CachePolicy {
@@ -222,6 +227,7 @@ impl Default for CachePolicy {
         Self {
             mode: CachePolicyMode::Limited,
             thumbnails: FolderCachePolicy::default(),
+            full: FolderCachePolicy::default(),
         }
     }
 }
@@ -242,6 +248,9 @@ impl CachePolicy {
         if !out.thumbnails.has_limit() {
             out.thumbnails = FolderCachePolicy::default();
         }
+        if !out.full.has_limit() {
+            out.full = FolderCachePolicy::default();
+        }
         out
     }
 
@@ -252,6 +261,9 @@ impl CachePolicy {
         }
         if !self.thumbnails.has_limit() {
             return Err("cache policy: set an age or size limit for the thumbnails cache (or switch to never cache)".to_string());
+        }
+        if !self.full.has_limit() {
+            return Err("cache policy: set an age or size limit for the full-image cache (or switch to never cache)".to_string());
         }
         Ok(())
     }
@@ -694,6 +706,8 @@ mod tests {
         let folder = &s.cache_policy.thumbnails;
         assert_eq!(folder.max_age_hours, Some(168));
         assert_eq!(folder.max_size_bytes, Some(256 * 1024 * 1024));
+        // The full-size transcode cache (PT-23) defaults the same way.
+        assert_eq!(s.cache_policy.full, FolderCachePolicy::default());
     }
 
     #[test]
@@ -707,6 +721,10 @@ mod tests {
                 thumbnails: FolderCachePolicy {
                     max_age_hours: Some(24),
                     max_size_bytes: None, // unlimited size with a 1-day age limit
+                },
+                full: FolderCachePolicy {
+                    max_age_hours: Some(48),
+                    max_size_bytes: Some(512 * 1024 * 1024),
                 },
             },
             ..Default::default()
@@ -746,6 +764,8 @@ mod tests {
         assert_eq!(loaded.cache_policy.mode, CachePolicyMode::Limited);
         assert_eq!(loaded.cache_policy.thumbnails.max_age_hours, Some(24));
         assert!(loaded.cache_policy.thumbnails.has_limit());
+        // A settings file without the PT-23 `full` field loads with the default.
+        assert_eq!(loaded.cache_policy.full, FolderCachePolicy::default());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -760,6 +780,7 @@ mod tests {
         assert_eq!(loaded.cache_policy.mode, CachePolicyMode::NeverCache);
         // Missing folders fall back to the default folder policy.
         assert_eq!(loaded.cache_policy.thumbnails, FolderCachePolicy::default());
+        assert_eq!(loaded.cache_policy.full, FolderCachePolicy::default());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -780,6 +801,8 @@ mod tests {
         // The invalid thumbnails folder is replaced with the default policy.
         assert_eq!(loaded.cache_policy.thumbnails, FolderCachePolicy::default());
         assert!(loaded.cache_policy.thumbnails.has_limit());
+        // The missing `full` folder policy falls back to the default too.
+        assert_eq!(loaded.cache_policy.full, FolderCachePolicy::default());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -804,6 +827,8 @@ mod tests {
                 max_size_bytes: None
             }
         );
+        // The unstored `full` policy takes the default (kept as-is in neverCache).
+        assert_eq!(loaded.cache_policy.full, FolderCachePolicy::default());
 
         fs::remove_dir_all(&dir).ok();
     }
@@ -829,6 +854,7 @@ mod tests {
                     max_age_hours: None,
                     max_size_bytes: None,
                 },
+                full: FolderCachePolicy::default(),
             },
             ..Default::default()
         };
@@ -839,6 +865,25 @@ mod tests {
     }
 
     #[test]
+    fn cache_policy_validation_rejects_missing_full_limits() {
+        let settings = Settings {
+            cache_policy: CachePolicy {
+                mode: CachePolicyMode::Limited,
+                thumbnails: FolderCachePolicy::default(),
+                full: FolderCachePolicy {
+                    max_age_hours: None,
+                    max_size_bytes: None,
+                },
+            },
+            ..Default::default()
+        };
+        let path = make_temp_dir("cache-validate-full").join("settings.json");
+        let err = save_settings(&path, &settings)
+            .expect_err("the full-image cache needs a limit in limited mode");
+        assert!(err.contains("full-image cache"), "unexpected error: {err}");
+    }
+
+    #[test]
     fn cache_policy_validation_accepts_unlimited_in_never_cache() {
         let dir = make_temp_dir("cache-validate-never");
         let path = dir.join("settings.json");
@@ -846,6 +891,10 @@ mod tests {
             cache_policy: CachePolicy {
                 mode: CachePolicyMode::NeverCache,
                 thumbnails: FolderCachePolicy {
+                    max_age_hours: None,
+                    max_size_bytes: None,
+                },
+                full: FolderCachePolicy {
                     max_age_hours: None,
                     max_size_bytes: None,
                 },

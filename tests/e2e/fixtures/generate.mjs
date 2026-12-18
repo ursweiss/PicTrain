@@ -1,14 +1,18 @@
-// Generates valid RGBA PNGs for the E2E fixture folder.
+// Generates valid RGBA PNGs for the E2E fixture folder and copies the
+// committed HEIC fixtures into it (PT-23).
 //
 // The app is launched with this folder as a CLI argument (see wdio.conf.js)
-// and the spec asserts on the rendered viewer. Generating the fixture at
+// and the spec asserts on the rendered viewer. Generating the PNG fixtures at
 // test time keeps binary assets out of the repo and makes the test fully
-// reproducible. Run via the `pretest:e2e` npm hook.
+// reproducible. HEIC cannot be synthesized in pure Node — the tiny fixtures
+// in fixtures/heic/ are committed binaries (see their README) and are copied
+// on every run, because this script wipes the fixture folder. Run via the
+// `pretest:e2e` npm hook.
 //
 // Pure Node (fs + zlib), no dependencies.
 
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, writeFileSync, rmSync, readdirSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -95,11 +99,19 @@ for (const { name, rgb, width, height } of FIXTURES) {
   writeFileSync(file, makePng(width, height, rgb));
 }
 
+// HEIC fixtures (PT-23): committed binaries in fixtures/heic/ — pure Node
+// cannot synthesize HEIC. Copied on every run because the folder was wiped.
+const HEIC_DIR = join(__dirname, "heic");
+const heicFiles = readdirSync(HEIC_DIR).filter((f) => f.endsWith(".heic"));
+for (const name of heicFiles) {
+  copyFileSync(join(HEIC_DIR, name), join(FIXTURE_DIR, name));
+}
+
 const digest = createHash("sha256");
 for (const { name } of FIXTURES) {
   digest.update(name);
 }
 
 console.log(
-  `Fixture created at ${FIXTURE_DIR} (${FIXTURES.length} images, sha256:${digest.digest("hex").slice(0, 12)})`,
+  `Fixture created at ${FIXTURE_DIR} (${FIXTURES.length + heicFiles.length} images: ${FIXTURES.length} PNG + ${heicFiles.length} HEIC, sha256:${digest.digest("hex").slice(0, 12)})`,
 );

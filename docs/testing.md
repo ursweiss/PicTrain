@@ -84,7 +84,10 @@ native pointer-leave events, real rendering — and the only thing that can
 verify the chrome, the landing screen and the viewer end-to-end on this
 platform (pure Wayland, KDE Plasma 6.8.3, no X11). See the "GUI testing"
 section of AGENTS.md for how it works (hidden window, embedded server,
-fixture generator). It cannot drive native dialogs or OS-level drag & drop —
+fixture generator). The fixture folder mixes generated PNGs with one
+committed HEIC binary (`fixtures/heic/photo4.heic`, PT-23 — pure Node cannot
+synthesize HEIC), copied by the generator on every run. It cannot drive
+native dialogs or OS-level drag & drop —
 those are covered by the mocked vitest integration suite (`src/main.test.js`).
 
 ```bash
@@ -101,7 +104,10 @@ npm run test:e2e          # both
 - OS light/dark appearance changes (the theme attribute is asserted as a
   valid value instead).
 - Raw format decoding (not implemented yet — postponed).
-- The thin `commands/` wrappers (`images`, `settings`, `cache`, `thumbnails`)
-  have **no unit tests** — they report 0% coverage in
+- HEIC variants without real-world samples (10-bit, HDR gain maps): the
+  committed fixture is 8-bit SDR; heifer's upstream conformance covers the
+  rest (Phase-0 corpus gap).
+- The thin `commands/` wrappers (`images`, `settings`, `cache`,
+  `thumbnails`, `full-images`) have **no unit tests** — they report 0% coverage in
   the `cargo llvm-cov` report. Their only coverage is the E2E path (the real
   binary, driven by the embedded WebDriver), which is not instrumented.

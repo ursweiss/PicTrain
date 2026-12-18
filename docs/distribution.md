@@ -26,7 +26,7 @@ Notes:
 ## Supported image types
 
 PicTrain registers exactly the formats it can decode (the `image` crate's
-extension map, case-insensitive):
+extension map plus the HEIC family, case-insensitive):
 
 | Format | Extensions | MIME type |
 |---|---|---|
@@ -37,9 +37,32 @@ extension map, case-insensitive):
 | WebP | `webp` | `image/webp` |
 | BMP | `bmp` | `image/bmp` |
 | ICO | `ico` | `image/vnd.microsoft.icon` |
+| HEIC | `heic` | `image/heic` |
+| HEIF | `heif`, `hif` | `image/heif` |
 
-Formats PicTrain does *not* decode (HEIC/HEIF, AVIF, SVG, …) are deliberately
+Formats PicTrain does *not* decode (AVIF, SVG, …) are deliberately
 not registered — registration must never advertise files the app cannot open.
+
+### HEIC/HEIF support (PT-23)
+
+HEIC/HEIF photos (iPhones' default format) are decoded by the pure-Rust
+[`heifer`](https://crates.io/crates/heifer) crate (MIT OR Apache-2.0 — no C
+dependencies, nothing native to bundle). No webview can render HEIC on any
+platform, so the backend transcodes each photo to a JPEG viewing copy
+(quality 90, converted to sRGB) on first display and caches it under
+`<cache_dir>/pictrain/full/` — that folder follows the same `cachePolicy`
+limits and Clear-cache action as the thumbnail cache (see
+[settings.md](settings.md)). Thumbnails prefer the photo's embedded preview
+item (`thmb`) when present (~3 ms, no HEVC decode); the full decode is the
+fallback. The first view of a HEIC therefore pays decode + JPEG encode
+(~0.3 s for a 12 MP photo), repeats are cache hits.
+
+**HEVC patent note:** HEIC images are coded with HEVC/H.265, which is
+covered by patents (MPEG LA / Access Advance pools). Decoding HEIC — with
+any implementation, `heifer` included — may implicate those patents
+depending on jurisdiction and distribution. `heifer`'s own stance: "users
+are responsible for patent licensing where they live." PicTrain surfaces the
+same disclaimer; this is not legal advice.
 
 ## How registration works per platform
 
@@ -200,6 +223,7 @@ own hosts.
       PKGBUILD.
 - [x] deb/rpm/AppImage/pacman payloads carry the `MimeType=` desktop entry
       with `Exec=… %F` (verified by payload inspection).
+- [ ] The payload `MimeType=` includes `image/heic` and `image/heif` (PT-23).
 - [x] AppImage self-registration: launching once writes the user-level entry
       and icon, cleans legacy entries, updates `mimeinfo.cache`, and leaves
       the default application untouched (verified on KDE Plasma).
@@ -214,7 +238,7 @@ own hosts.
 
 - [ ] `npm run tauri build` produces the `.app` and `.dmg`.
 - [ ] `plutil -p PicTrain.app/Contents/Info.plist` shows
-      `CFBundleDocumentTypes` + `LSItemContentTypes` for all seven formats.
+      `CFBundleDocumentTypes` + `LSItemContentTypes` for all nine registered MIME types.
 - [ ] Finder → Open With lists PicTrain for a `.jpg`; opening a file loads it
       (cold start), and opening one while PicTrain is running loads it too
       (the `RunEvent::Opened` path).
@@ -228,6 +252,7 @@ own hosts.
       the NSIS installer writes `Software\Classes` via `APP_ASSOCIATE`.
       Settings → Default apps is **unchanged** by the install (UserChoice is
       user-protected — no installer can set it).
+- [ ] `reg query HKCR\.heic` lists PicTrain (HEIC association, PT-23).
 - [ ] Opening a `.jpg` with PicTrain passes the file as an argument and it
       loads (the argv path — same mechanism as Linux).
 - [ ] Uninstalling removes the association entries (`APP_UNASSOCIATE` /

@@ -182,6 +182,9 @@ export async function toggleFullscreen() {
  * - `onPrev` / `onNext`: called when the on-screen arrow buttons are clicked.
  * - `onError`: called with the image path when the image fails to load.
  * - `toUrl`: converts a file path into a webview URL (default: convertFileSrc).
+ *   May return a Promise (e.g. the HEIC transcode resolver in `main.js`,
+ *   PT-23) or `null` on failure — a null/rejected resolution surfaces through
+ *   `onError`, like a failed image load.
  * The full-size image is always loaded (there is no backend preview pipeline) —
  * fit mode and zoomed-in mode render the same source. The original dimensions
  * are read off the loaded image itself; WebKit applies EXIF orientation.
@@ -425,6 +428,19 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     if (onError) onError(img.alt || "image");
   });
 
+  // Surfaces a failed full-size load (an async `toUrl` resolution returned
+  // null or rejected — PT-23) exactly like an img error event would, and
+  // clears any pending swap so a slideshow transition cannot hang.
+  function failFullUrlLoad() {
+    currentFullUrl = null;
+    natural = { width: 0, height: 0 };
+    pendingSwap = null;
+    clearExitImg();
+    img.classList.remove("is-entering");
+    render(); // natural size is gone — hide the wrapper until a new image loads
+    if (onError) onError(img.alt || "image");
+  }
+
   function setZoom(z) {
     // Slideshow mode always shows images fitted — zoom is inert there.
     if (isSlideshow) {
@@ -536,7 +552,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     panX = 0;
     panY = 0;
     currentItemPath = item ? item.path : null;
-    currentFullUrl = item ? converter(item.path) : null;
+    currentFullUrl = null; // (re)set below — sync immediately, async on resolution
 
     const generation = ++loadGeneration;
     // Animate the swap only when the item actually changed, we are in
@@ -614,11 +630,34 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       img.removeAttribute("src");
       return item;
     }
-    // Always load the full-size image (no backend preview pipeline). The src
-    // is set synchronously — there is no async resolution to race with, but a
-    // slow load of an older item must never clobber the current one.
+    // Always load the full-size image (no backend preview pipeline). A sync
+    // converter sets the src immediately; an async one (the HEIC transcode
+    // resolver, PT-23) resolves in the background — guarded by the generation
+    // so a slow resolution of an older item can never clobber the current
+    // one. A null/rejected resolution surfaces through onError.
     img.removeAttribute("src"); // cancel any in-flight load of the previous item
-    img.src = currentFullUrl;
+    const resolved = converter(item.path);
+    if (resolved && typeof resolved.then === "function") {
+      resolved.then(
+        (url) => {
+          if (generation !== loadGeneration) return; // a newer item took over
+          if (!url) {
+            failFullUrlLoad();
+            return;
+          }
+          currentFullUrl = url;
+          img.src = url;
+        },
+        () => {
+          if (generation === loadGeneration) failFullUrlLoad();
+        },
+      );
+    } else if (resolved) {
+      currentFullUrl = resolved;
+      img.src = resolved;
+    } else {
+      failFullUrlLoad();
+    }
     return item;
   }
 

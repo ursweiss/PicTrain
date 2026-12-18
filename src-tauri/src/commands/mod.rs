@@ -1,11 +1,13 @@
 //! Tauri commands: thin wrappers around the pure logic in `image_list`,
-//! `settings`, `thumbnails` and `cache_policy`.
+//! `settings`, `thumbnails`, `full_images` (HEIC transcodes, PT-23) and
+//! `cache_policy`.
 //!
 //! Heavy commands are `async`: cache cleanup runs its blocking work via
 //! `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto
 //! the bounded worker pool in `thumb_worker` — none of them freeze the main thread.
 
 pub mod cache;
+pub mod full_images;
 pub mod images;
 pub mod settings;
 pub mod thumbnails;

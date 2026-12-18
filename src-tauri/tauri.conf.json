@@ -105,6 +105,22 @@
         "description": "ICO Image",
         "role": "Viewer",
         "rank": "Default"
+      },
+      {
+        "ext": ["heic"],
+        "mimeType": "image/heic",
+        "name": "HEIC Image",
+        "description": "HEIC Image",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": ["heif", "hif"],
+        "mimeType": "image/heif",
+        "name": "HEIF Image",
+        "description": "HEIF Image",
+        "role": "Viewer",
+        "rank": "Default"
       }
     ]
   }

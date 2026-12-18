@@ -198,18 +198,21 @@ pub fn clear_folder(dir: &Path, keep_prefixes: &[String]) -> CleanupOutcome {
     outcome
 }
 
-/// Applies `policy` to the thumbnail cache folder. In modes that use limits
-/// (limited, onExit) it is swept with the folder policy; in neverCache mode
-/// everything is cleared (keeping on-screen files).
+/// Applies `policy` to one cache folder (`folder_policy` selects its age/size
+/// limits). In modes that use limits (limited, onExit) the folder is swept;
+/// in neverCache mode everything is cleared (keeping on-screen files).
+/// Callers pass the thumbnail folder with `policy.thumbnails` and the
+/// full-size transcode folder (PT-23) with `policy.full`.
 pub fn apply_policy(
-    thumbnails: &Path,
+    dir: &Path,
     policy: &crate::settings::CachePolicy,
+    folder_policy: &crate::settings::FolderCachePolicy,
     keep_prefixes: &[String],
 ) -> CleanupOutcome {
     if policy.uses_limits() {
-        sweep_folder(thumbnails, &policy.thumbnails, keep_prefixes)
+        sweep_folder(dir, folder_policy, keep_prefixes)
     } else {
-        clear_folder(thumbnails, keep_prefixes)
+        clear_folder(dir, keep_prefixes)
     }
 }
 
@@ -471,8 +474,9 @@ mod tests {
                 max_age_hours: Some(24),
                 max_size_bytes: None,
             },
+            full: crate::settings::FolderCachePolicy::default(),
         };
-        let outcome = apply_policy(&thumbs, &policy, &[]);
+        let outcome = apply_policy(&thumbs, &policy, &policy.thumbnails, &[]);
 
         assert_eq!(outcome.removed_files, 1); // only the stale file
         assert!(thumbs.join("fresh.jpg").exists());
@@ -495,8 +499,9 @@ mod tests {
                 max_age_hours: Some(24),
                 max_size_bytes: None,
             },
+            full: crate::settings::FolderCachePolicy::default(),
         };
-        let outcome = apply_policy(&thumbs, &policy, &[]);
+        let outcome = apply_policy(&thumbs, &policy, &policy.thumbnails, &[]);
 
         assert_eq!(outcome.removed_files, 2); // everything gone — limits ignored
         assert_eq!(folder_info(&thumbs).files, 0);

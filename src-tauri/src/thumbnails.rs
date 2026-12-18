@@ -77,8 +77,14 @@ fn encode_jpeg(img: &image::DynamicImage) -> Result<Vec<u8>, String> {
 /// returning JPEG bytes. Shared by both disk and in-memory generation paths so
 /// both apply identical rules. Pure: no I/O beyond the source read.
 pub fn generate_thumbnail(source: &Path) -> Result<Vec<u8>, String> {
-    let img = image::open(source)
-        .map_err(|e| format!("cannot decode image {}: {e}", source.display()))?;
+    // HEIC family (PT-23): decode through heifer (embedded-`thmb` preference,
+    // full-decode fallback — `heic::thumbnail_source`); everything else keeps
+    // the `image`-crate path.
+    let img = if crate::heic::is_heic_family(source) {
+        crate::heic::thumbnail_source(source)?
+    } else {
+        image::open(source).map_err(|e| format!("cannot decode image {}: {e}", source.display()))?
+    };
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
         return Err(format!("image {} has no pixels", source.display()));
@@ -197,6 +203,31 @@ mod tests {
         ));
         fs::create_dir_all(&dir).expect("temp dir should be created");
         dir
+    }
+
+    /// HEIC fixtures live in `src-tauri/fixtures/` (PT-23).
+    fn heic_fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join(name)
+    }
+
+    #[test]
+    fn generate_thumbnail_handles_heic_sources() {
+        // 64x48 is smaller than THUMB_HEIGHT — kept as-is (never upscaled).
+        let bytes =
+            generate_thumbnail(&heic_fixture("fixture-64x48.heic")).expect("heic thumbnail");
+        let img = image::load_from_memory(&bytes).expect("output should be a JPEG");
+        assert_eq!((img.width(), img.height()), (64, 48));
+    }
+
+    #[test]
+    fn generate_thumbnail_drops_heic_alpha_like_any_jpeg() {
+        let bytes =
+            generate_thumbnail(&heic_fixture("fixture-alpha-48x48.heic")).expect("heic thumbnail");
+        let img = image::load_from_memory(&bytes).expect("output should be a JPEG");
+        assert_eq!((img.width(), img.height()), (48, 48));
+        assert!(!img.has_alpha());
     }
 
     /// Creates a small valid PNG with the `image` crate.

@@ -1,7 +1,8 @@
 // E2E spec: viewer path (embedded WebDriver, real window on the live desktop).
 //
 // The app is launched with the generated fixture folder (see wdio.conf.js)
-// as a CLI argument, so it opens the viewer with 3 tiny PNG images.
+// as a CLI argument, so it opens the viewer with 3 tiny PNG images and one
+// HEIC image (PT-23 — transcoded by the backend before display).
 // Assertions use browser.execute() for JS evaluation where the DOM isn't
 // directly assertable.
 //
@@ -36,7 +37,7 @@ describe("PicTrain viewer (E2E)", () => {
 
     const counter = await $(".viewer-counter");
     await counter.waitForExist({ timeout: 20000 });
-    expect(await counter.getText()).toBe("1 / 3");
+    expect(await counter.getText()).toBe("1 / 4");
 
     const name = await $(".viewer-name");
     await name.waitForExist({ timeout: 10000 });
@@ -69,15 +70,19 @@ describe("PicTrain viewer (E2E)", () => {
 
     await browser.keys("ArrowRight");
     await browser.pause(300);
-    expect(await counter.getText()).toBe("2 / 3");
+    expect(await counter.getText()).toBe("2 / 4");
 
     await browser.keys("ArrowRight");
     await browser.pause(300);
-    expect(await counter.getText()).toBe("3 / 3");
+    expect(await counter.getText()).toBe("3 / 4");
+
+    await browser.keys("ArrowRight");
+    await browser.pause(300);
+    expect(await counter.getText()).toBe("4 / 4");
 
     await browser.keys("ArrowRight"); // wraps: last → first
     await browser.pause(300);
-    expect(await counter.getText()).toBe("1 / 3");
+    expect(await counter.getText()).toBe("1 / 4");
   });
 
   it("navigates with ArrowLeft and wraps around (first → last)", async () => {
@@ -85,11 +90,42 @@ describe("PicTrain viewer (E2E)", () => {
 
     await browser.keys("ArrowLeft"); // wraps: first → last
     await browser.pause(300);
-    expect(await counter.getText()).toBe("3 / 3");
+    expect(await counter.getText()).toBe("4 / 4");
 
     await browser.keys("ArrowLeft");
     await browser.pause(300);
-    expect(await counter.getText()).toBe("2 / 3");
+    expect(await counter.getText()).toBe("3 / 4");
+  });
+
+  it("loads a HEIC image through the backend transcode (PT-23)", async () => {
+    // Navigate from photo3.png (3 / 4) to photo4.heic — the last fixture.
+    // The webview never renders the .heic itself: the frontend asks the
+    // backend for a transcoded JPEG viewing copy and renders that through
+    // the asset protocol. The transcode is async — wait for it to settle.
+    const counter = await $(".viewer-counter");
+    await browser.keys("ArrowRight");
+    await browser.pause(300);
+    expect(await counter.getText()).toBe("4 / 4");
+
+    const name = await $(".viewer-name");
+    expect(await name.getText()).toMatch(/\.heic$/i);
+
+    await browser.waitUntil(
+      async () => {
+        const state = await browser.execute(() => {
+          const el = document.querySelector(".viewer-image");
+          return { src: el?.getAttribute("src") ?? "", naturalWidth: el?.naturalWidth ?? 0 };
+        });
+        return state.src.startsWith("asset://") && state.naturalWidth > 0;
+      },
+      { timeout: 20000, interval: 250 },
+    );
+
+    // Wrap back to the first image (a PNG) so the following tests run on a
+    // full-size fixture — the 8192px layer-boundary test depends on it.
+    await browser.keys("ArrowRight"); // wraps: last → first
+    await browser.pause(300);
+    expect(await counter.getText()).toBe("1 / 4");
   });
 
   it("navigates with the on-screen arrow buttons", async () => {
@@ -100,7 +136,7 @@ describe("PicTrain viewer (E2E)", () => {
     await nextBtn.click();
     await browser.pause(300);
     const after = await counter.getText();
-    expect(after).toMatch(/^\d+ \/ 3$/);
+    expect(after).toMatch(/^\d+ \/ 4$/);
   });
 
   it("zooms in with the zoom-in button", async () => {

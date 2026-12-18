@@ -40,7 +40,8 @@ components/      DOM components:       window_state.rs  window state save/load
 **Pure logic stays free of Tauri/I/O** so it can be unit-tested without a
 webview: `state.js`, `settings.js`, `shortcuts.js`, `slideshow.js` (frontend);
 `image_list.rs`, `settings.rs`, `slideshow.rs`, `thumbnails.rs`,
-`thumb_worker.rs`, `cache_policy.rs`, `window_state.rs` (backend). DOM/Tauri-touching code lives in
+`thumb_worker.rs`, `cache_policy.rs`, `heic.rs`, `full_images.rs`,
+`window_state.rs` (backend). DOM/Tauri-touching code lives in
 `main.js` and the `components/` modules (frontend) and in `commands/` (backend).
 
 ## State flow
@@ -57,7 +58,7 @@ main.js ──► state.js (next/prev/goTo/setList/appendToList/setSlideshow)
       │
       ▼
 renderCurrent()
-      ├── viewer.setItem(item, { index, total, direction })   ← full-size image set directly
+      ├── viewer.setItem(item, { index, total, direction })   ← full-size image (HEIC: transcoded copy, PT-23)
       │     (slideshow mode only: "fade"/"slide" animate the swap on the img load event)
       ├── viewer.setSlideshow(state.slideshow)
       ├── overlay.setSlideshow(state.slideshow)    (chrome visibility)
@@ -152,7 +153,7 @@ Size lives in `style.css`, never in the SVG files; no drop shadow (flat).
 ## IPC surface
 
 All commands return `Result<_, String>` and are thin wrappers over the pure
-modules. Cache cleanup runs its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto a bounded worker pool (~half the logical CPUs, capped at 4) — the main thread is never blocked:
+modules. Cache cleanup and HEIC transcodes (PT-23) run their blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto a bounded worker pool (~half the logical CPUs, capped at 4) — the main thread is never blocked:
 
 | Command | Payload | Heavy work |
 | --- | --- | --- |
@@ -162,6 +163,7 @@ modules. Cache cleanup runs its blocking work via `tauri::async_runtime::spawn_b
 | `get_startup_paths` | `[]` → `string[]` | — |
 | `get_settings` / `save_settings` | `{ settings }` | — |
 | `ensure_thumbnail` | `{ path }` → `{ path } \| { dataUri }` | decode + resize in the worker pool (+ disk write) |
+| `ensure_transcoded_image` | `{ path }` → `{ path } \| { dataUri }` | HEIC → JPEG viewing copy via heifer (`spawn_blocking`) + atomic cache write (PT-23) |
 | `get_cache_info` | — → per-folder bytes + files | folder scan (cheap) |
 | `clear_cache` / `cleanup_cache` | optional `{ keepSources }` → bytes/files removed | file delete + folder scan |
 
@@ -174,9 +176,9 @@ Thumbnails are generated and cached on disk in the app cache directory
 (`<cache_dir>/pictrain/thumbnails/`), keyed by the source path hash +
 modification time. The cache is bounded by age/size limits (see `cachePolicy` in [settings.md](settings.md)) — applied at startup and after every settings save, with files for images on screen kept. In `neverCache` mode nothing is written (thumbnails are returned as in-memory data URIs); in `onExit` mode the cache is additionally wiped on window close.
 
-- **Generation** (`thumbnails.rs` + `thumb_worker.rs`): the command is async and queues onto a bounded worker pool (~half the available logical CPUs, never below one and capped at 4; `PICTRAIN_THUMB_WORKERS` overrides) — jobs carry an epoch, and stale (superseded) epochs are dropped with error replies at pop time, before any decode happens. The worker reads memory-first (bounded LRU, ~1024 entries) — a hit returns an in-memory data URI; a disk hit returns the cached path; a cold miss decodes + resizes (≤160px height, never upscaled) → LRU insert → atomic disk write (temp + rename, disk modes only). Writes are small (~5–10 KB) and happen on the pool threads, so generation never blocks the UI.
+- **Generation** (`thumbnails.rs` + `thumb_worker.rs`): the command is async and queues onto a bounded worker pool (~half the available logical CPUs, never below one and capped at 4; `PICTRAIN_THUMB_WORKERS` overrides) — jobs carry an epoch, and stale (superseded) epochs are dropped with error replies at pop time, before any decode happens. The worker reads memory-first (bounded LRU, ~1024 entries) — a hit returns an in-memory data URI; a disk hit returns the cached path; a cold miss decodes + resizes (≤160px height, never upscaled) → LRU insert → atomic disk write (temp + rename, disk modes only). Writes are small (~5–10 KB) and happen on the pool threads, so generation never blocks the UI. HEIC-family sources (PT-23) decode through `heic.rs` (heifer): the file's embedded `thmb` preview item is preferred (~3 ms, no HEVC decode) with the full primary image as fallback — the cached JPEG entries are identical to any other thumbnail.
 - **The strip** (`thumbnails.js`): renders the visible window + margin immediately; fires requests only for cold items after a ~400 ms settle debounce (visible-first ordering), never per frame. Once the visible batch resolves a persistent fill chain keeps filling everything cold — bounded chunks (`FILL_CHUNK = 24`, nearest-first) re-fired as each resolves — until nothing cold remains; window changes never abort it (stale in-flight fill jobs are dropped cheaply at the backend and re-requested fresh later). Failed items are skipped for the session; cached URLs are bounded (1024 entries, oldest evicted first). Cached thumbs paint instantly at rebuild time — no request, no wait. The same continuous fill applies to `neverCache` mode — memory stays bounded by the frontend cache (1024 entries) and the worker's LRU (1024 entries), never by list size.
-- **The viewer** renders the original image directly (fit and zoom alike) — there is no backend preview pipeline; every navigation pays a WebKit full-size decode (~60 ms release, accepted trade).
+- **The viewer** renders the original image directly (fit and zoom alike) — there is no backend preview pipeline; every navigation pays a WebKit full-size decode (~60 ms release, accepted trade). **HEIC exception (PT-23):** no webview renders HEIC, so HEIC-family items display a backend-transcoded JPEG viewing copy instead — `main.js`'s URL resolver asks `ensure_transcoded_image` for the cache path (first view pays decode + JPEG encode, ~0.3 s for 12 MP; repeats are cache hits). The viewer's `toUrl` hook accepts a Promise (generation-guarded); a null/rejected resolution surfaces through `onError`.
 - The stale `previews/` folder left by older versions is removed once at startup (best effort).
 
 **Zoom & pan (viewer):** zoom operations are anchored on the pointer when it is
@@ -212,7 +214,8 @@ back to DOM-level events.
 
 - The frontend never writes files; persistence goes through the backend.
 - The asset protocol scope is granted at runtime only for the opened paths
-  (`open_images` / `scan_folder` / `expand_single_image`) and the thumbnail cache directory.
+  (`open_images` / `scan_folder` / `expand_single_image`) and the cache
+  directories (thumbnails + full-size HEIC transcodes, PT-23).
 - Capabilities (`src-tauri/capabilities/default.json`) are minimal: window
   operations, dialog open, default Tauri permissions. No `fs` read permission
   — images are rendered via the asset protocol, not the fs plugin.
