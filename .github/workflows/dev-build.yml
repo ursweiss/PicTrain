@@ -30,10 +30,12 @@ jobs:
   build:
     name: Build ${{ matrix.label }}
     permissions:
-      contents: read # checkout
-      actions: write # workflow-artifact upload — PT-8 D11: requirement is
-      # undocumented; verified in Phase 2.2 — drop this line if the upload
-      # works without it
+      contents: read # checkout. D11: `actions: write` was removed —
+      # artifact uploads authenticate via the runner's internal
+      # ACTIONS_RUNTIME_TOKEN, not the GITHUB_TOKEN `actions` scope
+      # (actions/upload-artifact#197; tauri-action's build-only mode on
+      # fork PRs — no secrets at all — relies on the same mechanism).
+      # The Phase 2 re-run verifies: if uploads 403, restore the line.
     strategy:
       fail-fast: false # one platform failing must not cancel the others
       matrix:
@@ -79,22 +81,37 @@ jobs:
         run: npm ci
 
       # Build-only mode: no tagName/releaseName → no release is created.
-      # The args expression collapses to '--debug' or '' — never raw input.
-      # NOTE: tauri-action does NOT detect pacman bundles — the
+      # The args expression combines the matrix target args with the
+      # profile flag — it collapses to known literals only, never raw
+      # input. NOTE: tauri-action does NOT detect pacman bundles — the
       # supplementary upload step below is load-bearing (PT-8 §3.3).
+      # Phase 2 finding (run 50184671707): this input originally carried
+      # only the profile expression — matrix.args was dropped, so both
+      # macOS jobs built the host arm64 binary instead of the cross
+      # targets. The expression below fixes that for all four cases:
+      #   release + no target  -> ''            (plain host build)
+      #   release + target     -> '--target …' (matrix value)
+      #   debug   + no target  -> '--debug'
+      #   debug   + target     -> '--target … --debug'
       - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         with:
           uploadWorkflowArtifacts: true # downloadable from the run page
           uploadUpdaterJson: false # no updater plugin → no latest.json
-          args: ${{ inputs.profile == 'debug' && '--debug' || '' }}
+          args: ${{ inputs.profile == 'debug' && (matrix.args != '' && format('{0} --debug', matrix.args) || '--debug') || matrix.args }}
 
       - name: Upload pacman source package (workflow artifact)
-        # Profile-aware: debug bundles land in target/debug/bundle.
         if: matrix.platform == 'ubuntu-22.04'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-x64-pacman
-          path: >-
-            ${{ inputs.profile == 'debug' &&
-            'src-tauri/target/debug/bundle/pacman/*' ||
-            'src-tauri/target/release/bundle/pacman/*' }}
+          # Explicit files for both profiles — the earlier `pacman/*`
+          # glob also swept in the unpacked source directory and doubled
+          # the artifact size (Phase 2 finding). Patterns that match
+          # nothing are ignored by upload-artifact.
+          path: |
+            src-tauri/target/release/bundle/pacman/PKGBUILD
+            src-tauri/target/release/bundle/pacman/.SRCINFO
+            src-tauri/target/release/bundle/pacman/*.tar.gz
+            src-tauri/target/debug/bundle/pacman/PKGBUILD
+            src-tauri/target/debug/bundle/pacman/.SRCINFO
+            src-tauri/target/debug/bundle/pacman/*.tar.gz
