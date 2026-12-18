@@ -20,7 +20,8 @@
 // and the worker pool keeps working until every image in the list is rendered (or fails
 // permanently). Window changes never abort the chain: stale in-flight fill jobs are dropped
 // cheaply at the backend (error replies, no decode) and re-requested fresh in a later pass. The
-// active thumbnail is highlighted in the highlight color and auto-scrolls into view.
+// active thumbnail is highlighted in the highlight color and kept centered in the strip
+// (clamped at the first/last image; re-centered on window resize — PT-18).
 
 export const THUMB_ITEM_WIDTH = 112;
 export const THUMB_HEIGHT = 96;
@@ -52,24 +53,29 @@ export function visibleWindow({ scrollLeft, viewportWidth, itemWidth, total, mar
 }
 
 /**
- * Returns the scrollLeft that keeps `index` visible, preferring minimal
- * movement. Returns 0-safe values; never returns a negative scroll offset.
+ * Returns the scrollLeft that centers `index` in the viewport (PT-18), clamped
+ * to the track ends: the first image sits at the very left, the last at the
+ * very right, and `max` is exactly the position where the visual content's end
+ * meets the viewport's end — so no whitespace is ever exposed while the list
+ * overflows the strip, and both ends show the same padding gap. `endGap` is the
+ * trailing gap between the last thumb's edge and the track's end (the strip's
+ * slot gap) — the visual content ends `endGap` px before the track does, so the
+ * clamp must subtract it or the right gap comes out one slot-gap wider than
+ * the left. `viewportWidth` must be the scrollable CONTENT width (padding
+ * excluded — see contentWidth()). Centering is an absolute target: the current
+ * scroll position does not influence the result. Returns 0-safe values; never
+ * returns a negative scroll offset.
  */
-export function scrollToIndex({ scrollLeft, viewportWidth, itemWidth, index }) {
+export function scrollToIndex({ viewportWidth, itemWidth, index, total, endGap = 0 }) {
   const w = Number(itemWidth) > 0 ? Number(itemWidth) : 1;
   const viewport = Number(viewportWidth) > 0 ? Number(viewportWidth) : 0;
-  const left = Number(scrollLeft) > 0 ? Number(scrollLeft) : 0;
+  const gap = Number(endGap) > 0 ? Number(endGap) : 0;
+  const t = Number(total);
   const i = Math.trunc(Number(index));
-  if (!Number.isFinite(i) || i < 0) return left;
-  const itemStart = i * w;
-  const itemEnd = itemStart + w;
-  let next = left;
-  if (itemStart < left) {
-    next = itemStart;
-  } else if (itemEnd > left + viewport) {
-    next = itemEnd - viewport;
-  }
-  return Math.max(0, next);
+  if (!Number.isFinite(t) || t <= 0 || !Number.isFinite(i) || i < 0) return 0;
+  const centered = i * w + w / 2 - viewport / 2; // item center minus half a viewport
+  const max = Math.max(0, t * w - gap - viewport); // visual content end minus viewport — never exposes whitespace
+  return Math.min(Math.max(centered, 0), max);
 }
 
 // Session-wide monotonic epoch — shared by EVERY strip instance, never reset
@@ -123,7 +129,8 @@ function setCachedUrl(urlCache, i, url) {
  *
  * The returned API:
  * - `setItems(items, index)`: replaces the list and re-renders.
- * - `setActive(index)`: updates the active thumbnail + auto-scrolls.
+ * - `setActive(index)`: updates the active thumbnail + centers it in the strip
+ *   (clamped at the track ends — PT-18).
  * - `destroy()`: removes the strip and its listeners.
  */
 export function createThumbnailStrip(root, {
@@ -175,9 +182,39 @@ export function createThumbnailStrip(root, {
     track.style.width = `${items.length * itemWidth}px`;
   }
 
+  // The button is narrower than its slot — the leftover is the gap between
+  // thumbs, and after the LAST thumb it is the gap between the visual content
+  // and the track's end (the end clamp subtracts it — see scrollToIndex).
+  function buttonWidth() {
+    return Math.max(itemWidth - 8, 24);
+  }
+
   function viewportWidth() {
     const w = strip.clientWidth;
     return Number.isFinite(w) && w > 0 ? w : strip.getBoundingClientRect().width || 0;
+  }
+
+  /**
+   * The scrollable content width — clientWidth minus the strip's horizontal
+   * padding. Scroll TARGETS (PT-18) must be computed against the content box:
+   * clientWidth includes the padding, and a target that ignores it lands the
+   * last thumb's highlight ring past the strip's clip edge — and never shows
+   * the trailing padding space the first thumb gets at scrollLeft 0. Render
+   * windows keep using viewportWidth() (a slightly oversized window is
+   * harmless — RENDER_MARGIN covers it).
+   */
+  function contentWidth() {
+    const base = viewportWidth();
+    if (base <= 0) return 0;
+    let padX = 0;
+    if (typeof getComputedStyle === "function") {
+      const cs = getComputedStyle(strip);
+      for (const value of [cs?.paddingLeft, cs?.paddingRight]) {
+        const n = parseFloat(value);
+        if (Number.isFinite(n) && n > 0) padX += n;
+      }
+    }
+    return Math.max(0, base - padX);
   }
 
   function renderWindow() {
@@ -215,11 +252,16 @@ export function createThumbnailStrip(root, {
     btn.type = "button";
     btn.setAttribute("role", "option");
     btn.style.left = `${i * itemWidth}px`;
-    btn.style.width = `${Math.max(itemWidth - 8, 24)}px`;
+    btn.style.width = `${buttonWidth()}px`;
     btn.style.height = `${height}px`;
     btn.setAttribute("aria-label", items[i]?.name ?? `Image ${i + 1}`);
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (event) => {
       if (onSelect) onSelect(i);
+      // A mouse click must not leave the button focused — the global
+      // :focus-visible outline then reads like a stale selection highlight
+      // next to the real (active) one. Keyboard activation (detail === 0)
+      // keeps focus for accessibility.
+      if (event && event.detail > 0 && document.activeElement === btn) btn.blur();
     });
 
     const img = document.createElement("img");
@@ -433,10 +475,11 @@ export function createThumbnailStrip(root, {
 
   function scrollToActive() {
     const next = scrollToIndex({
-      scrollLeft: strip.scrollLeft,
-      viewportWidth: viewportWidth(),
+      viewportWidth: contentWidth(),
       itemWidth,
       index,
+      total: items.length,
+      endGap: itemWidth - buttonWidth(),
     });
     if (next !== strip.scrollLeft) {
       strip.scrollLeft = next;
@@ -460,10 +503,12 @@ export function createThumbnailStrip(root, {
   strip.addEventListener("wheel", onWheel, { passive: false });
 
   // Resize handler: cancel any pending settle synchronously — rendering stays
-  // rAF-coalesced. renderWindow re-arms the timer when it runs (rAF).
+  // rAF-coalesced. renderWindow re-arms the timer when it runs (rAF). The active
+  // thumbnail is re-centered for the new viewport width (PT-18).
   function onResize() {
     cancelRequestTimer();
     scheduleRender();
+    scrollToActive();
   }
   window.addEventListener("resize", onResize);
 

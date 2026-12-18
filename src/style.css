@@ -584,7 +584,11 @@ html[data-theme="light"] .viewer-thumbnails {
   overflow: hidden;
   background: var(--control-bg);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  /* Selection must change instantly — a fading border/ring lingers on the
+     previous thumb while the strip scrolls to the new center and reads like a
+     stale highlight next to the real one (PT-18). Hover keeps its lift
+     animation; border colors snap. */
+  transition: transform 0.15s ease;
 }
 
 .thumb img {

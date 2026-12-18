@@ -42,23 +42,58 @@ describe("visibleWindow", () => {
 });
 
 describe("scrollToIndex", () => {
-  it("keeps an already-visible index untouched", () => {
-    const next = scrollToIndex({ scrollLeft: 0, viewportWidth: 500, itemWidth: 100, index: 2 });
+  // Centered-with-clamp (PT-18): the target is absolute — the current scroll
+  // position never influences the result. raw = index*w + w/2 - viewport/2,
+  // clamped to [0, total*w - viewport].
+  it("centers the index in the viewport", () => {
+    // item 5 center = 550, half viewport = 250 → 300
+    const next = scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: 5, total: 100 });
+    expect(next).toBe(300);
+  });
+
+  it("clamps to 0 for the first images — the selection sits at the very left", () => {
+    // item 0 center = 50 < half viewport = 250 → negative target → 0
+    const next = scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: 0, total: 100 });
     expect(next).toBe(0);
   });
 
-  it("scrolls left when the index is before the viewport", () => {
-    const next = scrollToIndex({ scrollLeft: 500, viewportWidth: 200, itemWidth: 100, index: 1 });
-    expect(next).toBe(100);
+  it("clamps to the track end for the last images — the selection sits at the very right", () => {
+    // max = 100*100 - 500 = 9500; item 99 target = 9700 → clamped to max
+    const next = scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: 99, total: 100 });
+    expect(next).toBe(9500);
   });
 
-  it("scrolls right when the index is past the viewport", () => {
-    const next = scrollToIndex({ scrollLeft: 0, viewportWidth: 200, itemWidth: 100, index: 4 });
-    expect(next).toBe(300); // itemEnd - viewport
+  it("never exposes whitespace — the end clamp is exactly track width minus viewport", () => {
+    const max = 100 * 100 - 500;
+    // item 98 target = 9600 > max → lands exactly on the track's right edge
+    expect(scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: 98, total: 100 })).toBe(max);
+    // item 60 target = 5800 < max → not clamped, the bar scrolls behind the selection
+    expect(scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: 60, total: 100 })).toBe(5800);
   });
 
-  it("never returns a negative offset", () => {
-    const next = scrollToIndex({ scrollLeft: 0, viewportWidth: 0, itemWidth: 100, index: 0 });
+  it("subtracts the trailing slot gap (endGap) from the end clamp", () => {
+    // the visual content ends endGap px before the track — clamping to the
+    // track end would leave a gap one slot-gap wider than the left edge
+    const next = scrollToIndex({ viewportWidth: 500, itemWidth: 112, index: 9, total: 10, endGap: 8 });
+    expect(next).toBe(10 * 112 - 8 - 500); // 612 — the last thumb's edge at the viewport end
+    // mid-list targets stay untouched by the gap
+    expect(scrollToIndex({ viewportWidth: 500, itemWidth: 112, index: 5, total: 100, endGap: 8 })).toBe(5 * 112 + 56 - 250);
+  });
+
+  it("stays at 0 when the list fits inside the viewport", () => {
+    // track = 3*100 = 300 < viewport 500 → max = 0
+    const next = scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: 2, total: 3 });
+    expect(next).toBe(0);
+  });
+
+  it("returns 0 for invalid input", () => {
+    expect(scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: -1, total: 10 })).toBe(0);
+    expect(scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: 2, total: 0 })).toBe(0);
+    expect(scrollToIndex({ viewportWidth: 500, itemWidth: 100, index: NaN, total: 10 })).toBe(0);
+  });
+
+  it("handles a zero viewport without crashing", () => {
+    const next = scrollToIndex({ viewportWidth: 0, itemWidth: 100, index: 3, total: 10 });
     expect(next).toBeGreaterThanOrEqual(0);
   });
 });
@@ -125,6 +160,88 @@ describe("createThumbnailStrip", () => {
     strip.setItems(items(3), 1);
     const active = root.querySelectorAll(".thumb.active");
     expect(active.length).toBeLessThanOrEqual(1);
+    strip.destroy();
+  });
+
+  // jsdom has no real layout (clientWidth is always 0) — stub the viewport so
+  // the centering math (PT-18) runs against a realistic width.
+  function stubViewport(el, width) {
+    Object.defineProperty(el, "clientWidth", { value: width, configurable: true });
+  }
+
+  it("centers the active thumbnail on navigation (setActive)", () => {
+    const strip = createThumbnailStrip(root, { resolveThumbUrl: async () => null });
+    strip.setItems(items(100), 0);
+    const el = root.querySelector(".thumb-strip");
+    stubViewport(el, 500);
+    strip.setActive(50);
+    // item 50 center = 50*112 + 56 = 5656, half viewport = 250 → 5406
+    expect(el.scrollLeft).toBe(50 * THUMB_ITEM_WIDTH + THUMB_ITEM_WIDTH / 2 - 250);
+    strip.destroy();
+  });
+
+  it("clamps the selection to the track ends — first image left, last image right", () => {
+    const strip = createThumbnailStrip(root, { resolveThumbUrl: async () => null });
+    strip.setItems(items(10), 0);
+    const el = root.querySelector(".thumb-strip");
+    stubViewport(el, 500);
+    strip.setActive(0);
+    expect(el.scrollLeft).toBe(0); // first image → very left
+    strip.setActive(9);
+    // last image → very right: track − slot gap (8) − content viewport
+    expect(el.scrollLeft).toBe(10 * THUMB_ITEM_WIDTH - 8 - 500);
+    strip.destroy();
+  });
+
+  it("re-centers the active thumbnail on window resize", () => {
+    const strip = createThumbnailStrip(root, { resolveThumbUrl: async () => null });
+    strip.setItems(items(100), 0);
+    const el = root.querySelector(".thumb-strip");
+    stubViewport(el, 500);
+    strip.setActive(50); // centered for the 500px viewport
+    stubViewport(el, 900);
+    window.dispatchEvent(new Event("resize"));
+    // centered for the 900px viewport: 50*112 + 56 - 450 = 5206
+    expect(el.scrollLeft).toBe(50 * THUMB_ITEM_WIDTH + THUMB_ITEM_WIDTH / 2 - 450);
+    strip.destroy();
+  });
+
+  it("blurs a mouse-clicked thumbnail so its focus ring doesn't linger", () => {
+    const strip = createThumbnailStrip(root, { onSelect: () => {} });
+    strip.setItems(items(3), 0);
+    const btn = root.querySelector(".thumb");
+    btn.focus();
+    // detail 1 = mouse click — the focus ring must not survive it
+    btn.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    expect(document.activeElement).not.toBe(btn);
+    strip.destroy();
+  });
+
+  it("keeps focus when a thumbnail is activated by keyboard (click detail 0)", () => {
+    const strip = createThumbnailStrip(root, { onSelect: () => {} });
+    strip.setItems(items(3), 0);
+    const btn = root.querySelector(".thumb");
+    btn.focus();
+    btn.dispatchEvent(new MouseEvent("click", { bubbles: true })); // detail 0 = keyboard
+    expect(document.activeElement).toBe(btn);
+    strip.destroy();
+  });
+
+  it("computes scroll targets against the content box (padding excluded)", () => {
+    const strip = createThumbnailStrip(root, { resolveThumbUrl: async () => null });
+    strip.setItems(items(100), 0);
+    const el = root.querySelector(".thumb-strip");
+    stubViewport(el, 540);
+    el.style.paddingLeft = "10px";
+    el.style.paddingRight = "20px";
+    strip.setActive(50);
+    // content width = 540 - 30 = 510 → center: 50*112 + 56 - 255 = 5401
+    expect(el.scrollLeft).toBe(50 * THUMB_ITEM_WIDTH + THUMB_ITEM_WIDTH / 2 - 255);
+    // last image clamps to visual content end − content width — the browser's
+    // true max minus the trailing slot gap, so the trailing padding space stays
+    // visible and the ring is never clipped
+    strip.setActive(99);
+    expect(el.scrollLeft).toBe(100 * THUMB_ITEM_WIDTH - 8 - 510);
     strip.destroy();
   });
 
