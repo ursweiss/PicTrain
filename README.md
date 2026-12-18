@@ -13,6 +13,11 @@ vanilla-JS frontend — no frameworks, no TypeScript.
 > raw decoding is planned (via the `rawloader` crate) but has been postponed.
 > See [Supported formats](#supported-formats).
 
+> **macOS/Windows downloads are unsigned.** PicTrain's macOS and Windows
+> builds are not code-signed yet — Gatekeeper and SmartScreen will warn on
+> first launch. What to do and why:
+> [First launch — unsigned builds](#first-launch--unsigned-builds).
+
 ## Features
 
 - **Landing screen** — Open files / Open folder buttons, drag & drop of
@@ -108,6 +113,37 @@ the default application — that stays a user choice.
 
 The raw release binary is at `src-tauri/target/release/pictrain`
 (`pictrain.exe` on Windows).
+
+### First launch — unsigned builds
+
+PicTrain's macOS and Windows builds are **not code-signed yet** (signing and
+notarization are planned). This is expected OS behavior — not a corrupted
+download, and not a PicTrain bug — but a downloaded app needs one extra step
+before it will start. Locally built apps (`npm run tauri build`) are not
+affected: the quarantine flag only lands on files downloaded from the
+internet.
+
+**macOS** — recent macOS versions refuse to open the unsigned app and report:
+
+> "PicTrain.app" is damaged and can't be opened. You should move it to the Trash.
+
+(Older macOS versions instead say it "cannot be opened because the developer
+cannot be verified".) The app is fine — Gatekeeper refuses unsigned software
+from the internet. Remove the quarantine flag, then allow it once:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/PicTrain.app
+```
+
+Then start PicTrain via right-click → **Open** (or: try to open it once, then
+**System Settings → Privacy & Security → "Open Anyway"**). Field-verified on
+Apple Silicon (M1); the same steps apply to Intel Macs.
+
+**Windows** — SmartScreen shows "Windows protected your PC": click
+**More info** → **Run anyway**.
+
+Once signing lands, these steps go away. Details per artifact type:
+[docs/distribution.md](docs/distribution.md).
 
 ### Run
 
