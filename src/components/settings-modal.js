@@ -925,6 +925,10 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   const resetAllResetBtn = resetAllConfirmBox?.querySelector('[data-action="reset"]');
 
   function renderShortcuts() {
+    // Capture mode cannot survive a re-render — any rebuild (chip removal,
+    // per-row reset, tab switch) ends it instead of leaving a stuck, invisible
+    // capture behind (PT-24).
+    if (capturing) capturing = null;
     shortcutsList.innerHTML = shortcutsMarkup(state);
     renderConflicts();
   }
@@ -974,7 +978,13 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
     const captureBtn = target.closest(".shortcut-capture");
     if (captureBtn) {
-      startCapture(captureBtn.dataset.command);
+      const cmdId = captureBtn.dataset.command;
+      if (capturing === cmdId) {
+        // While a row captures, its button reads "Cancel" — click cancels.
+        stopCapture(false);
+        return;
+      }
+      startCapture(cmdId);
       return;
     }
 
@@ -1021,6 +1031,9 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   }
 
   function startCapture(commandId) {
+    // Only one command can capture at a time — cancel any previous capture so
+    // its row returns to its normal chips and Record button (PT-24).
+    if (capturing) stopCapture(false);
     capturing = commandId;
     for (const row of shortcutsList.querySelectorAll(".shortcut-row")) {
       const active = row.dataset.command === commandId;
@@ -1049,6 +1062,8 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   // --- Keyboard ---------------------------------------------------------------
   function handleKeydown(event) {
+    // A modal removed without destroy() stays inert.
+    if (!root.isConnected) return;
     if (capturing) {
       event.preventDefault();
       event.stopPropagation();
@@ -1083,7 +1098,12 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       requestClose();
     }
   }
-  root.addEventListener("keydown", handleKeydown);
+  // Listened for on `document`, not on the modal root: on macOS (WKWebView)
+  // clicking a button does not focus it — focus falls to <body>, so keys would
+  // never bubble through `root` and capture would accept nothing (PT-24). The
+  // listener is removed in destroy(); every key inside the modal (capture,
+  // Escape) works regardless of where the focus currently is.
+  document.addEventListener("keydown", handleKeydown);
 
   // --- Confirm overlays ──────────────────────────────────────────────────────────
   // Two separate overlays with different shapes: the unsaved-changes warning has
@@ -1143,7 +1163,6 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   }
 
   function close(apply) {
-    root.removeEventListener("keydown", handleKeydown);
     if (apply) {
       if (onOk) onOk(getSettings(), getShortcuts());
     } else {
@@ -1237,6 +1256,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   dialog.addEventListener("mousedown", (event) => event.stopPropagation());
 
   function destroy() {
+    document.removeEventListener("keydown", handleKeydown);
     root.remove();
   }
 

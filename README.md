@@ -159,6 +159,24 @@ arguments opens them immediately:
 ./src-tauri/target/release/pictrain /path/to/photo.jpg /path/to/photo2.png
 ```
 
+## Releases & CI
+
+GitHub Actions builds PicTrain for all supported platforms:
+
+- **Releases** — pushing a `vX.Y.Z` tag builds Linux (deb / rpm / AppImage /
+  pacman source), macOS (Apple Silicon + Intel) and Windows (MSI / NSIS) and
+  collects everything into a **draft** GitHub Release; a maintainer reviews
+  the artifacts and publishes manually.
+- **Dev builds** — Actions tab → *Dev build* → *Run workflow* builds the same
+  matrix on demand (release or debug profile) and attaches the bundles as
+  downloadable workflow artifacts — no release is created. A nightly schedule
+  exists but is disabled.
+
+All workflow actions are SHA-pinned and kept current by Dependabot. Cutting
+a release (maintainers): bump the version in `package.json`,
+`src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, commit, tag, push —
+full procedure in [docs/distribution.md](docs/distribution.md).
+
 ## Keyboard shortcuts
 
 All defaults use normal-keyboard keys (not the NumPad). Every binding is

@@ -56,6 +56,13 @@ npm run test:e2e             # viewer path + landing screen (background)
 npm run test:e2e:viewer      # viewer path only (background)
 npm run test:e2e:landing     # landing screen only (background)
 npm run test:e2e:foreground  # visible window — for debugging
+
+# CI (GitHub Actions — .github/workflows/; details in docs/distribution.md)
+#   Release: push a vX.Y.Z tag → draft GitHub Release with all bundles
+#            (create-release job serializes release creation — tauri-action#914)
+#   Dev:     Actions tab → "Dev build" (release/debug) → workflow artifacts
+#   Nightly: disabled (commented-out cron in dev-build.yml)
+#   Actions are SHA-pinned; Dependabot (.github/dependabot.yml) keeps pins current
 ```
 
 > `cargo-llvm-cov` is installed as an explicit opt-in (pinned, `--locked`):

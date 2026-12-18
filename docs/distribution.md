@@ -109,11 +109,90 @@ npm run tauri build          # host OS targets (see table above)
 The E2E test builds (`npm run test:e2e*`) use plain `cargo build` and never
 touch the bundle targets.
 
+### CI builds (GitHub Actions)
+
+Two workflows under `.github/workflows/` build every platform automatically
+— macOS and Windows artifacts can only be built on their own OS, and the
+runners provide them:
+
+| Workflow | Trigger | Result |
+|---|---|---|
+| `release.yml` | push a `v*` tag | all platforms → **draft** GitHub Release with every bundle |
+| `dev-build.yml` | manual — Actions tab → *Dev build* → *Run workflow* (release or debug profile) | all platforms → downloadable **workflow artifacts**, no release |
+
+A nightly schedule exists in `dev-build.yml` but is **disabled** (commented
+out); uncomment the `schedule:` block to build `main` daily (artifacts only).
+
+Artifacts per runner:
+
+| Runner | Artifacts |
+|---|---|
+| `ubuntu-22.04` | `.deb`, `.rpm`, `.AppImage` + pacman `PKGBUILD`, `SRCINFO`, source `.tar.gz` |
+| `macos-latest` (Apple Silicon) | `.app.tar.gz` + `.dmg` (aarch64) |
+| `macos-latest` (Intel, cross-built) | `.app.tar.gz` + `.dmg` (x64) |
+| `windows-latest` | `.msi` (WiX) + `.exe` (NSIS) |
+
+Notes:
+
+- The release workflow creates the draft release **once** up front (a
+  dedicated `create-release` job) and the build matrix uploads into it.
+  Per-job find-or-create would race between near-simultaneous jobs
+  (tauri-apps/tauri-action#914) and split the assets across duplicate
+  releases — observed during the first v0.1.0 run.
+- The pacman bundle is attached to the release separately: tauri-action does
+  not detect it. It stays a **source** package (AUR-style) — `makepkg`
+  builds it downstream.
+- The tag build fails fast when the tag does not match the app version. The
+  version lives in `package.json`, `src-tauri/Cargo.toml` and
+  `src-tauri/tauri.conf.json` — keep all three in sync (see below).
+- Every action is SHA-pinned; Dependabot (`.github/dependabot.yml`,
+  `github-actions` ecosystem only) opens weekly update PRs. The cargo/npm
+  ecosystems are deliberately excluded — the project pins its toolchain and
+  Tauri versions by hand (AGENTS.md).
+
+### Cutting a release
+
+1. Bump the version in the three files: `package.json`,
+   `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`.
+2. Commit (e.g. "Release vX.Y.Z"), tag `vX.Y.Z`, push the tag.
+3. CI builds all platforms and creates a **draft** release — publishing
+   stays a manual decision.
+4. Review the assets with the checklists below ("Release verification");
+   the CI artifacts work for the container/VM and host-OS checks.
+5. Publish the release.
+
+## Unsigned builds (first launch)
+
+macOS and Windows builds are **not code-signed yet** (signing + notarization
+are planned). Gatekeeper/SmartScreen warnings are expected OS behavior — not
+a corrupted download, and not a PicTrain bug:
+
+- **macOS** — recent versions report *"PicTrain.app is damaged and can't be
+  opened"* (older versions: *"cannot be opened because the developer cannot
+  be verified"*). Fix: remove the quarantine flag, then allow it once:
+
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/PicTrain.app
+  ```
+
+  Then right-click → **Open** (or System Settings → Privacy & Security →
+  *Open Anyway*). Field-verified on Apple Silicon (M1); applies to Intel.
+- **Windows** — SmartScreen shows *"Windows protected your PC"* →
+  **More info** → **Run anyway**.
+
+Locally built apps are unaffected — the quarantine flag only lands on files
+downloaded from the internet. These steps go away once signing lands. The
+README carries the same guidance prominently ("First launch — unsigned
+builds").
+
 ## Release verification
 
 Checklists for the release step on each host OS. macOS and Windows artifacts
 can only be built and verified on their own host; the Linux items were
-verified on 2026-12-17 (KDE Plasma, CachyOS).
+verified on 2026-12-17 (KDE Plasma, CachyOS). CI release artifacts (see
+*Cutting a release*) are a convenient source for these checks — e.g. the
+deb/rpm installed in a container, the macOS/Windows bundles tested on their
+own hosts.
 
 ### Linux
 

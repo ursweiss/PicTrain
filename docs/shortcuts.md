@@ -79,7 +79,9 @@ detectable by the rendered scale, so a manually stepped zoom that lands at
 
 Defaults can be changed per command (or globally) in Settings → Shortcuts,
 where each command lists its bindings, a **Record** button captures the next
-keypress, and bindings shared by two commands are flagged as conflicts.
+keypress, and bindings shared by two commands are flagged as conflicts. Only
+one command can be recorded at a time — pressing **Record** on another entry,
+or **Cancel**, ends the active capture.
 
 ## Pan shortcuts (Ctrl/Shift+Arrow)
 

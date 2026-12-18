@@ -503,6 +503,49 @@ describe("renderSettingsModal", () => {
     expect(modal.getShortcuts().prev).toEqual(["arrowleft", "arrowup"]);
   });
 
+  it("cancels capture with the Cancel button (Record turns into Cancel)", () => {
+    const { root, modal } = open();
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    expect(root.querySelector('.shortcut-capture[data-command="prev"]').textContent).toBe("Cancel");
+    // The button now reads "Cancel" — clicking it ends the capture (PT-24).
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    expect(root.querySelector(".shortcut-capture-hint")).toBeNull();
+    expect(root.querySelector('.shortcut-capture[data-command="prev"]').textContent).toBe("Record");
+    // The capture is over — a keypress records nothing.
+    keydown(root, "ArrowRight", { ctrlKey: true });
+    expect(modal.getShortcuts().prev).toEqual(["arrowleft", "arrowup"]);
+  });
+
+  it("cancels the previous capture when Record on another row is clicked", () => {
+    const { root, modal } = open();
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    root.querySelector('.shortcut-capture[data-command="next"]').click();
+    // Exactly one row shows the capture hint — the new one (PT-24).
+    const hints = root.querySelectorAll(".shortcut-capture-hint");
+    expect(hints.length).toBe(1);
+    expect(hints[0].closest(".shortcut-row").dataset.command).toBe("next");
+    // The previous row is back to its normal chips and Record button.
+    const prevRow = root.querySelector('.shortcut-row[data-command="prev"]');
+    expect(prevRow.querySelector(".shortcut-chip")).toBeTruthy();
+    expect(prevRow.querySelector(".shortcut-capture").textContent).toBe("Record");
+    // The keypress goes to the capturing command only.
+    keydown(root, "ArrowRight", { ctrlKey: true });
+    expect(modal.getShortcuts().prev).toEqual(["arrowleft", "arrowup"]);
+    expect(modal.getShortcuts().next).toContain("ctrl+arrowright");
+  });
+
+  it("captures keys even when the focus is outside the modal (macOS WKWebView)", () => {
+    const { root, modal } = open();
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    // On macOS clicking a button never focuses it — focus stays on <body>, so
+    // the keydown must still reach the modal (PT-24).
+    keydown(document.body, "ArrowRight", { ctrlKey: true });
+    expect(modal.getShortcuts().prev).toContain("ctrl+arrowright");
+  });
+
   it("removes a binding via its chip button", () => {
     const { root, modal } = open();
     root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
