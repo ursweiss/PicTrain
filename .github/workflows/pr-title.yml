@@ -1,0 +1,60 @@
+# PicTrain PR title lint — the PR title becomes the squash-merge
+# commit on main, which is the changelog entry (git-cliff). Enforce
+# Conventional Commits on it pre-merge (PT-30).
+#
+# Advisory check — NOT a required status check: Dependabot's PR title
+# is fixed ("Bump …") and can never be conventional. The recommended
+# weekly flow: retitle Dependabot PRs to `chore(deps): …` (the
+# project's dependency-update convention — AGENTS.md) before merging;
+# the `edited` trigger re-lints without a new push, and the retitled
+# squash commit then lands as a visible "Dependencies" changelog
+# entry (cliff.toml). An un-retitled merge is still safe: cliff.toml
+# skips non-conventional/uppercase commits, so the changelog can never
+# be polluted — only invisible.
+#
+# Hardening: same invariants as the other workflows — deny-all top-
+# level permissions, contents: read, SHA-pinned actions, no ${{ }} in
+# run: (the title arrives via env, piped as data), plain
+# `pull_request` trigger (fork-safe: read-only token, no secrets —
+# none needed; the repo is public, forks are possible).
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+# A newer push/edit to the same PR supersedes an in-flight run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22" # Vite 8 requires >=22.12
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # commitlint reads the message from stdin and exits 1 on problems
+      # (verified locally 2026-12-19, PT-30 §3.7 — pinned commitlint
+      # 21.3.0). printf '%s\n' — the title is data via env, never
+      # script text.
+      - name: Lint the PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | node_modules/.bin/commitlint
