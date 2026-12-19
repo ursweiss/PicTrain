@@ -17,7 +17,9 @@ vanilla-JS frontend — no frameworks, no TypeScript.
 > builds are not code-signed — signing would require paid developer
 > accounts/certificates (decision: PT-16). Gatekeeper and SmartScreen will
 > warn on first launch. What to do and why:
-> [First launch — unsigned builds](#first-launch--unsigned-builds).
+> [First launch — unsigned builds](#first-launch--unsigned-builds). Every
+> release artifact carries a Sigstore build-provenance attestation, though —
+> `gh attestation verify <file>` confirms it was built by this repo's CI.
 
 ## Features
 
@@ -147,7 +149,10 @@ Apple Silicon (M1); the same steps apply to Intel Macs.
 
 Signing would remove these steps — it costs money, so it is not planned for
 now (PT-16 decision and the minisign-based update plan, PT-5, are documented
-in [docs/distribution.md](docs/distribution.md)).
+in [docs/distribution.md](docs/distribution.md)). Every release artifact does
+carry a build-provenance attestation (Sigstore, PT-16):
+`gh attestation verify <file> -R ursweiss/PicTrain` confirms the download was
+built by this repo's CI.
 
 ### Run
 

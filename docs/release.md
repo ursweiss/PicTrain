@@ -91,11 +91,11 @@ as the runbook proceeds.
 | 7 | **P3 — RC ready** | proposal: commit `chore(release): vX.Y.Z-rc.1`, tag `vX.Y.Z-rc.1`, push | user approves → agent executes |
 | 8 | CI | four-file guard → build matrix → draft release (generated notes, pre-release flag for `-rc` tags) | CI |
 | 9 | **P4 — publish RC** | proposal: publish the draft as a pre-release | user approves → agent publishes (or user publishes from the UI) |
-| 10 | Verify the RC | manual host-OS checks — the checklists in [distribution.md](distribution.md) ("Release verification"); findings → fix commits → back to 6 with `-rc.(N+1)` | user + agent |
+| 10 | Verify the RC | manual host-OS checks — the checklists in [distribution.md](distribution.md) ("Release verification", incl. the attestation checks, PT-16); findings → fix commits → back to 6 with `-rc.(N+1)` | user + agent |
 | 11 | Final bump + changelog | `npm run release:version -- X.Y.Z` (strips the rc); `npm run release:changelog -- X.Y.Z` | agent |
 | 12 | **P5 — final release** | proposal: commit `chore(release): vX.Y.Z`, tag `vX.Y.Z`, push | user approves → agent executes |
 | 13 | Review + publish | CI draft → review body + assets (checklists) → publish proposal | user approves → agent publishes |
-| 14 | Post-release sanity | the published release is downloadable; artifact version strings correct | agent (Linux) / user (other OSes) |
+| 14 | Post-release sanity | the published release is downloadable; artifact version strings correct; every artifact passes `gh attestation verify <file> -R ursweiss/PicTrain` (PT-16) | agent (Linux) / user (other OSes) |
 
 ## Failure paths
 

@@ -73,6 +73,8 @@ npm run test:e2e:foreground  # visible window — for debugging
 # CI (GitHub Actions — .github/workflows/; details in docs/distribution.md)
 #   Release: push a vX.Y.Z tag → draft GitHub Release with all bundles
 #            (create-release job serializes release creation — tauri-action#914)
+#            Every artifact carries a Sigstore build-provenance attestation
+#            (PT-16): gh attestation verify <file> -R ursweiss/PicTrain
 #            Full release process/runbook: docs/release.md (PT-29)
 #   Dev:     Actions tab → "Dev build" (release/debug) → workflow artifacts
 #   CI:      push to main + every PR → Fast tier (ci.yml): versions, fmt,
