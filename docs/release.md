@@ -41,11 +41,15 @@ and proposes the bump plus the RC plan. The maintainer approves.
 
 - **Final** (`vX.Y.Z`) — published as a normal GitHub release.
 - **RC** (`vX.Y.Z-rc.N`) — **at least one RC before every final
-  release** (D5). RC builds are identical to the final; RC releases are
-  published as GitHub **pre-releases** (marked, excluded from "Latest")
-  so they can be verified on real machines. RC tags fold into the final
-  release's changelog section and release notes (an RC is a verification
-  artifact, not a changelog entry).
+  release** (D5). RC releases are published as GitHub **pre-releases**
+  (marked, excluded from "Latest") so they can be verified on real
+  machines. RC tags fold into the final release's changelog section and
+  release notes (an RC is a verification artifact, not a changelog
+  entry). One platform difference: **RC windows builds use the NSIS
+  bundle only** — WiX/MSI rejects non-numeric pre-release identifiers
+  (a Windows packaging constraint, verified in the PT-29 gate run), so
+  `-rc.N` versions cannot produce a `.msi`; MSI is validated at the
+  final release.
 
 ## Commit messages
 

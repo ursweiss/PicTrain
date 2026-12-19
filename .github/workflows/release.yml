@@ -94,6 +94,12 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
             --jq "[.[] | select(.tag_name==\"$GITHUB_REF_NAME\")] | .[0].id // empty")
 
+          # -rc tags publish as GitHub pre-releases (PT-29 D5): marked,
+          # excluded from "Latest". Publishing itself stays a gated
+          # manual/approved step (D1/D11) — this only sets the flag.
+          prerelease=false
+          case "$GITHUB_REF_NAME" in *-*) prerelease=true ;; esac
+
           # Body = the generated version section (changelog header
           # stripped) + the unsigned-build note — always present until
           # signing lands (PT-29 D8). The notes flow via file + awk,
@@ -102,13 +108,16 @@ jobs:
             echo "::warning::release-notes.md missing or empty — falling back to the unsigned note only"
           fi
           notes=$(awk '/^## \[/{found=1} found' release-notes.md)
+          # --latest renders [Unreleased] for -rc tags: RC tags fold per
+          # ignore_tags, so no non-ignored section exists. Relabel to the
+          # released version — the body then matches the in-repo
+          # changelog (scripts/release-changelog.mjs labels the same
+          # section pre-tag). Final tags need no relabel (their section
+          # renders with the tag's own name).
+          if [ "$prerelease" = "true" ]; then
+            notes="${notes/## \[Unreleased\]/## \[$conf\]}"
+          fi
           body="${notes}"$'\n\n'"Unsigned build — macOS Gatekeeper and Windows SmartScreen will warn on first launch; see docs/distribution.md for details."
-
-          # -rc tags publish as GitHub pre-releases (PT-29 D5): marked,
-          # excluded from "Latest". Publishing itself stays a gated
-          # manual/approved step (D1/D11) — this only sets the flag.
-          prerelease=false
-          case "$GITHUB_REF_NAME" in *-*) prerelease=true ;; esac
 
           if [ -z "$id" ]; then
             id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
@@ -183,6 +192,13 @@ jobs:
       # (releaseId — NOT tagName/find-or-create, which races; #914/F6).
       # NOTE: tauri-action does NOT detect pacman bundles — the
       # supplementary upload step below is load-bearing (PT-8 §3.3).
+      # RC windows builds use the NSIS bundle only: WiX/MSI rejects
+      # non-numeric pre-release identifiers (tauri-bundler, msi module —
+      # verified in the PT-29 gate run), so `-rc.N` versions cannot
+      # produce a .msi; MSI is validated at the final release (D5).
+      # The expression appends ` --bundles nsis` for windows+rc tags
+      # only — trusted contexts (workflow-defined matrix, collaborator
+      # tag name) selecting a bundler flag, never evaluated as code.
       - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -190,7 +206,7 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.release-id }}
           releaseDraft: true # the pre-created release is a draft (D1)
           uploadUpdaterJson: false # no updater plugin → no latest.json
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }}${{ matrix.platform == 'windows-latest' && contains(github.ref_name, '-') && ' --bundles nsis' || '' }}
           # --- Code signing (future phase — no certificates yet) ---
           # Move signing secrets to an environment with required reviewers,
           # then: macOS appleId/applePassword (or app-specific API key);
