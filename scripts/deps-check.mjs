@@ -14,6 +14,14 @@
 //   5. cargo update --dry-run — what a lockfile-only update would do
 //                              within the Cargo.toml ranges (writes nothing;
 //                              note: cargo writes this to stderr)
+//   6. cargo audit             — RUSTSEC advisories against the COMMITTED
+//                              lockfile (--file; cargo never touches the
+//                              project), incl. malicious-code removals
+//                              (PT-36 ①; dev tool, pinned — devTools below)
+//   7. npm audit               — GHSA advisories for the JS tree (PT-36 ①)
+//   8. npm audit signatures    — registry signatures + Sigstore provenance
+//                              attestations (PT-36 ③): invalid signatures =
+//                              finding; missing provenance = informational
 //
 // Usage: npm run deps:check
 // The report is automatic; the change is never automatic — applying
@@ -132,6 +140,7 @@ async function main() {
     ["cargo-llvm-cov", "0.9.3"],
     ["cargo-outdated", "0.20.0"],
     ["git-cliff", "2.14.2"],
+    ["cargo-audit", "0.23.0"],
   ];
   for (const [name, pin] of devTools) {
     console.log(pinLine(name, pin, await crateVersions(name)));
@@ -144,10 +153,61 @@ async function main() {
   const updOut = [upd.stdout, upd.stderr].filter(Boolean).join("").trim();
   console.log(updOut || "(nothing to update within ranges)");
 
+  // 6. cargo audit (RUSTSEC advisories) ------------------------------------------
+  // PT-36 ①: detection layer for known vulnerabilities AND malicious-code
+  // removals (RustSec files "contained malicious code" advisories for crates
+  // pulled from crates.io). --file audits the COMMITTED lockfile without
+  // letting cargo touch the project. Findings are report material: this
+  // script never fails on them (PT-29 D7 semantics) — a finding means a
+  // proposal to fix via the normal, instructed update path.
+  section("Security advisories — Rust (cargo audit / RUSTSEC)");
+  const audit = run("cargo", ["audit", "--file", join("src-tauri", "Cargo.lock")]);
+  if (audit.error) {
+    console.log(
+      "cargo-audit not installed — cargo install cargo-audit --version 0.23.0 --locked (dev-only tool)",
+    );
+  } else {
+    // cargo audit exits 1 when advisories are found — that is the signal,
+    // not an error; the report goes to stdout either way.
+    const out = [audit.stdout, audit.stderr].filter(Boolean).join("").trim();
+    console.log(out || "no known advisories (RUSTSEC) for the locked dependency tree");
+  }
+
+  // 7. npm audit (GHSA advisories) ------------------------------------------------
+  // PT-36 ①: the same detection layer for the JS tree (GitHub Advisory DB —
+  // RustSec advisories are imported there too). Non-zero exit = findings:
+  // report material, never a script failure.
+  section("Security advisories — npm (npm audit / GHSA)");
+  const npmAudit = run("npm", ["audit"]);
+  const npmAuditOut = [npmAudit.stdout, npmAudit.stderr].filter(Boolean).join("").trim();
+  console.log(npmAuditOut || "no known advisories for the JS dependency tree");
+
+  // 8. npm audit signatures (registry signatures + provenance) --------------------
+  // PT-36 ③: verifies registry signatures (universal — every npm package
+  // version has one) and Sigstore provenance attestations (where published)
+  // for the installed tree. READING THE REPORT: failed/invalid signatures =
+  // finding (high signal — possible tampering, investigate); missing
+  // signatures/provenance = informational (common in the long tail — never
+  // fail on absence). Needs node_modules (npm ci first).
+  section("Registry signatures — npm (npm audit signatures)");
+  const sigs = run("npm", ["audit", "signatures"]);
+  if (sigs.error) {
+    console.log("npm audit signatures could not run — " + sigs.error.message);
+  } else {
+    const out = [sigs.stdout, sigs.stderr].filter(Boolean).join("").trim();
+    console.log(out || "(no output)");
+    console.log(
+      "  reading: invalid/failed signatures = finding (investigate); missing provenance = informational",
+    );
+  }
+
   console.log(
     "\nPolicy (PT-29 D7): report automatic, change never automatic — applying updates\n" +
       "is an instructed step (chore(deps) commits); exact pins change only with dedicated\n" +
-      "instruction + re-validation. Sandboxed preview: npm run deps:dry-run",
+      "instruction + re-validation. Sandboxed preview: npm run deps:dry-run\n" +
+      "Advisory/signature findings (§6–8): report material — fix via the normal\n" +
+      "instructed update path, never automatically. Continuous notification between\n" +
+      "releases: Dependabot alerts (repo settings; PT-36).",
   );
 }
 
