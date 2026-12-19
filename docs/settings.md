@@ -10,7 +10,7 @@ Settings live as pretty-printed JSON at
 The backend (`src-tauri/src/settings.rs`) loads and saves the file. The
 frontend (`src/settings.js`) validates and merges it over the defaults on
 every load — unknown or invalid values fall back to the defaults. The
-settings modal (General / Slideshow / File & Folder / Shortcuts tabs) edits
+settings modal (General / Slideshow / File & Folder / Cache / Shortcuts / About tabs) edits
 all of these. The General tab exposes the theme (System / Light / Dark); the
 landing screen and the viewer footer also carry a quick-cycle button that
 moves through the three themes and persists the choice immediately.

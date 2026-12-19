@@ -5,7 +5,7 @@ Performance-first, keyboard-driven. No editing.
 
 ## Stack
 
-- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.0"`), `tauri-plugin-dialog`, `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23)
+- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.0"`), `tauri-plugin-dialog`, `tauri-plugin-opener` (external links, About tab — PT-22), `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23)
 - **Frontend**: Vanilla JS (plain ES modules) + Vite 8 — **no framework, no TypeScript**
 - **Frontend tests**: vitest + jsdom + v8 coverage (`vitest run --coverage`)
 - **Backend tests**: cargo test (unit + integration); coverage via `cargo-llvm-cov` (installed, pinned — see below)
@@ -469,7 +469,7 @@ Rules of thumb:
 ## Forbidden patterns
 
 - No React/Svelte/Vue/Angular or any JS framework; no TypeScript.
-- No new Tauri plugins without plan approval (dialog is the only production plugin; `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds).
+- No new Tauri plugins without plan approval (dialog and opener are the only production plugins — opener is capability-scoped to the GitHub / Ko-fi hosts the About tab links to; `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds).
 - No `unwrap()`/`expect()` in command paths — return `Result` instead.
 - Git writes (commit / tag / push / publish) happen only on explicit
   user approval or instruction — in the release path the agent executes

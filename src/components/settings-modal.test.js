@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderSettingsModal } from "./settings-modal.js";
 import { DEFAULT_SETTINGS } from "../settings.js";
+import pkg from "../../package.json";
 
 function makeSettings(overrides = {}) {
   return {
@@ -24,14 +25,16 @@ function open(settings = makeSettings()) {
   const onApply = vi.fn();
   const onOk = vi.fn();
   const onCancel = vi.fn();
+  const onOpenExternal = vi.fn();
   const modal = renderSettingsModal(root, {
     settings,
     shortcuts: settings.shortcuts,
     onApply,
     onOk,
     onCancel,
+    onOpenExternal,
   });
-  return { root, modal, onApply, onOk, onCancel };
+  return { root, modal, onApply, onOk, onCancel, onOpenExternal };
 }
 
 function keydown(root, key, opts = {}) {
@@ -50,7 +53,7 @@ describe("renderSettingsModal", () => {
   it("renders the dialog with tabs and the General pane active", () => {
     const { root } = open();
     expect(root.querySelector(".settings-modal")).toBeTruthy();
-    expect(root.querySelectorAll(".settings-tab").length).toBe(5);
+    expect(root.querySelectorAll(".settings-tab").length).toBe(6);
     const general = root.querySelector('[data-pane="general"]');
     expect(general.classList.contains("active")).toBe(true);
     expect(general.hidden).toBe(false);
@@ -60,11 +63,11 @@ describe("renderSettingsModal", () => {
     const { root } = open();
     const sidebar = root.querySelector(".settings-sidebar");
     expect(sidebar).toBeTruthy();
-    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(5);
+    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(6);
 
     const content = root.querySelector(".settings-content");
     expect(content).toBeTruthy();
-    expect(content.querySelectorAll(".settings-pane").length).toBe(5);
+    expect(content.querySelectorAll(".settings-pane").length).toBe(6);
 
     // The conflicts box lives inside the shortcuts pane (fixed overlay size).
     const shortcutsPane = root.querySelector('[data-pane="shortcuts"]');
@@ -77,6 +80,69 @@ describe("renderSettingsModal", () => {
     expect(root.querySelector('[data-pane="slideshow"]').hidden).toBe(false);
     expect(root.querySelector('[data-pane="general"]').hidden).toBe(true);
     expect(root.querySelector('.settings-tab[data-tab="slideshow"]').classList.contains("active")).toBe(true);
+  });
+
+  // --- About tab (PT-22) -----------------------------------------------------
+
+  it("has the About tab last and switches to it", () => {
+    const { root } = open();
+    const tabs = [...root.querySelectorAll(".settings-tab")];
+    expect(tabs[tabs.length - 1].dataset.tab).toBe("about");
+    tabs[tabs.length - 1].click();
+    expect(root.querySelector('[data-pane="about"]').hidden).toBe(false);
+    expect(root.querySelector('[data-pane="general"]').hidden).toBe(true);
+  });
+
+  it("renders the About pane: logo, name, version, links and license", () => {
+    const { root } = open();
+    const pane = root.querySelector('[data-pane="about"]');
+    // Logo: both hero variants render, CSS shows exactly one per theme.
+    expect(pane.querySelector(".settings-about-logo .landing-hero-light")).toBeTruthy();
+    expect(pane.querySelector(".settings-about-logo .landing-hero-dark")).toBeTruthy();
+    expect(pane.querySelector(".settings-about-name").textContent).toBe("PicTrain");
+    expect(pane.querySelector(".settings-about-version").textContent).toContain(pkg.version);
+
+    const links = [...pane.querySelectorAll(".settings-about-link")];
+    expect(links.map((a) => a.dataset.link)).toEqual(["github", "issues", "kofi"]);
+    expect(links[0].getAttribute("href")).toBe("https://github.com/ursweiss/PicTrain");
+    expect(links[1].getAttribute("href")).toBe("https://github.com/ursweiss/PicTrain/issues");
+    expect(links[2].getAttribute("href")).toBe("https://ko-fi.com/whity2k");
+    // Every link carries its icon — asserted via the stable data-icon marker.
+    expect(links[0].innerHTML).toContain('data-icon="github"');
+    expect(links[1].innerHTML).toContain('data-icon="lifebuoy"');
+    expect(links[2].innerHTML).toContain('data-icon="kofi"');
+
+    const license = pane.querySelector(".settings-about-license");
+    expect(license.getAttribute("href")).toBe("https://github.com/ursweiss/PicTrain/blob/main/LICENSE");
+    expect(license.textContent).toContain("Apache-2.0");
+
+    // Display-only pane — no settings controls inside it.
+    expect(pane.querySelectorAll("input, select, button").length).toBe(0);
+  });
+
+  it("About links never navigate the webview — they call onOpenExternal", () => {
+    const { root, onOpenExternal } = open();
+    const link = root.querySelector('.settings-about-link[data-link="kofi"]');
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onOpenExternal).toHaveBeenCalledTimes(1);
+    expect(onOpenExternal).toHaveBeenCalledWith("https://ko-fi.com/whity2k");
+
+    const license = root.querySelector(".settings-about-license");
+    license.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(onOpenExternal).toHaveBeenCalledWith("https://github.com/ursweiss/PicTrain/blob/main/LICENSE");
+  });
+
+  it("About link clicks are harmless without an onOpenExternal callback", () => {
+    document.body.innerHTML = '<div id="modal"></div>';
+    const root = document.getElementById("modal");
+    renderSettingsModal(root, { settings: makeSettings(), shortcuts: makeSettings().shortcuts });
+    const link = root.querySelector('.settings-about-link[data-link="github"]');
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(event);
+    // Prevented (the webview must never navigate), but nothing else happens.
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it("updates the highlight color from the picker and the text field", () => {

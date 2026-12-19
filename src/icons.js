@@ -31,6 +31,9 @@ import chevronDownMarkup from "./assets/icons/chevron-down.svg?raw";
 import windowMaximizeMarkup from "./assets/icons/window-maximize.svg?raw";
 import windowRestoreMarkup from "./assets/icons/window-restore.svg?raw";
 import spinnerMarkup from "./assets/icons/spinner.svg?raw";
+import githubMarkup from "./assets/icons/github.svg?raw";
+import lifebuoyMarkup from "./assets/icons/lifebuoy.svg?raw";
+import kofiMarkup from "./assets/icons/kofi.svg?raw";
 
 /** Name → raw SVG markup. Frozen — do not mutate at runtime. */
 export const ICONS = Object.freeze({
@@ -54,6 +57,9 @@ export const ICONS = Object.freeze({
   "window-maximize": windowMaximizeMarkup,
   "window-restore": windowRestoreMarkup,
   spinner: spinnerMarkup,
+  github: githubMarkup,
+  lifebuoy: lifebuoyMarkup,
+  kofi: kofiMarkup,
 });
 
 /**

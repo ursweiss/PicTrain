@@ -313,6 +313,9 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
+        // External links (About tab — PT-22). The capability scopes the
+        // plugin to the GitHub / Ko-fi hosts; anything else is denied.
+        .plugin(tauri_plugin_opener::init())
         // Paths opened via OS file-open events (macOS `RunEvent::Opened`)
         // until the frontend reads them — see `get_startup_paths`.
         .manage(std::sync::Mutex::new(Vec::<String>::new()))

@@ -14,6 +14,13 @@
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
 import { icon } from "../icons.js";
 import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
+// The About tab reuses the landing hero (the app-icon brand art, light + dark
+// variants — exactly one shows per theme via CSS, like the landing screen).
+import heroLightMarkup from "../assets/icons/landing-hero-light.svg?raw";
+import heroDarkMarkup from "../assets/icons/landing-hero-dark.svg?raw";
+// The version shown in the About tab. package.json is kept in sync with the
+// Tauri build by `npm run check:versions` — no backend round-trip needed.
+import pkg from "../../package.json";
 
 const TABS = [
   { id: "general", label: "General" },
@@ -21,7 +28,32 @@ const TABS = [
   { id: "files", label: "File & Folder" },
   { id: "cache", label: "Cache" },
   { id: "shortcuts", label: "Shortcuts" },
+  { id: "about", label: "About" },
 ];
+
+// --- About tab (PT-22) ------------------------------------------------------
+// Display-only pane: logo, name + version, project links and the license.
+// The links open in the default browser through the opener plugin — the
+// webview itself never navigates (see the click wiring in renderSettingsModal).
+export const ABOUT_REPO_URL = "https://github.com/ursweiss/PicTrain";
+export const ABOUT_LICENSE_URL = `${ABOUT_REPO_URL}/blob/main/LICENSE`;
+export const ABOUT_LINKS = Object.freeze([
+  Object.freeze({ id: "github", label: "GitHub repository", url: ABOUT_REPO_URL, icon: "github" }),
+  Object.freeze({ id: "issues", label: "Support & issues", url: `${ABOUT_REPO_URL}/issues`, icon: "lifebuoy" }),
+  Object.freeze({ id: "kofi", label: "Support on Ko-fi", url: "https://ko-fi.com/whity2k", icon: "kofi" }),
+]);
+
+/** Markup for the About pane content (pure, testable). */
+export function aboutMarkup() {
+  return `
+    <div class="settings-about-logo" aria-hidden="true">${heroLightMarkup}${heroDarkMarkup}</div>
+    <div class="settings-about-name">PicTrain</div>
+    <div class="settings-about-version">Version ${pkg.version}</div>
+    <nav class="settings-about-links" aria-label="Project links">
+      ${ABOUT_LINKS.map((l) => `<a class="settings-about-link" href="${l.url}" data-link="${l.id}" rel="noopener noreferrer">${icon(l.icon)}<span>${l.label}</span></a>`).join("")}
+    </nav>
+    <a class="settings-about-license" href="${ABOUT_LICENSE_URL}" data-link="license" rel="noopener noreferrer">Licensed under Apache-2.0</a>`;
+}
 
 const TRANSITIONS = SLIDESHOW_TRANSITIONS;
 
@@ -297,6 +329,9 @@ function modalMarkup(state) {
           <div class="settings-conflicts" role="alert" hidden></div>
           <button type="button" class="settings-reset-all">Reset all to defaults</button>
         </section>
+        <section class="settings-pane settings-about" data-pane="about" role="tabpanel" hidden>
+          ${aboutMarkup()}
+        </section>
         </div>
       </div>
       <footer class="settings-modal-footer">
@@ -380,12 +415,15 @@ function shortcutsMarkup(state) {
  * - `onApply(settings, shortcuts)`: called on Apply (modal stays open).
  * - `onOk(settings, shortcuts)`: called on OK (modal closes).
  * - `onCancel()`: called on Cancel / close / Escape / backdrop (modal closes).
+ * - `onOpenExternal(url)`: called when an About-tab link is clicked — the
+ *   host opens it in the default browser (opener plugin); the webview never
+ *   navigates.
  *
  * Returns `{ destroy(), getSettings(), getShortcuts() }`.
  */
-export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache } = {}) {
+export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal } = {}) {
   if (!root) throw new Error("Missing settings modal root element");
-  const options = { fetchCacheInfo, onClearCache };
+  const options = { fetchCacheInfo, onClearCache, onOpenExternal };
 
   const state = {
     settings: cloneSettings(settings),
@@ -1078,6 +1116,19 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       }
     }
     renderShortcuts();
+  }
+
+  // --- About tab ---------------------------------------------------------------
+  // Display-only pane; the links never navigate the webview — every click is
+  // handed to the host (onOpenExternal → opener plugin → default browser).
+  // Without a callback (e.g. in tests) the click is still prevented, so a
+  // stray href can never take the app somewhere.
+  for (const link of root.querySelectorAll(".settings-about a[href]")) {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      const url = link.getAttribute("href");
+      if (url && options.onOpenExternal) options.onOpenExternal(url);
+    });
   }
 
   // --- Keyboard ---------------------------------------------------------------

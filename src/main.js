@@ -1074,6 +1074,15 @@ function openSettingsModal() {
         showError(err instanceof Error ? err.message : String(err));
       }
     },
+    // About-tab links (PT-22): open in the default browser via the opener
+    // plugin. The capability scopes the plugin to the GitHub / Ko-fi hosts.
+    onOpenExternal: async (url) => {
+      try {
+        await invoke("plugin:opener|open_url", { url });
+      } catch (err) {
+        showError(`Couldn't open the link: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
     onCancel: () => {
       modalOpen = false;
       modal = null;

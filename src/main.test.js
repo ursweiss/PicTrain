@@ -34,6 +34,8 @@ vi.mock("@tauri-apps/api/core", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     }),
   };
@@ -468,6 +470,8 @@ describe("Fullscreen buttons", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
     const calls = __getWindowCalls();
@@ -574,6 +578,8 @@ describe("Unload images", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
     const calls = __getWindowCalls();
@@ -680,6 +686,8 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       if (name === "open_images") {
         if (args && args.paths && args.paths.includes("/missing")) {
           throw new Error("no supported images found in the selected paths");
@@ -950,6 +958,31 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     modal.querySelector('.settings-modal-footer [data-action="cancel"]').click();
     await tick();
     expect(document.querySelector(".settings-modal")).toBeNull();
+  });
+
+  it("opens About-tab links through the opener plugin (PT-22)", async () => {
+    setSettingsMock({});
+    await bootstrap();
+
+    document.querySelector(".landing-settings").click();
+    await tick();
+    const modal = document.querySelector(".settings-modal");
+    expect(modal).toBeTruthy();
+
+    modal.querySelector('.settings-tab[data-tab="about"]').click();
+    invoke.mockClear();
+    const link = modal.querySelector('.settings-about-link[data-link="github"]');
+    expect(link.getAttribute("href")).toBe("https://github.com/ursweiss/PicTrain");
+    link.click();
+    await tick();
+
+    const opened = invoke.mock.calls.filter(([name]) => name === "plugin:opener|open_url");
+    expect(opened.length).toBe(1);
+    expect(opened[0][1]).toEqual({ url: "https://github.com/ursweiss/PicTrain" });
+    // Opening a link is not a settings action — the modal stays open.
+    expect(document.querySelector(".settings-modal")).toBeTruthy();
+    modal.querySelector('.settings-modal-footer [data-action="cancel"]').click();
+    await tick();
   });
 
   it("persists settings through Apply and keeps the modal open", async () => {
@@ -2043,6 +2076,8 @@ describe("OS file-open events (PT-7)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
     __resetOsOpenedPaths();
@@ -2079,6 +2114,8 @@ describe("OS file-open events (PT-7)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
     invoke.mockClear();
@@ -2123,6 +2160,8 @@ describe("HEIC transcode flow (PT-23)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, full: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
     __resetOsOpenedPaths();
@@ -2155,6 +2194,8 @@ describe("HEIC transcode flow (PT-23)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, full: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
     await bootstrap();

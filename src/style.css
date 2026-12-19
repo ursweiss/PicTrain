@@ -1100,6 +1100,107 @@ html[data-theme="light"] .viewer-thumbnails {
   display: none;
 }
 
+/* About tab (PT-22) — display-only pane: brand logo, name + version, project
+   links, license. The logo reuses the landing hero art; exactly one theme
+   variant shows per theme (same rule as .landing-icon above). */
+.settings-about {
+  align-items: center;
+  text-align: center;
+  padding-top: 0.5rem;
+}
+
+.settings-about-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-about-logo svg {
+  display: block;
+  width: 96px;
+  height: auto;
+}
+
+.settings-about-logo .landing-hero-light {
+  display: none;
+}
+
+html[data-theme="light"] .settings-about-logo .landing-hero-dark {
+  display: none;
+}
+
+html[data-theme="light"] .settings-about-logo .landing-hero-light {
+  display: block;
+}
+
+@media (prefers-color-scheme: light) {
+  html[data-theme="system"] .settings-about-logo .landing-hero-dark {
+    display: none;
+  }
+  html[data-theme="system"] .settings-about-logo .landing-hero-light {
+    display: block;
+  }
+}
+
+.settings-about-name {
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.settings-about-version {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin-top: -0.6rem;
+}
+
+.settings-about-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: min(320px, 100%);
+  margin-top: 0.4rem;
+}
+
+.settings-about-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-about-link:hover {
+  color: var(--highlight);
+  border-color: var(--highlight);
+  background: var(--control-bg);
+}
+
+.settings-about-link svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.settings-about-license {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-decoration: none;
+  margin-top: 0.2rem;
+}
+
+.settings-about-license:hover {
+  color: var(--highlight);
+  text-decoration: underline;
+}
+
 .settings-field {
   display: flex;
   flex-direction: column;

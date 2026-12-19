@@ -5,8 +5,9 @@ description = "PicTrain — a cross-platform image and slideshow viewer"
 authors = ["PicTrain contributors"]
 license = "Apache-2.0"
 edition = "2021"
-# 1.88: required by heifer (PT-23) and by image 0.25.10 (Cargo.lock).
-rust-version = "1.88"
+# 1.94: required by tauri-plugin-opener (PT-22); heifer (PT-23) and image
+# 0.25.10 (Cargo.lock) need 1.88 — the opener plugin sets the effective MSRV.
+rust-version = "1.94"
 publish = false
 
 [lib]
@@ -40,6 +41,9 @@ heifer = { version = "=1.7.0", default-features = false, features = ["heic", "im
 # backend logs GLib-GIO-CRITICAL warnings when the file chooser opens a
 # folder. Requires the XDG portal backend + zenity (both present here).
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
+# Open external links (About tab: GitHub, Ko-fi — PT-22) in the default
+# browser. Scoped in capabilities/default.json to the two hosts we link to.
+tauri-plugin-opener = "2"
 tauri-plugin-wdio-webdriver = { version = "2.0.0-next.1", optional = true }
 
 # Native window signals (Linux only): lets the backend detect when the pointer
