@@ -22,6 +22,25 @@ of the license).
 - No new JS frameworks, TypeScript or Tauri plugins without discussing it
   in an issue first.
 
+## Commit messages
+
+PicTrain uses [Conventional Commits](https://www.conventionalcommits.org/),
+enforced by a git hook (`commitlint`) — a commit whose message doesn't
+match is rejected:
+
+```
+feat(viewer): add hold-last-frame swaps (PT-26)
+└┬──┘ └──┬──┘ └────────────┬───────────────────┘
+type   scope         subject (≤ 100 chars)
+```
+
+- Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
+  `build`, `ci`, `chore`, `revert`. The scope (module name) is optional.
+- Use the message body for the what & why; breaking changes need a
+  `BREAKING CHANGE:` footer.
+- These messages generate the changelog and the release notes — keep
+  them meaningful, one commit = one change.
+
 ## Issues and feature requests
 
 Open a GitHub issue with what you expected, what happened, and steps to

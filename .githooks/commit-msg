@@ -1,0 +1,33 @@
+#!/bin/bash
+# Commit-msg hook — enforces Conventional Commits (PT-29, D1).
+#
+# Blocks (fails the commit):
+#   - messages that are not `<type>(<optional scope>): <subject>`
+#     (types: feat, fix, docs, style, refactor, perf, test, build, ci,
+#      chore, revert — rules in commitlint.config.js)
+#
+# Git-generated messages (merge/revert/semver-only) are skipped by
+# commitlint's default ignores.
+#
+# Usage: commit-msg <message-file>   (run by git)
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+msg_file="${1:-}"
+if [ -z "$msg_file" ]; then
+  echo "[commit-msg] ✗ no message file given (git calls: commit-msg <file>)"
+  exit 1
+fi
+
+if [ ! -x node_modules/.bin/commitlint ]; then
+  echo "[commit-msg] ✗ commitlint not installed — run npm ci first"
+  exit 1
+fi
+
+if node_modules/.bin/commitlint --edit "$msg_file"; then
+  echo "[commit-msg] ✓ conventional commit"
+  exit 0
+else
+  echo "[commit-msg] ✗ commit blocked — use <type>(<scope>): <subject> (see AGENTS.md → Commit messages)"
+  exit 1
+fi

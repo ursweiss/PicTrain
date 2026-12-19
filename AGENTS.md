@@ -309,6 +309,36 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
   source files inherit the project license; never add content under
   different terms without explicit approval.
 
+## Commit messages
+
+**Conventional Commits** (PT-29), enforced by the `commit-msg` hook
+(`.githooks/commit-msg` → commitlint; rules in `commitlint.config.js`):
+
+```
+<type>(<optional scope>): <subject>        ≤ 100 chars
+
+[body — what & why]
+
+[footer — BREAKING CHANGE: <desc>]
+```
+
+- **Types**: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
+  `build`, `ci`, `chore`, `revert`. **Scope** = module name (`viewer`,
+  `thumbnails`, `settings`, `heic`, `ci`, `deps`, `release`, …) —
+  optional but preferred.
+- **PT ticket in the subject** when there is one:
+  `feat(viewer): hold-last-frame swaps + prefetch (PT-26)`.
+- **Breaking changes**: `BREAKING CHANGE:` footer (or `type!:` marker) —
+  these drive the changelog and the SemVer major bump.
+- **Release commits**: `chore(release): vX.Y.Z`; dependency updates:
+  `chore(deps): …` (PT-29 release process).
+- Git-generated messages (merge/revert/semver-only) are skipped
+  automatically (commitlint default ignores).
+- The changelog and release notes are generated from these messages
+  (git-cliff, PT-29) — a free-form message never reaches them.
+- Bypass exists (`git commit --no-verify`) but is discouraged; the CI
+  version guards are the mechanical backstop.
+
 ## Icons
 
 Every UI icon is an **SVG file** in `src/assets/icons/*.svg`, imported as raw
@@ -347,6 +377,9 @@ git config core.hooksPath .githooks
 `npm run check` prints the same output and exits non-zero on failure. It
 does not run the tests — formatting/hygiene only; the testing tiers below
 still apply.
+
+A second hook, `.githooks/commit-msg`, validates every commit **message**
+against Conventional Commits (PT-29) — see the *Commit messages* section.
 
 ## Clean build
 
