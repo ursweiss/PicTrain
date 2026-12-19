@@ -1,0 +1,93 @@
+# PicTrain CI — fast-tier verification on every push to main and PR.
+# Linux-only: the Rust logic is platform-independent, so one cheap
+# runner suffices (PT-8 §8 / PT-30). E2E stays out of CI entirely —
+# it needs a live desktop session (AGENTS.md "GUI testing"); Tier 3/4
+# E2E remains a local obligation before phase gates.
+#
+# Hardening notes (same invariants as release.yml / dev-build.yml):
+# deny-all permissions at the top level; job grants its minimum
+# (contents: read — checkout only); every `uses:` is SHA-pinned with a
+# version comment; no ${{ }} inside any run: block; plain
+# `pull_request` trigger — the repo is public (forks possible): fork
+# PRs get a read-only token and no secrets, and this workflow needs
+# neither.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+# A newer push to the same ref supersedes an in-flight run (saves time
+# on rapid-fire agent commits; PT-8 §8 polish item).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-tier:
+    name: Fast tier
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # no step pushes via the checkout token
+          fetch-depth: 0 # full history — cheap here, and required by
+          # the branch-commit lint below (the base ref must be present)
+
+      # cargo test / clippy compile the Tauri lib, which links the
+      # system WebKit/GTK — same deps as the release build runner.
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf xdg-utils
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22" # Vite 8 requires >=22.12
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable @ 2026-12-10
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # Cheap checks first (seconds), then tests, then the clean
+      # build — a failure anywhere is visible within ~1-2 min warm.
+      - name: Version consistency (four-file check)
+        run: npm run check:versions
+
+      # Read-only fmt gate — the pre-commit hook auto-fixes locally,
+      # so this catches --no-verify bypasses and non-hook paths.
+      - name: Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      # PR branch commits — Conventional Commits before the squash
+      # discards them. PR-only: the push-to-main path stays hook-
+      # enforced locally. Dependabot skipped: its machine-generated
+      # "Bump …" commits can never be conventional and are squashed
+      # away anyway (the title lint is the prompt to retitle —
+      # pr-title.yml). The merge commit at HEAD is skipped by
+      # commitlint's default ignores. BASE via env — never interpolated
+      # (hardening invariant); same binary as the commit-msg hook.
+      - name: Lint PR branch commits
+        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE"
+          node_modules/.bin/commitlint --from "origin/$BASE" --to HEAD
+
+      - name: Fast test tier (vitest + cargo test)
+        run: npm run test:fast
+
+      - name: Clean build (clippy -D warnings + vite scan)
+        run: npm run check:clean
