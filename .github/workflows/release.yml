@@ -113,9 +113,12 @@ jobs:
           # released version — the body then matches the in-repo
           # changelog (scripts/release-changelog.mjs labels the same
           # section pre-tag). Final tags need no relabel (their section
-          # renders with the tag's own name).
+          # renders with the tag's own name). NOTE: the bash glob pattern
+          # must NOT carry the `## ` prefix — `${notes/## \[...\]/...}`
+          # silently fails to match (verified against bash; the plain
+          # bracket pattern works).
           if [ "$prerelease" = "true" ]; then
-            notes="${notes/## \[Unreleased\]/## \[$conf\]}"
+            notes="${notes/\[Unreleased\]/[$conf]}"
           fi
           body="${notes}"$'\n\n'"Unsigned build — macOS Gatekeeper and Windows SmartScreen will warn on first launch; see docs/distribution.md for details."
 
