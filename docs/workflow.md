@@ -121,3 +121,5 @@ Settings → Branches):
   required status check.
 - **The branch-commit lint annoys contributors** → move it from the
   Fast-tier job to its own advisory check.
+
+<!-- pt30 throwaway lint test — this branch is deleted after validation -->
