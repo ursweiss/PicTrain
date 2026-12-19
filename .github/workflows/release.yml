@@ -210,11 +210,15 @@ jobs:
           releaseDraft: true # the pre-created release is a draft (D1)
           uploadUpdaterJson: false # no updater plugin → no latest.json
           args: ${{ matrix.args }}${{ matrix.platform == 'windows-latest' && contains(github.ref_name, '-') && ' --bundles nsis' || '' }}
-          # --- Code signing (future phase — no certificates yet) ---
-          # Move signing secrets to an environment with required reviewers,
-          # then: macOS appleId/applePassword (or app-specific API key);
-          # Windows env WINDOWS_CERTIFICATE + WINDOWS_CERTIFICATE_PASSWORD.
-          # Updater: enable uploadUpdaterJson once tauri-plugin-updater exists.
+          # --- Code signing: decided against (PT-16) ---
+          # Real signing needs paid certs on every platform that warns
+          # (macOS $99/yr dev account; Windows CA cert) — analysis and
+          # decision: docs/distribution.md ("Why PicTrain is not
+          # code-signed"). If that ever changes: signing secrets go to an
+          # environment with required reviewers (Windows env
+          # WINDOWS_CERTIFICATE + WINDOWS_CERTIFICATE_PASSWORD).
+          # Updater (PT-5): enable uploadUpdaterJson once tauri-plugin-updater
+          # exists — minisign keys, independent of code signing.
 
       - name: Attach pacman source package to the release
         # tauri-action does not detect pacman bundles — remove this step

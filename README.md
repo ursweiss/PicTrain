@@ -14,8 +14,9 @@ vanilla-JS frontend — no frameworks, no TypeScript.
 > See [Supported formats](#supported-formats).
 
 > **macOS/Windows downloads are unsigned.** PicTrain's macOS and Windows
-> builds are not code-signed yet — Gatekeeper and SmartScreen will warn on
-> first launch. What to do and why:
+> builds are not code-signed — signing would require paid developer
+> accounts/certificates (decision: PT-16). Gatekeeper and SmartScreen will
+> warn on first launch. What to do and why:
 > [First launch — unsigned builds](#first-launch--unsigned-builds).
 
 ## Features
@@ -116,12 +117,14 @@ The raw release binary is at `src-tauri/target/release/pictrain`
 
 ### First launch — unsigned builds
 
-PicTrain's macOS and Windows builds are **not code-signed yet** (signing and
-notarization are planned). This is expected OS behavior — not a corrupted
-download, and not a PicTrain bug — but a downloaded app needs one extra step
-before it will start. Locally built apps (`npm run tauri build`) are not
-affected: the quarantine flag only lands on files downloaded from the
-internet.
+PicTrain's macOS and Windows builds are **not code-signed** — removing the
+warnings would require paid developer accounts/certificates, so shipping
+unsigned is a deliberate trade-off (decision: PT-16, analyzed in
+[docs/distribution.md](docs/distribution.md)). This is expected OS behavior —
+not a corrupted download, and not a PicTrain bug — but a downloaded app
+needs one extra step before it will start. Locally built apps
+(`npm run tauri build`) are not affected: the quarantine flag only lands on
+files downloaded from the internet.
 
 **macOS** — recent macOS versions refuse to open the unsigned app and report:
 
@@ -142,8 +145,9 @@ Apple Silicon (M1); the same steps apply to Intel Macs.
 **Windows** — SmartScreen shows "Windows protected your PC": click
 **More info** → **Run anyway**.
 
-Once signing lands, these steps go away. Details per artifact type:
-[docs/distribution.md](docs/distribution.md).
+Signing would remove these steps — it costs money, so it is not planned for
+now (PT-16 decision and the minisign-based update plan, PT-5, are documented
+in [docs/distribution.md](docs/distribution.md)).
 
 ### Run
 
