@@ -12,6 +12,7 @@
     "tauri": "tauri",
     "check": "bash .githooks/pre-commit all",
     "check:clean": "node scripts/check-clean.mjs",
+    "changelog": "git cliff --output CHANGELOG.md",
     "coverage:frontend": "vitest run --coverage",
     "coverage:backend": "cargo llvm-cov --manifest-path src-tauri/Cargo.toml --fail-under-lines 70",
     "coverage": "npm run coverage:frontend && npm run coverage:backend",

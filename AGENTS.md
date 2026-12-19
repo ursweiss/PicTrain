@@ -51,6 +51,10 @@ npm run check
 # Clean build: Rust clippy (warnings = errors) + vite build output scan
 npm run check:clean
 
+# Changelog (git-cliff — dev-only tool, see note below; regenerates
+# CHANGELOG.md from Conventional Commits, PT-29)
+npm run changelog
+
 # GUI E2E tests (embedded WebDriver — hidden window by default, see "GUI testing" below)
 npm run test:e2e             # viewer path + landing screen (background)
 npm run test:e2e:viewer      # viewer path only (background)
@@ -73,6 +77,12 @@ npm run test:e2e:foreground  # visible window — for debugging
 > regression below 70% line coverage fails the build. Note the `commands/`
 > wrappers have no unit tests, so they report ~0% — their coverage comes
 > from the E2E path (uninstrumented); llvm-cov makes that visible, not fixed.
+
+> `git-cliff` is the same opt-in pattern (pinned, `--locked`):
+> `cargo install git-cliff --version 2.14.2 --locked`. Dev-only — not needed
+> to build or run the app. It generates `CHANGELOG.md` from Conventional
+> Commits per `cliff.toml` (PT-29); `npm run changelog` runs it
+> (`git cliff --output CHANGELOG.md`).
 
 ## Skills
 
@@ -140,6 +150,8 @@ PicTrain/
 ├── LICENSE                    # Apache-2.0 (official, unmodified text)
 ├── CONTRIBUTING.md            # contribution terms + ground rules
 ├── package.json / vite.config.js / index.html
+├── commitlint.config.js       # conventional-commit rules (PT-29)
+├── cliff.toml / CHANGELOG.md  # git-cliff changelog generation (PT-29)
 ├── docs/                      # architecture, settings, shortcuts, testing, performance, distribution
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
