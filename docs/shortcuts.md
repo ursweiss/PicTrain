@@ -89,7 +89,7 @@ The pan commands move the **visible region** toward that direction (the image
 content shifts opposite — like standard scrolling): Ctrl+← shows more of the
 image's left part, Ctrl+→ shows more of its right part (and same for ↑/↓).
 Small steps are Ctrl+Arrow; large steps are Shift+Arrow, with the step sizes
-configurable in Settings → General (small and large separately). Pan is clamped
+configurable in Settings → Viewer (small and large separately). Pan is clamped
 so no image edge can appear inside the window when it overflows; in slideshow mode (always fitted) they are inert. Each arrow
 direction is a separate command, so every binding is configurable independently.
 

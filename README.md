@@ -34,7 +34,7 @@ vanilla-JS frontend — no frameworks, no TypeScript.
   100%, and the footer percent always matches what is rendered. Zooming out
   shrinks the image below fit; zooming in above fit loads the full-size image.
   Zoomed past fit, the image can be moved: it follows the pointer (or stays
-  centered) when zooming — whichever you prefer in Settings → General — and can
+  centered) when zooming — whichever you prefer in Settings → Viewer — and can
   be panned by drag (grab cursor) or with Ctrl/Shift+Arrow keys (small and
   large steps, configurable — arrows move the visible region toward that
   direction). Pan is always clamped so no image edge can appear inside the window
@@ -64,8 +64,8 @@ vanilla-JS frontend — no frameworks, no TypeScript.
 - **Themes & accent** — light / dark / system theme (sun / moon /
   half-filled-circle quick-cycle button in the landing screen and viewer
   footer, plus the General tab), customizable highlight color.
-- **Settings** — tabbed preferences window (General / Slideshow /
-  File & Folder / Cache / Shortcuts), persisted as JSON in the app data directory.
+- **Settings** — tabbed preferences window (General / Viewer / Slideshow /
+  File & Folder / Cache / Shortcuts / About), persisted as JSON in the app data directory.
 - **Window restore** — window size, position and fullscreen state are
   remembered between launches (best effort, restored before the window is
   shown). Note: on Wayland the window manager places the window, so the
@@ -243,9 +243,11 @@ on macOS, `%APPDATA%\pictrain\` on Windows). See
 
 | Group | Options |
 | --- | --- |
-| General | highlight color, mouse wheel function (next/previous or zoom) + hold-to-switch modifier (Ctrl default, Shift / Alt — switch to the other mode while held), zoom anchor (pointer / center), pan step sizes, restore window size & position |
+| General | theme (system / light / dark), highlight color, restore window size & position |
+| Viewer | mouse wheel function (next/previous or zoom) + hold-to-switch modifier (Ctrl default, Shift / Alt — switch to the other mode while held), zoom anchor (pointer / center), pan step sizes, hold-navigation behavior (show every image or jump ahead), overlay hide delay + hold-while-hovered |
 | Slideshow | interval (seconds, min 0.5), transition (simple / fade / slide) + transition duration (0.1–5 s), order (sequential / random), repeat (once / endless) |
 | File & Folder | expand a single image to its folder (never / always / always-recursive / ask — folder scans follow the mode), replace list on drop (or append) |
+| Cache | behavior (fast / secure / very secure) + per-folder age & size limits, clear cache |
 | Shortcuts | per-command bindings (multiple keys per command, customizable) |
 
 ## Development

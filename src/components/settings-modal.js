@@ -1,5 +1,5 @@
-// Settings modal: a tabbed preferences window (General / Slideshow /
-// File & Folder / Shortcuts) with Apply / Cancel / OK footer.
+// Settings modal: a tabbed preferences window (General / Viewer / Slideshow /
+// File & Folder / Cache / Shortcuts / About) with Apply / Cancel / OK footer.
 //
 // - Light/dark themed (follows the app theme via CSS variables) with the
 //   highlight color as accent.
@@ -24,6 +24,7 @@ import pkg from "../../package.json";
 
 const TABS = [
   { id: "general", label: "General" },
+  { id: "viewer", label: "Viewer" },
   { id: "slideshow", label: "Slideshow" },
   { id: "files", label: "File & Folder" },
   { id: "cache", label: "Cache" },
@@ -104,6 +105,10 @@ export function formatCacheInfoLine(label, info) {
  *  messages and info lines all derive from this map (PT-23 added `full`). */
 const CACHE_FOLDER_LABELS = { thumbnails: "Thumbnails", full: "Full images" };
 
+/** One-line descriptions under the folder legends (PT-31) — the
+ *  self-explanatory "Thumbnails" carries none; `full` needs the HEIC context. */
+const CACHE_FOLDER_DESCRIPTIONS = { thumbnails: "", full: "Full-resolution HEIC viewing copies." };
+
 /** One folder section of the Cache tab markup (Thumbnails, Full images). */
 function cacheFolderMarkup(folderKey, label, folder) {
   const age = (folder?.maxAgeHours ?? null) != null ? ageToDisplay(folder.maxAgeHours) : null;
@@ -112,9 +117,11 @@ function cacheFolderMarkup(folderKey, label, folder) {
   const sizeValue = size ? String(size.value) : "";
   const ageUnit = age ? age.unit : "unlimited";
   const sizeUnit = size ? size.unit : "unlimited";
+  const desc = CACHE_FOLDER_DESCRIPTIONS[folderKey] ?? "";
   return `
     <fieldset class="settings-field settings-cache-folder" data-folder="${folderKey}">
       <legend class="settings-label">${label}</legend>
+      ${desc ? `<span class="settings-idle-hint">${desc}</span>` : ""}
       <div class="settings-cache-row">
         <span class="settings-cache-field-label" id="cache-age-${folderKey}-label">Age limit</span>
         <input type="number" class="settings-cache-age" min="1" step="1" value="${ageValue}" ${age ? "" : "disabled"} aria-labelledby="cache-age-${folderKey}-label" />
@@ -196,24 +203,28 @@ function modalMarkup(state) {
               <input type="text" class="settings-color-text" value="${s.highlightColor}" maxlength="7" spellcheck="false" aria-label="Highlight color (hex)" />
             </span>
           </label>
+          <div class="settings-field">
+            <label class="settings-checkbox">
+              <input type="checkbox" class="settings-restore" ${s.restoreWindowSizePosition ? "checked" : ""} />
+              <span>Restore window size and position</span>
+            </label>
+          </div>
+        </section>
+        <section class="settings-pane" data-pane="viewer" role="tabpanel" hidden>
+          <h3 class="settings-group-title">Mouse</h3>
           <fieldset class="settings-field">
             <legend class="settings-label">Mouse wheel function</legend>
             <label class="settings-radio"><input type="radio" name="mouseWheelFunction" value="zoom" ${wheel === "zoom" ? "checked" : ""} /> Zoom in / out</label>
             <label class="settings-radio"><input type="radio" name="mouseWheelFunction" value="next-previous" ${wheel === "next-previous" ? "checked" : ""} /> Next / previous image</label>
           </fieldset>
           <fieldset class="settings-field">
-            <legend class="settings-label">Hold modifier to switch wheel mode</legend>
+            <legend class="settings-label">Modifier key (wheel mode switch)</legend>
             <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="ctrl" ${wheelModifier === "ctrl" ? "checked" : ""} /> Ctrl</label>
             <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="shift" ${wheelModifier === "shift" ? "checked" : ""} /> Shift</label>
             <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="alt" ${wheelModifier === "alt" ? "checked" : ""} /> Alt</label>
             <span class="settings-idle-hint">Hold the modifier while scrolling to temporarily switch between zoom and next/previous image. Ctrl = primary (Cmd on macOS).</span>
           </fieldset>
-          <fieldset class="settings-field">
-            <legend class="settings-label">While holding a navigation key</legend>
-            <label class="settings-radio"><input type="radio" name="holdNavigation" value="load" ${holdNav === "load" ? "checked" : ""} /> Show every image (default)</label>
-            <label class="settings-radio"><input type="radio" name="holdNavigation" value="skip" ${holdNav === "skip" ? "checked" : ""} /> Jump ahead</label>
-            <span class="settings-idle-hint">"Show every image" advances one image per completed load — holding a key never skips images. "Jump ahead" moves on every key repeat; the chrome shows while the key is held and hides when it is released.</span>
-          </fieldset>
+          <h3 class="settings-group-title">Zoom &amp; pan</h3>
           <fieldset class="settings-field">
             <legend class="settings-label">Zoom anchor</legend>
             <label class="settings-radio"><input type="radio" name="zoomAnchor" value="mouse" ${zoomAnchor === "mouse" ? "checked" : ""} /> Zoom to mouse pointer</label>
@@ -227,6 +238,7 @@ function modalMarkup(state) {
               <input type="number" class="settings-pan-small" min="${PAN_STEP_MIN}" max="${PAN_STEP_MAX}" step="1" value="${panStepSmall}" aria-label="Small pan step in pixels" />
               <button type="button" class="settings-step settings-step-pan-small" data-step="10" aria-label="Increase small pan step">${icon("plus")}</button>
             </span>
+            <span class="settings-idle-hint">Small step must be smaller than the large one.</span>
           </label>
           <label class="settings-field">
             <span class="settings-label">Large pan step (Shift+Arrows)</span>
@@ -237,10 +249,14 @@ function modalMarkup(state) {
             </span>
           </label>
           <p class="settings-pan-error" role="alert" hidden></p>
-          <label class="settings-checkbox">
-            <input type="checkbox" class="settings-restore" ${s.restoreWindowSizePosition ? "checked" : ""} />
-            <span>Restore window size and position</span>
-          </label>
+          <h3 class="settings-group-title">Navigation</h3>
+          <fieldset class="settings-field">
+            <legend class="settings-label">While holding a navigation key</legend>
+            <label class="settings-radio"><input type="radio" name="holdNavigation" value="load" ${holdNav === "load" ? "checked" : ""} /> Show every image (default)</label>
+            <label class="settings-radio"><input type="radio" name="holdNavigation" value="skip" ${holdNav === "skip" ? "checked" : ""} /> Jump ahead</label>
+            <span class="settings-idle-hint">Show every image: one per load, nothing skipped. Jump ahead: advances on every key repeat — images may be skipped.</span>
+          </fieldset>
+          <h3 class="settings-group-title">Overlay</h3>
           <label class="settings-field">
             <span class="settings-label">Hide overlay after (seconds)</span>
             <span class="settings-stepper">
@@ -250,11 +266,13 @@ function modalMarkup(state) {
             </span>
             <span class="settings-idle-hint">0 = never hide</span>
           </label>
-          <label class="settings-checkbox">
-            <input type="checkbox" class="settings-hold-overlay" ${s.holdOverlayWhileHovered !== false ? "checked" : ""} />
-            <span class="settings-checkbox-text">Hold the overlay visible while hovering it</span>
-          </label>
-          <span class="settings-idle-hint">Slideshow mode always hides the overlay after the set time.</span>
+          <div class="settings-field">
+            <label class="settings-checkbox">
+              <input type="checkbox" class="settings-hold-overlay" ${s.holdOverlayWhileHovered !== false ? "checked" : ""} />
+              <span class="settings-checkbox-text">Hold the overlay visible while hovering it</span>
+            </label>
+            <span class="settings-idle-hint">Slideshow mode always hides the overlay after the set time.</span>
+          </div>
         </section>
         <section class="settings-pane" data-pane="slideshow" role="tabpanel" hidden>
           <label class="settings-field">
@@ -265,6 +283,16 @@ function modalMarkup(state) {
               <button type="button" class="settings-step settings-step-interval" data-step="1" aria-label="Increase interval">${icon("plus")}</button>
             </span>
           </label>
+          <fieldset class="settings-field">
+            <legend class="settings-label">Default order</legend>
+            <label class="settings-radio"><input type="radio" name="slideshow-order" value="sequential" ${order === "sequential" ? "checked" : ""} /> Sequential</label>
+            <label class="settings-radio"><input type="radio" name="slideshow-order" value="random" ${order === "random" ? "checked" : ""} /> Random</label>
+          </fieldset>
+          <fieldset class="settings-field">
+            <legend class="settings-label">Default repeat</legend>
+            <label class="settings-radio"><input type="radio" name="slideshow-repeat" value="once" ${repeat === "once" ? "checked" : ""} /> Once</label>
+            <label class="settings-radio"><input type="radio" name="slideshow-repeat" value="endless" ${repeat === "endless" ? "checked" : ""} /> Endless</label>
+          </fieldset>
           <label class="settings-field">
             <span class="settings-label">Transition</span>
             <span class="settings-select-wrap">
@@ -282,16 +310,6 @@ function modalMarkup(state) {
               <button type="button" class="settings-step settings-step-duration" data-step="0.1" aria-label="Increase transition duration">${icon("plus")}</button>
             </span>
           </label>
-          <fieldset class="settings-field">
-            <legend class="settings-label">Default order</legend>
-            <label class="settings-radio"><input type="radio" name="slideshow-order" value="sequential" ${order === "sequential" ? "checked" : ""} /> Sequential</label>
-            <label class="settings-radio"><input type="radio" name="slideshow-order" value="random" ${order === "random" ? "checked" : ""} /> Random</label>
-          </fieldset>
-          <fieldset class="settings-field">
-            <legend class="settings-label">Default repeat</legend>
-            <label class="settings-radio"><input type="radio" name="slideshow-repeat" value="once" ${repeat === "once" ? "checked" : ""} /> Once</label>
-            <label class="settings-radio"><input type="radio" name="slideshow-repeat" value="endless" ${repeat === "endless" ? "checked" : ""} /> Endless</label>
-          </fieldset>
         </section>
         <section class="settings-pane" data-pane="files" role="tabpanel" hidden>
           <fieldset class="settings-field settings-option-group">
@@ -1283,7 +1301,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
         }
         if (!validatePanStepPair()) {
           // Keep the modal open on a pan-step problem — do not close.
-          setActiveTab("general");
+          setActiveTab("viewer");
           return;
         }
         if (!validateCachePolicy()) {

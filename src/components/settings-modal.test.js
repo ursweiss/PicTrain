@@ -53,7 +53,7 @@ describe("renderSettingsModal", () => {
   it("renders the dialog with tabs and the General pane active", () => {
     const { root } = open();
     expect(root.querySelector(".settings-modal")).toBeTruthy();
-    expect(root.querySelectorAll(".settings-tab").length).toBe(6);
+    expect(root.querySelectorAll(".settings-tab").length).toBe(7);
     const general = root.querySelector('[data-pane="general"]');
     expect(general.classList.contains("active")).toBe(true);
     expect(general.hidden).toBe(false);
@@ -63,11 +63,11 @@ describe("renderSettingsModal", () => {
     const { root } = open();
     const sidebar = root.querySelector(".settings-sidebar");
     expect(sidebar).toBeTruthy();
-    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(6);
+    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(7);
 
     const content = root.querySelector(".settings-content");
     expect(content).toBeTruthy();
-    expect(content.querySelectorAll(".settings-pane").length).toBe(6);
+    expect(content.querySelectorAll(".settings-pane").length).toBe(7);
 
     // The conflicts box lives inside the shortcuts pane (fixed overlay size).
     const shortcutsPane = root.querySelector('[data-pane="shortcuts"]');
@@ -80,6 +80,127 @@ describe("renderSettingsModal", () => {
     expect(root.querySelector('[data-pane="slideshow"]').hidden).toBe(false);
     expect(root.querySelector('[data-pane="general"]').hidden).toBe(true);
     expect(root.querySelector('.settings-tab[data-tab="slideshow"]').classList.contains("active")).toBe(true);
+  });
+
+  // --- PT-31: tab structure, Viewer split, field order ------------------------
+
+  it("orders the tabs: General, Viewer, Slideshow, File & Folder, Cache, Shortcuts, About", () => {
+    const { root } = open();
+    const tabs = [...root.querySelectorAll(".settings-tab")].map((t) => t.dataset.tab);
+    expect(tabs).toEqual(["general", "viewer", "slideshow", "files", "cache", "shortcuts", "about"]);
+  });
+
+  it("switches to the Viewer tab", () => {
+    const { root } = open();
+    root.querySelector('.settings-tab[data-tab="viewer"]').click();
+    expect(root.querySelector('[data-pane="viewer"]').hidden).toBe(false);
+    expect(root.querySelector('[data-pane="general"]').hidden).toBe(true);
+    expect(root.querySelector('.settings-tab[data-tab="viewer"]').classList.contains("active")).toBe(true);
+  });
+
+  it("keeps appearance + window in General and moves the viewing behavior to Viewer", () => {
+    const { root } = open();
+    const general = root.querySelector('[data-pane="general"]');
+    const viewer = root.querySelector('[data-pane="viewer"]');
+    // General: theme, highlight color, restore window — nothing else.
+    expect(general.querySelector('input[name="theme"]')).toBeTruthy();
+    expect(general.querySelector(".settings-color")).toBeTruthy();
+    expect(general.querySelector(".settings-restore")).toBeTruthy();
+    for (const sel of [
+      'input[name="mouseWheelFunction"]',
+      'input[name="mouseWheelModifier"]',
+      'input[name="zoomAnchor"]',
+      ".settings-pan-small",
+      ".settings-pan-large",
+      'input[name="holdNavigation"]',
+      ".settings-hide-after",
+      ".settings-hold-overlay",
+    ]) {
+      expect(general.querySelector(sel)).toBeNull();
+      expect(viewer.querySelector(sel)).toBeTruthy();
+    }
+  });
+
+  it("groups the Viewer fields under section headings in order", () => {
+    const { root } = open();
+    const viewer = root.querySelector('[data-pane="viewer"]');
+    const titles = [...viewer.querySelectorAll(".settings-group-title")].map((h) => h.textContent);
+    expect(titles).toEqual(["Mouse", "Zoom & pan", "Navigation", "Overlay"]);
+  });
+
+  it("orders the Viewer fields: wheel → modifier → anchor → pan steps → hold-nav → overlay", () => {
+    const { root } = open();
+    const viewer = root.querySelector('[data-pane="viewer"]');
+    // Dependent pairs stay adjacent: wheel + its modifier, the two pan steps,
+    // the hide delay + the hold-while-hovered checkbox.
+    const kinds = [
+      ...viewer.querySelectorAll(
+        'input[name="mouseWheelFunction"], input[name="mouseWheelModifier"], input[name="zoomAnchor"], .settings-pan-small, .settings-pan-large, input[name="holdNavigation"], .settings-hide-after, .settings-hold-overlay',
+      ),
+    ].map((el) =>
+      el.name === "mouseWheelFunction" ? "wheel" :
+      el.name === "mouseWheelModifier" ? "modifier" :
+      el.name === "zoomAnchor" ? "anchor" :
+      el.classList.contains("settings-pan-small") ? "pan-small" :
+      el.classList.contains("settings-pan-large") ? "pan-large" :
+      el.name === "holdNavigation" ? "hold-nav" :
+      el.classList.contains("settings-hide-after") ? "hide-after" : "hold-overlay",
+    );
+    expect(kinds).toEqual([
+      "wheel", "wheel",
+      "modifier", "modifier", "modifier",
+      "anchor", "anchor",
+      "pan-small", "pan-large",
+      "hold-nav", "hold-nav",
+      "hide-after", "hold-overlay",
+    ]);
+  });
+
+  it("orders the slideshow fields: interval → order → repeat → transition → duration", () => {
+    const { root } = open();
+    const pane = root.querySelector('[data-pane="slideshow"]');
+    const kinds = [
+      ...pane.querySelectorAll(
+        '.settings-interval, input[name="slideshow-order"], input[name="slideshow-repeat"], .settings-transition, .settings-transition-duration',
+      ),
+    ].map((el) =>
+      el.classList.contains("settings-interval") ? "interval" :
+      el.name === "slideshow-order" ? "order" :
+      el.name === "slideshow-repeat" ? "repeat" :
+      el.classList.contains("settings-transition") ? "transition" : "duration",
+    );
+    expect(kinds).toEqual(["interval", "order", "order", "repeat", "repeat", "transition", "duration"]);
+  });
+
+  // --- PT-31: description audit ------------------------------------------------
+
+  it("hints the pan-step relationship under the small pan field", () => {
+    const { root } = open();
+    const field = root.querySelector(".settings-pan-small").closest(".settings-field, label");
+    expect(field.textContent).toMatch(/small step must be smaller than the large one/i);
+  });
+
+  it("renders the modifier legend as a noun phrase with the Ctrl = primary note", () => {
+    const { root } = open();
+    const field = root.querySelector('input[name="mouseWheelModifier"]').closest(".settings-field");
+    expect(field.querySelector(".settings-label").textContent).toBe("Modifier key (wheel mode switch)");
+    expect(field.textContent).toMatch(/Cmd on macOS/);
+  });
+
+  it("carries the tightened hold-navigation hint", () => {
+    const { root } = open();
+    const field = root.querySelector('input[name="holdNavigation"]').closest(".settings-field");
+    expect(field.textContent).toMatch(/one per load, nothing skipped/i);
+    expect(field.textContent).toMatch(/images may be skipped/i);
+  });
+
+  it("attaches the slideshow caveat to the hold-overlay checkbox", () => {
+    const { root } = open();
+    const field = root.querySelector(".settings-hold-overlay").closest(".settings-field");
+    expect(field).toBeTruthy();
+    expect(field.querySelector(".settings-idle-hint").textContent).toMatch(
+      /slideshow mode always hides the overlay after the set time/i,
+    );
   });
 
   // --- About tab (PT-22) -----------------------------------------------------
@@ -372,6 +493,9 @@ describe("renderSettingsModal", () => {
     expect(onOk).not.toHaveBeenCalled();
     expect(root.querySelector(".settings-pan-error").hidden).toBe(false);
     expect(document.querySelector(".settings-modal")).toBeTruthy(); // stays open
+    // The modal jumps to the Viewer tab, where the pan-step fields live (PT-31).
+    expect(root.querySelector('.settings-tab[data-tab="viewer"]').classList.contains("active")).toBe(true);
+    expect(root.querySelector('[data-pane="viewer"]').hidden).toBe(false);
   });
 
   it("treats a zoom anchor or pan step change as unsaved changes (dirty tracking)", () => {
@@ -949,6 +1073,16 @@ describe("Cache tab", () => {
     expect(root.querySelectorAll('fieldset[data-folder="thumbnails"] .settings-cache-age').length).toBe(1);
     expect(root.querySelectorAll('fieldset[data-folder="full"] .settings-cache-age').length).toBe(1);
     expect(root.querySelectorAll('fieldset[data-folder="full"] .settings-cache-size').length).toBe(1);
+  });
+
+  it("describes the full-image cache folder under its legend (PT-31)", () => {
+    const { root } = open();
+    // "Full images" alone is opaque — the HEIC context sits under the legend.
+    const full = root.querySelector('fieldset[data-folder="full"]');
+    expect(full.querySelector(".settings-idle-hint")?.textContent ?? "").toMatch(/HEIC viewing copies/i);
+    // The self-explanatory Thumbnails folder carries no description.
+    const thumbs = root.querySelector('fieldset[data-folder="thumbnails"]');
+    expect(thumbs.querySelector(".settings-idle-hint")).toBeNull();
   });
 
   it("shows default values in display units (7 days / 256 MB) with the unit selects", () => {

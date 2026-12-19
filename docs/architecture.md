@@ -29,9 +29,9 @@ thumbnails.js    lazy visible-range     and the startup sweep in lib.rs
 components/      DOM components:       window_state.rs  window state save/load
   landing.js       landing screen                       (pure)
   overlay.js      activity bar + chrome commands/       thin #[tauri::command]
-  settings-modal.js  tabbed settings (General /            wrappers over the pure
-                     Slideshow / File & Folder / Cache       logic — async, cache cleanup via
-                     / Shortcuts)                        spawn_blocking; thumbnails via the pool
+  settings-modal.js  tabbed settings (General / Viewer /   wrappers over the pure
+                     Slideshow / File & Folder / Cache /    logic — async, cache cleanup via
+                     Shortcuts / About)                  spawn_blocking; thumbnails via the pool
   slideshow-pill.js  floating pill     style.css       themes, chrome, layout
   expand-dialog.js  PT-14 ask dialog   power.rs         slideshow sleep/lock/screensaver
                     ("open all images?")                inhibition while playing (PT-33):

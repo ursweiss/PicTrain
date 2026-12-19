@@ -10,7 +10,7 @@ Settings live as pretty-printed JSON at
 The backend (`src-tauri/src/settings.rs`) loads and saves the file. The
 frontend (`src/settings.js`) validates and merges it over the defaults on
 every load — unknown or invalid values fall back to the defaults. The
-settings modal (General / Slideshow / File & Folder / Cache / Shortcuts / About tabs) edits
+settings modal (General / Viewer / Slideshow / File & Folder / Cache / Shortcuts / About tabs) edits
 all of these. The General tab exposes the theme (System / Light / Dark); the
 landing screen and the viewer footer also carry a quick-cycle button that
 moves through the three themes and persists the choice immediately.
@@ -133,7 +133,7 @@ The instant hide on window leave is unchanged in every case — when the
 pointer leaves the window entirely (Linux: native GTK leave-notify event;
 elsewhere: window blur), the chrome hides immediately regardless of this
 setting. The slideshow pill follows the same rule, since it shares the
-`overlay-visible` class. Editing happens in Settings → General ("Hide overlay
+`overlay-visible` class. Editing happens in Settings → Viewer ("Hide overlay
 after"), stored next to the other top-level fields.
 
 ### `holdOverlayWhileHovered`
@@ -147,7 +147,7 @@ countdown from that moment. When off, the timed hide applies even while hovering
 This **never applies in slideshow mode** — there the pill always hides after
 the set time, hovered or not. The instant hide on window leave/blur is unchanged
 in every case, as are the `0` (never hide) semantics. Stored next to
-`hideOverlayAfterSeconds`; edited in Settings → General ("Hold the overlay
+`hideOverlayAfterSeconds`; edited in Settings → Viewer ("Hold the overlay
 visible while hovering it").
 
 ## `slideshow`
