@@ -142,6 +142,8 @@ runners provide them:
 |---|---|---|
 | `release.yml` | push a `v*` tag | all platforms → **draft** GitHub Release with every bundle |
 | `dev-build.yml` | manual — Actions tab → *Dev build* → *Run workflow* (release or debug profile) | all platforms → downloadable **workflow artifacts**, no release |
+| `ci.yml` | push to `main` + every PR | fast-tier verification (tests, clippy, fmt, versions, PR commit lints) — no artifacts |
+| `pr-title.yml` | every PR | lints the PR title — the squash-merge commit is the changelog entry |
 
 A nightly schedule exists in `dev-build.yml` but is **disabled** (commented
 out); uncomment the `schedule:` block to build `main` daily (artifacts only).

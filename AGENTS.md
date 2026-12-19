@@ -75,6 +75,10 @@ npm run test:e2e:foreground  # visible window — for debugging
 #            (create-release job serializes release creation — tauri-action#914)
 #            Full release process/runbook: docs/release.md (PT-29)
 #   Dev:     Actions tab → "Dev build" (release/debug) → workflow artifacts
+#   CI:      push to main + every PR → Fast tier (ci.yml): versions, fmt,
+#            commit lints, test:fast, check:clean; PR titles linted
+#            pre-merge (pr-title.yml) — model + conventions:
+#            docs/workflow.md (PT-30)
 #   Nightly: disabled (commented-out cron in dev-build.yml)
 #   Actions are SHA-pinned; Dependabot (.github/dependabot.yml) keeps pins current
 ```
@@ -462,6 +466,10 @@ Rules of thumb:
   binary (~25–40s) and take ~4.5 min (viewer) / ~2 min (landing).
 - Run `npm run check:clean` at Tier 2+ and before phase gates — warnings are
   findings, not noise.
+- CI runs the Tier 2 checks on every push to `main` and every PR
+  (`.github/workflows/ci.yml`) — plus the cheap gates (version
+  consistency, `cargo fmt --check`, PR commit/title lints). See
+  docs/workflow.md.
 - `npm run test:related` is file-level: a change to a deeply shared module
   (e.g. `state.js`, `shortcuts.js`) pulls in most of the suite anyway — that
   is correct, don't fight it.
@@ -469,6 +477,19 @@ Rules of thumb:
   timer, the native pointer-leave events and the real rendering. Everything
   else is jsdom/cargo — do not substitute the E2E with unit tests, and do
   not add E2E tests for logic that unit tests already cover.
+
+## Workflow
+
+`main` is the only long-lived branch — releasable at any time,
+releases stay tag-driven (PT-29 runbook). Non-trivial work happens on
+short-lived branches (one AI-agent worktree = one branch); trivial
+Tier 0/1 changes go straight to `main`. PRs are the gate for
+contributor code: CI lints the PR title (it becomes the squash-merge
+commit = the changelog entry) and the branch commits, and runs the
+fast tier. Merges are **squash-only** with branch auto-delete. Branch
+protection requires the Fast-tier check for PR merges (the admin
+direct-push path stays open for Tier 0/1). Full model + conventions:
+**docs/workflow.md** (PT-30).
 
 ## Forbidden patterns
 

@@ -41,6 +41,21 @@ type   scope         subject (≤ 100 chars)
 - These messages generate the changelog and the release notes — keep
   them meaningful, one commit = one change.
 
+## Branches & pull requests
+
+- Branch off `main` and keep it short-lived — one feature or fix per
+  branch, ideally merged within a day.
+- **The PR title becomes the changelog entry** (squash-merge): it
+  must be a valid Conventional Commit header, e.g.
+  `feat(viewer): add hold-last-frame swaps`. CI lints the title —
+  and every commit on the branch — pre-merge.
+- Run the appropriate test tier before opening a PR (see
+  [AGENTS.md](AGENTS.md) "Testing tiers"). CI runs the fast tier
+  (`test:fast` + clippy + formatting + version consistency) on every
+  PR — it must be green.
+- PRs are squash-merged ("one feature, one commit"); the branch is
+  deleted automatically after merging.
+
 ## Issues and feature requests
 
 Open a GitHub issue with what you expected, what happened, and steps to
