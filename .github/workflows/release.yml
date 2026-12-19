@@ -38,14 +38,30 @@ jobs:
       # The guard runs ONCE here (not in the matrix): a mismatched tag
       # fails fast in ~30s and the build jobs are skipped via `needs`.
       # jq is preinstalled — no node setup needed in this job.
+      # PT-29 D6: ALL FOUR version files must match the tag — a drift in
+      # any of them produces mismatched artifacts. Bash-only (F4 lesson),
+      # no ${{ }} in run: (hardening invariant).
       - name: Verify tag matches app version
+        shell: bash
         run: |
-          conf=$(jq -r .version src-tauri/tauri.conf.json)
           tag="${GITHUB_REF_NAME#v}"
-          if [ "$conf" != "$tag" ]; then
-            echo "::error::Tag v$tag does not match tauri.conf.json version $conf"
-            exit 1
-          fi
+          fail=0
+          mismatch() {
+            echo "::error::Tag v${tag} does not match ${1} version ${2}"
+            fail=1
+          }
+          conf=$(jq -r .version src-tauri/tauri.conf.json)
+          [ "$conf" = "$tag" ] || mismatch "tauri.conf.json" "$conf"
+          npm_ver=$(jq -r .version package.json)
+          [ "$npm_ver" = "$tag" ] || mismatch "package.json" "$npm_ver"
+          # [package] section's line-start `version = ` (inline dependency
+          # versions never match the anchored pattern).
+          cargo_ver=$(awk '/^\[/{sec=$0} sec=="[package]" && /^version = /{gsub(/^version = "|"$/, ""); print; exit}' src-tauri/Cargo.toml)
+          [ "$cargo_ver" = "$tag" ] || mismatch "Cargo.toml" "$cargo_ver"
+          # The pictrain block's version in the committed lockfile.
+          lock_ver=$(awk '/^\[\[package\]\]/{pkg=0} /^name = "pictrain"$/{pkg=1} pkg && /^version = /{gsub(/^version = "|"$/, ""); print; exit}' src-tauri/Cargo.lock)
+          [ "$lock_ver" = "$tag" ] || mismatch "Cargo.lock" "$lock_ver"
+          exit "$fail"
 
       - name: Create or reuse the draft release
         id: prepare

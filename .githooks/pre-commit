@@ -110,6 +110,14 @@ for f in $blocking_files; do
   fi
 done
 
+# --- 4. Version consistency (PT-29, D6) ---------------------------------------
+# package.json / Cargo.toml / tauri.conf.json / Cargo.lock must agree —
+# drift commits never land (the CI release guard is the tag-side backstop).
+if ! node scripts/check-versions.mjs; then
+  echo "[pre-commit] ✗ commit blocked — version mismatch (details above)"
+  errors=1
+fi
+
 if [ "$errors" -ne 0 ]; then
   echo "[pre-commit] ✗ commit blocked — fix the issues above"
   exit 1
