@@ -62,6 +62,8 @@ npm run release:changelog -- 1.0.0   # render the release-commit changelog
 
 # Dependency review (PT-29 — read-only report + sandboxed dry-run)
 npm run deps:check           # npm/cargo outdated + exact pins vs latest + cargo update --dry-run
+                             # + advisory scans (cargo audit / npm audit) + npm signature
+                             # verification (PT-36)
 npm run deps:dry-run         # apply ranged updates in a throwaway worktree, run the test tier, discard
 
 # GUI E2E tests (embedded WebDriver — hidden window by default, see "GUI testing" below)
@@ -75,6 +77,8 @@ npm run test:e2e:foreground  # visible window — for debugging
 #            (create-release job serializes release creation — tauri-action#914)
 #            Every artifact carries a Sigstore build-provenance attestation
 #            (PT-16): gh attestation verify <file> -R ursweiss/PicTrain
+#            Release assets include CycloneDX SBOMs (Rust + npm, PT-36) —
+#            also attested subjects; scan them when an advisory lands
 #            Full release process/runbook: docs/release.md (PT-29)
 #   Dev:     Actions tab → "Dev build" (release/debug) → workflow artifacts
 #   CI:      push to main + every PR → Fast tier (ci.yml): versions, fmt,
@@ -99,6 +103,12 @@ npm run test:e2e:foreground  # visible window — for debugging
 > to build or run the app. It generates `CHANGELOG.md` from Conventional
 > Commits per `cliff.toml` (PT-29); `npm run changelog` runs it
 > (`git cliff --output CHANGELOG.md`).
+
+> `cargo-audit` follows the same opt-in pattern (pinned, `--locked`):
+> `cargo install cargo-audit --version 0.23.0 --locked`. Dev-only — used by
+> `npm run deps:check` (PT-36) to scan the committed `Cargo.lock` against
+> the RUSTSEC advisory DB (vulnerabilities **and** malicious-code removals).
+> Not needed to build or run the app.
 
 ## Skills
 
@@ -439,7 +449,14 @@ The report is automatic, the change never is (PT-29 D7):
 - `npm run deps:check` — read-only report: `npm outdated`, `cargo outdated`
   (dev-only, pinned install), every exact `=`-pinned crate and the pinned dev
   tools vs their latest published versions, plus a `cargo update --dry-run`
-  preview of what a lockfile-only update would do within the ranges.
+  preview of what a lockfile-only update would do within the ranges. Since
+  PT-36 it also scans **security advisories** (`cargo audit --file` against
+  the committed lockfile — RUSTSEC, including malicious-code removals;
+  `npm audit` — GHSA) and verifies **npm registry signatures/provenance**
+  (`npm audit signatures` — invalid signatures are findings; missing
+  provenance is informational). Findings are report material: fixing goes
+  through the normal instructed update path (P2-style proposal), never
+  automatically.
 - `npm run deps:dry-run` — sandboxed preview: a throwaway git worktree at HEAD,
   ranged updates applied there (`npm update` + `cargo update`; exact pins are
   untouched by both), `test:fast` + `check:clean` run, diff summary printed,
@@ -449,7 +466,11 @@ The report is automatic, the change never is (PT-29 D7):
   Exact pins (`tauri = "=2.13.0"`, `heifer = "=1.7.0"`, …) change only with a
   dedicated instruction and re-validation (e.g. heifer fixture + corpus tests).
 - Dependabot stays `github-actions`-only (SHA-pin updates); it never touches
-  cargo/npm dependencies.
+  cargo/npm dependencies. **Dependabot *alerts* are enabled** (repo
+  settings, 2026-12-20, PT-36): continuous notification when a locked
+  dependency gets a GHSA/RUSTSEC advisory (RustSec advisories are imported
+  into the GitHub Advisory DB). Security-fix **auto-PRs stay OFF** — the
+  no-automatic-updates policy governs.
 - Dependency review is a required pre-release step (PT-29 release runbook).
 
 ## Testing tiers

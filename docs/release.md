@@ -61,7 +61,12 @@ headers say it); dependency updates are `chore(deps): …`.
 ## Dependency review (required pre-release step)
 
 1. `npm run deps:check` — read-only report: npm/cargo outdated, exact
-   pins vs latest stable, `cargo update --dry-run`.
+   pins vs latest stable, `cargo update --dry-run`. Since PT-36 it also
+   scans security advisories (`cargo audit` against the committed lockfile —
+   RUSTSEC, incl. malicious-code removals; `npm audit` — GHSA) and verifies
+   npm registry signatures/provenance (`npm audit signatures` — invalid
+   signatures are findings, missing provenance is informational). Findings
+   route through P2 like any other update proposal.
 2. Updates recommended? → **P2 proposal** (list + rationale + dry-run
    result) → approval → `npm run deps:dry-run` (sandboxed worktree:
    updates applied, `test:fast` + `check:clean` run, diff shown,

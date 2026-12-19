@@ -152,7 +152,7 @@ Artifacts per runner:
 
 | Runner | Artifacts |
 |---|---|
-| `ubuntu-22.04` | `.deb`, `.rpm`, `.AppImage` + pacman `PKGBUILD`, `SRCINFO`, source `.tar.gz` |
+| `ubuntu-22.04` | `.deb`, `.rpm`, `.AppImage` + pacman `PKGBUILD`, `SRCINFO`, source `.tar.gz` + CycloneDX SBOMs (Rust + npm, PT-36) |
 | `macos-latest` (Apple Silicon) | `.app.tar.gz` + `.dmg` (aarch64) |
 | `macos-latest` (Intel, cross-built) | `.app.tar.gz` + `.dmg` (x64) |
 | `windows-latest` | `.msi` (WiX) + `.exe` (NSIS) |
@@ -278,6 +278,12 @@ tab.
 - **Independent of the updater** — PT-5's minisign signing answers a
   different question for a different verifier (the app itself); the two
   mechanisms coexist (see above).
+- **SBOM assets** — every release also carries two CycloneDX SBOMs
+  (`pictrain-sbom-rust.json`, `pictrain-sbom-npm.json`; generated on the
+  Linux job — platform-independent, one per release, PT-36) as attested
+  subjects. When an advisory lands (Dependabot alert / RUSTSEC / GHSA),
+  scan the SBOMs of the affected releases to answer "are we affected?"
+  immediately (e.g. `grype sbom:<file>`, or manual component matching).
 
 ## Release verification
 
@@ -306,6 +312,8 @@ own hosts.
       desktop entry.
 - [ ] Every downloaded CI artifact passes
       `gh attestation verify <file> -R ursweiss/PicTrain` (PT-16).
+- [ ] The SBOM assets (`pictrain-sbom-rust.json`, `pictrain-sbom-npm.json`)
+      are present on the release and pass `gh attestation verify` (PT-36).
 
 ### macOS (on a Mac)
 
