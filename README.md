@@ -173,9 +173,11 @@ GitHub Actions builds PicTrain for all supported platforms:
   exists but is disabled.
 
 All workflow actions are SHA-pinned and kept current by Dependabot. Cutting
-a release (maintainers): bump the version in `package.json`,
-`src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, commit, tag, push —
-full procedure in [docs/distribution.md](docs/distribution.md).
+a release (maintainers): the full procedure — version proposal, dependency
+review, RC cycle, generated changelog, publish gates — lives in
+[docs/release.md](docs/release.md). The mechanics are short: `npm run
+release:version -- X.Y.Z`, `npm run release:changelog -- X.Y.Z`, commit,
+tag, push — CI guards the tag and builds the draft release.
 
 ## Keyboard shortcuts
 

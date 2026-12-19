@@ -175,14 +175,13 @@ Notes:
 
 ### Cutting a release
 
-1. Bump the version in the three files: `package.json`,
-   `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`.
-2. Commit (e.g. "Release vX.Y.Z"), tag `vX.Y.Z`, push the tag.
-3. CI builds all platforms and creates a **draft** release — publishing
-   stays a manual decision.
-4. Review the assets with the checklists below ("Release verification");
-   the CI artifacts work for the container/VM and host-OS checks.
-5. Publish the release.
+The full procedure — SemVer policy, version proposal, dependency review,
+the RC cycle, changelog generation and the publish gates — lives in
+**[docs/release.md](release.md)** (the PT-29 runbook). Short version:
+`npm run release:version -- X.Y.Z` + `npm run release:changelog -- X.Y.Z`,
+commit, tag `vX.Y.Z`, push — CI builds all platforms into a **draft**
+release (generated notes); review with the checklists below ("Release
+verification"), then publish.
 
 ## Unsigned builds (first launch)
 

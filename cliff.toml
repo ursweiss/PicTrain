@@ -53,7 +53,11 @@ filter_unconventional = true
 
 tag_pattern = "v[0-9]*"
 # v0.1.0 predates the convention (no backfill — PT-29 D4/req. 10).
-ignore_tags = '^v0\.1\.0$'
+# RC tags fold into the final release: an RC is a verification artifact,
+# not a changelog entry — the final version's section lists everything
+# since the last stable, and `--unreleased --tag` keeps working across
+# the whole RC cycle (PT-29 D5).
+ignore_tags = '^v0\.1\.0$|^v[0-9.]+-rc\.[0-9]+$'
 
 topo_order = false
 sort_commits = "oldest"

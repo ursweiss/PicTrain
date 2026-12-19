@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # no step pushes via the checkout token
+          fetch-depth: 0 # git-cliff needs the full history (tags + commits)
 
       # The guard runs ONCE here (not in the matrix): a mismatched tag
       # fails fast in ~30s and the build jobs are skipped via `needs`.
@@ -63,8 +64,26 @@ jobs:
           [ "$lock_ver" = "$tag" ] || mismatch "Cargo.lock" "$lock_ver"
           exit "$fail"
 
+      # Release notes from the SAME cliff.toml that generates CHANGELOG.md
+      # (PT-29 D8) — notes and changelog can never diverge. The action
+      # downloads the pinned prebuilt git-cliff binary (version input =
+      # the project's pinned tool version, same as the local dev-tool
+      # install). --latest = the latest tag's section = the tag being
+      # released; RC tags fold per ignore_tags, so the final release's
+      # notes list everything since the last stable.
+      - name: Generate release notes
+        id: notes
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          version: v2.14.2
+          config: cliff.toml
+          args: --latest
+        env:
+          OUTPUT: release-notes.md
+
       - name: Create or reuse the draft release
         id: prepare
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -74,16 +93,39 @@ jobs:
           conf=$(jq -r .version src-tauri/tauri.conf.json)
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
             --jq "[.[] | select(.tag_name==\"$GITHUB_REF_NAME\")] | .[0].id // empty")
+
+          # Body = the generated version section (changelog header
+          # stripped) + the unsigned-build note — always present until
+          # signing lands (PT-29 D8). The notes flow via file + awk,
+          # never via shell interpolation of action outputs.
+          if [ ! -s release-notes.md ]; then
+            echo "::warning::release-notes.md missing or empty — falling back to the unsigned note only"
+          fi
+          notes=$(awk '/^## \[/{found=1} found' release-notes.md)
+          body="${notes}"$'\n\n'"Unsigned build — macOS Gatekeeper and Windows SmartScreen will warn on first launch; see docs/distribution.md for details."
+
+          # -rc tags publish as GitHub pre-releases (PT-29 D5): marked,
+          # excluded from "Latest". Publishing itself stays a gated
+          # manual/approved step (D1/D11) — this only sets the flag.
+          prerelease=false
+          case "$GITHUB_REF_NAME" in *-*) prerelease=true ;; esac
+
           if [ -z "$id" ]; then
             id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
               -f tag_name="$GITHUB_REF_NAME" \
               -f name="PicTrain $conf" \
-              -f body="Unsigned build — macOS Gatekeeper and Windows SmartScreen will warn on first launch; see docs/distribution.md for details." \
+              -f body="$body" \
               -F draft=true \
+              -F prerelease="$prerelease" \
               --jq .id)
-            echo "Created draft release $id for $GITHUB_REF_NAME"
+            echo "Created draft release $id for $GITHUB_REF_NAME (prerelease=$prerelease)"
           else
-            echo "Reusing existing release $id for $GITHUB_REF_NAME"
+            # Re-run: refresh body + flag on the existing release so
+            # re-runs stay idempotent (F6 reuse path).
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+              -f body="$body" \
+              -F prerelease="$prerelease" > /dev/null
+            echo "Reusing existing release $id for $GITHUB_REF_NAME (body/flag refreshed)"
           fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
 

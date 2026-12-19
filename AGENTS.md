@@ -55,6 +55,11 @@ npm run check:clean
 # CHANGELOG.md from Conventional Commits, PT-29)
 npm run changelog
 
+# Release tooling (PT-29 — full runbook: docs/release.md)
+npm run check:versions               # four-file version consistency (also a pre-commit check)
+npm run release:version -- 1.0.0     # bump all version files (+ Cargo.lock sync)
+npm run release:changelog -- 1.0.0   # render the release-commit changelog
+
 # Dependency review (PT-29 — read-only report + sandboxed dry-run)
 npm run deps:check           # npm/cargo outdated + exact pins vs latest + cargo update --dry-run
 npm run deps:dry-run         # apply ranged updates in a throwaway worktree, run the test tier, discard
@@ -68,6 +73,7 @@ npm run test:e2e:foreground  # visible window — for debugging
 # CI (GitHub Actions — .github/workflows/; details in docs/distribution.md)
 #   Release: push a vX.Y.Z tag → draft GitHub Release with all bundles
 #            (create-release job serializes release creation — tauri-action#914)
+#            Full release process/runbook: docs/release.md (PT-29)
 #   Dev:     Actions tab → "Dev build" (release/debug) → workflow artifacts
 #   Nightly: disabled (commented-out cron in dev-build.yml)
 #   Actions are SHA-pinned; Dependabot (.github/dependabot.yml) keeps pins current
@@ -465,6 +471,10 @@ Rules of thumb:
 - No React/Svelte/Vue/Angular or any JS framework; no TypeScript.
 - No new Tauri plugins without plan approval (dialog is the only production plugin; `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds).
 - No `unwrap()`/`expect()` in command paths — return `Result` instead.
-- No untracked commits — the user commits; do not push or add remotes.
+- Git writes (commit / tag / push / publish) happen only on explicit
+  user approval or instruction — in the release path the agent executes
+  the docs/release.md runbook as approved proposals (PT-29 D11). Never
+  add or change remotes; never force-push; deletions need a dedicated
+  approval.
 - No editing of `plans/` or `tmp/` (gitignored, local only).
 - No ignoring `Cargo.lock` (this is a binary app — commit the lockfile).
