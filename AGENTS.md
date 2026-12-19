@@ -55,6 +55,10 @@ npm run check:clean
 # CHANGELOG.md from Conventional Commits, PT-29)
 npm run changelog
 
+# Dependency review (PT-29 — read-only report + sandboxed dry-run)
+npm run deps:check           # npm/cargo outdated + exact pins vs latest + cargo update --dry-run
+npm run deps:dry-run         # apply ranged updates in a throwaway worktree, run the test tier, discard
+
 # GUI E2E tests (embedded WebDriver — hidden window by default, see "GUI testing" below)
 npm run test:e2e             # viewer path + landing screen (background)
 npm run test:e2e:viewer      # viewer path only (background)
@@ -411,6 +415,26 @@ Run it at Tier 2+ (feature-level changes) and before every phase gate. It
 is deliberately **not** part of the pre-commit hook — it takes ~10–30s,
 which is too slow to run on every commit. It does not run the E2E harness;
 see "GUI testing" for the (unfixable-for-now) E2E WARN lines.
+
+## Dependency updates
+
+The report is automatic, the change never is (PT-29 D7):
+
+- `npm run deps:check` — read-only report: `npm outdated`, `cargo outdated`
+  (dev-only, pinned install), every exact `=`-pinned crate and the pinned dev
+  tools vs their latest published versions, plus a `cargo update --dry-run`
+  preview of what a lockfile-only update would do within the ranges.
+- `npm run deps:dry-run` — sandboxed preview: a throwaway git worktree at HEAD,
+  ranged updates applied there (`npm update` + `cargo update`; exact pins are
+  untouched by both), `test:fast` + `check:clean` run, diff summary printed,
+  worktree removed. The main tree is never touched. Do not run concurrently
+  with other builds (it shares the cargo target dir).
+- **Updates happen only on explicit instruction**, as `chore(deps): …` commits.
+  Exact pins (`tauri = "=2.13.0"`, `heifer = "=1.7.0"`, …) change only with a
+  dedicated instruction and re-validation (e.g. heifer fixture + corpus tests).
+- Dependabot stays `github-actions`-only (SHA-pin updates); it never touches
+  cargo/npm dependencies.
+- Dependency review is a required pre-release step (PT-29 release runbook).
 
 ## Testing tiers
 

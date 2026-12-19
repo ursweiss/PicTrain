@@ -14,6 +14,8 @@
     "check:clean": "node scripts/check-clean.mjs",
     "check:versions": "node scripts/check-versions.mjs",
     "release:version": "node scripts/bump-version.mjs",
+    "deps:check": "node scripts/deps-check.mjs",
+    "deps:dry-run": "bash scripts/deps-dry-run.sh",
     "changelog": "git cliff --output CHANGELOG.md",
     "coverage:frontend": "vitest run --coverage",
     "coverage:backend": "cargo llvm-cov --manifest-path src-tauri/Cargo.toml --fail-under-lines 70",
