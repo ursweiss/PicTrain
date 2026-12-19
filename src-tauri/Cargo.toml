@@ -51,3 +51,21 @@ tauri-plugin-wdio-webdriver = { version = "2.0.0-next.1", optional = true }
 # Same version Tauri uses, so the crate is shared (no duplicate build).
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
 gtk = { version = "0.19", features = ["v3_24"] }
+
+# Slideshow sleep/lock/screensaver inhibition (PT-33): D-Bus calls to
+# org.freedesktop.ScreenSaver (session bus) + org.freedesktop.login1 (system
+# bus). zbus 5 is already in the tree via tauri-plugin-opener (same version
+# line, default features) — declaring it directly adds no new build weight.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
+# Windows: SetThreadExecutionState lives in Win32_System_Power. windows-sys
+# 0.61 is already in the tree (tao/zbus/tokio/…) — unifies with it.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
+# macOS: CFString for the IOKit power assertions (IOPMAssertionCreateWithName).
+# core-foundation 0.10 is already in the tree via tao/core-graphics —
+# unifies with it.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"

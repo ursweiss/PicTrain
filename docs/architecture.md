@@ -33,8 +33,10 @@ components/      DOM components:       window_state.rs  window state save/load
                      Slideshow / File & Folder / Cache       logic — async, cache cleanup via
                      / Shortcuts)                        spawn_blocking; thumbnails via the pool
   slideshow-pill.js  floating pill     style.css       themes, chrome, layout
-  expand-dialog.js  PT-14 ask dialog
-                    ("open all images?")
+  expand-dialog.js  PT-14 ask dialog   power.rs         slideshow sleep/lock/screensaver
+                    ("open all images?")                inhibition while playing (PT-33):
+                                                         pure state machine + per-platform
+                                                         D-Bus / Win32 / IOKit impls
 ```
 
 **Pure logic stays free of Tauri/I/O** so it can be unit-tested without a
@@ -43,6 +45,9 @@ webview: `state.js`, `settings.js`, `shortcuts.js`, `slideshow.js` (frontend);
 `thumb_worker.rs`, `cache_policy.rs`, `heic.rs`, `full_images.rs`,
 `window_state.rs` (backend). DOM/Tauri-touching code lives in
 `main.js` and the `components/` modules (frontend) and in `commands/` (backend).
+`power.rs` (PT-33) follows the same split: its hold/release state machine is
+pure and unit-tested; the platform layer (D-Bus / Win32 / IOKit) is thin
+cfg-gated I/O behind it.
 
 ## State flow
 
@@ -168,6 +173,7 @@ modules. Cache cleanup and HEIC transcodes (PT-23) run their blocking work via `
 | `ensure_transcoded_image` | `{ path }` → `{ path } \| { dataUri }` | HEIC → JPEG viewing copy via heifer (`spawn_blocking`) + atomic cache write (PT-23) |
 | `get_cache_info` | — → per-folder bytes + files | folder scan (cheap) |
 | `clear_cache` / `cleanup_cache` | optional `{ keepSources }` → bytes/files removed | file delete + folder scan |
+| `set_slideshow_inhibit` | `{ active }` → — | holds/releases the OS sleep/lock/screensaver inhibition while the slideshow plays — Linux D-Bus (ScreenSaver + login1), Windows `SetThreadExecutionState`, macOS IOKit assertions (PT-33) |
 
 The frontend calls these through `@tauri-apps/api`'s `invoke`, wrapped in
 `try/catch` with a user-visible fallback (`showError()` in `main.js`).
@@ -215,6 +221,35 @@ On Linux, the backend connects to the main window's GTK
 for these to hide the chrome instantly when the pointer leaves the window
 (the DOM cannot reliably detect this). On other platforms the frontend falls
 back to DOM-level events.
+
+## Slideshow sleep inhibition (PT-33)
+
+While the slideshow engine is **playing**, `main.js` calls
+`set_slideshow_inhibit(true)`; on pause, stop, end-of-list, list change and
+window close it calls `set_slideshow_inhibit(false)`. The command is
+idempotent (a live hold stays, a release without a hold is a no-op), so the
+frontend needs no state tracking. The hold (`src-tauri/src/power.rs`) is
+platform-specific and best effort — a failure is logged and never blocks the
+slideshow:
+
+- **Linux** — `org.freedesktop.ScreenSaver.Inhibit` (session bus; blocks
+  screensaver/auto-lock; the cookie dies with the bus connection) **and**
+  `org.freedesktop.login1.Manager.Inhibit("sleep:idle", …, "block")` (system
+  bus; blocks suspend/hibernate; the returned fd releases on close — the
+  kernel closes it if the process dies). Each mechanism is acquired
+  independently; partial success is a success.
+- **Windows** — `SetThreadExecutionState(ES_CONTINUOUS |
+  ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)` on a dedicated thread (the state
+  is per-thread); the thread clears it when the hold is dropped, and thread
+  death clears it automatically.
+- **macOS** — `PreventUserIdleDisplaySleep` + `PreventUserIdleSystemSleep`
+  IOKit assertions; `powerd` releases them on process exit.
+
+All three release automatically on process exit; the explicit release on
+window close covers the macOS case where the app outlives the window.
+Deliberate gaps: user-initiated sleep (lid/power button) is never prevented
+(every platform respects that by design), and on Windows a *configured*
+screensaver may still execute while the display stays on.
 
 ## Security posture
 

@@ -22,6 +22,11 @@ pub(crate) mod full_images;
 pub(crate) mod heic;
 #[cfg(test)]
 mod large_profile;
+// Sleep/lock/screensaver inhibition while the slideshow plays (PT-33): pure
+// hold/release state machine + cfg-gated platform implementations
+// (D-Bus on Linux, SetThreadExecutionState on Windows, IOKit assertions on
+// macOS). Driven by the set_slideshow_inhibit command.
+mod power;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod slideshow;
 pub(crate) mod thumb_worker;
@@ -269,6 +274,21 @@ fn save_window_state_on_close(window: &tauri::Window) {
     );
 }
 
+/// Releases the slideshow sleep inhibition on window close (PT-33). On macOS
+/// the app can outlive the window, and the slideshow engine dies with the
+/// webview — the hold must not survive the window. Best effort: the close
+/// handler is synchronous, so it `try_lock`s — if an inhibit command is
+/// mid-flight (a microsecond window), the release is skipped; the OS releases
+/// the hold on process exit and any later release call clears it.
+fn release_inhibit_on_close(window: &tauri::Window) {
+    let state = window.state::<tokio::sync::Mutex<Option<crate::power::Handle>>>();
+    let locked = state.try_lock();
+    if let Ok(mut slot) = locked {
+        // Dropping the handle releases the OS resource.
+        *slot = None;
+    }
+}
+
 /// Handles `RunEvent::Opened` — files opened with the app (macOS: Finder
 /// "Open With"). The event also fires at cold start, before the frontend
 /// exists, so the paths are recorded in the managed pending list —
@@ -319,6 +339,9 @@ pub fn run() {
         // Paths opened via OS file-open events (macOS `RunEvent::Opened`)
         // until the frontend reads them — see `get_startup_paths`.
         .manage(std::sync::Mutex::new(Vec::<String>::new()))
+        // Slideshow sleep inhibition hold (PT-33) — None when not held.
+        // tokio mutex: the command holds its guard across the async acquire.
+        .manage(tokio::sync::Mutex::new(None::<crate::power::Handle>))
         .setup(|app| {
             // Apply the cache policy (age/size sweeps, or a full clear in
             // neverCache mode) before the window exists — nothing is in use yet.
@@ -377,11 +400,13 @@ pub fn run() {
             commands::settings::save_settings,
             commands::thumbnails::ensure_thumbnail,
             commands::full_images::ensure_transcoded_image,
+            commands::power::set_slideshow_inhibit,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 save_window_state_on_close(window);
                 clear_cache_on_exit();
+                release_inhibit_on_close(window);
             }
         })
         .build(tauri::generate_context!())

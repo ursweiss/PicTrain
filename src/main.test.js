@@ -23,6 +23,8 @@ vi.mock("@tauri-apps/api/core", () => {
       if (name === "get_settings") return settingsRaw;
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
+      // Slideshow sleep inhibition (PT-33) — the command is fire-and-forget.
+      if (name === "set_slideshow_inhibit") return undefined;
       if (name === "open_images") {
         if (args && args.paths && args.paths.includes("/missing")) {
           throw new Error("no supported images found in the selected paths");
@@ -1441,6 +1443,146 @@ describe("Phase 3: slideshow mode", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
 
     exitSlideshowViaPill();
+  });
+});
+
+// PT-33: the frontend drives the OS sleep/lock/screensaver inhibition through
+// the idempotent `set_slideshow_inhibit` command — acquire on play/resume,
+// release on pause/stop/end-of-list/list-change. The backend command itself
+// is covered by the cargo tests + the E2E run; here we assert the wiring.
+describe("PT-33: slideshow sleep inhibition", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+    // Earlier describes replace the invoke implementation wholesale in their
+    // own beforeEach and never restore it — put the factory implementation
+    // (settingsRaw-aware) back so this suite is independent of test order.
+    invoke.mockRestore();
+  });
+
+  function lastInhibit() {
+    const calls = invoke.mock.calls.filter(([name]) => name === "set_slideshow_inhibit");
+    return calls.length ? calls[calls.length - 1][1] : null;
+  }
+
+  function exitViaPill() {
+    const exitBtn = document.querySelector(".viewer-slideshow-pill-exit");
+    if (exitBtn) exitBtn.click();
+  }
+
+  it("acquires the hold when entering slideshow mode", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    // Count only the calls from the Space press on — an earlier test can
+    // leave a stopped engine whose destroyViewer release lands during open.
+    invoke.mockClear();
+
+    key(" ");
+    await tick();
+    expect(lastInhibit()).toEqual({ active: true });
+
+    exitViaPill();
+  });
+
+  it("releases on pause and re-acquires on resume", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    key(" ");
+    await tick();
+    const playBtn = document.querySelector(".viewer-slideshow-pill-play");
+
+    playBtn.click(); // pause — the hold goes away (plan D6)
+    await tick();
+    expect(lastInhibit()).toEqual({ active: false });
+
+    playBtn.click(); // resume — the hold comes back
+    await tick();
+    expect(lastInhibit()).toEqual({ active: true });
+
+    exitViaPill();
+  });
+
+  it("releases when exiting slideshow mode (pill exit and Escape)", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    await tick();
+    document.querySelector(".viewer-slideshow-pill-exit").click();
+    await tick();
+    expect(lastInhibit()).toEqual({ active: false });
+
+    key(" ");
+    await tick();
+    key("Escape");
+    await tick();
+    expect(lastInhibit()).toEqual({ active: false });
+  });
+
+  it("releases when the engine stops at the end of the list", async () => {
+    // 3 images, sequential, repeat=once, 1s interval, simple transition →
+    // ticks at ~1s / ~2s / ~3s, then onStop. The interval must be >= 1:
+    // mergeSettings floors sub-second values, and bootstrap's re-merge maps
+    // 0 back to the 5s default (pre-existing settings-pipeline quirk).
+    __setSettingsRaw({ slideshow: { interval: 1 } });
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    key(" ");
+    await tick();
+    expect(lastInhibit()).toEqual({ active: true });
+
+    await tick(3200);
+    expect(lastInhibit()).toEqual({ active: false });
+  });
+
+  it("releases when a new drop destroys the running viewer", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    key(" ");
+    await tick();
+    expect(lastInhibit()).toEqual({ active: true });
+
+    const handler = __getDragDropHandler();
+    handler({ payload: { type: "drop", paths: ["/photos"] } });
+    await tick();
+
+    // The viewer was rebuilt (slideshow off) and the hold released.
+    expect(document.querySelector(".viewer")).toBeTruthy();
+    expect(lastInhibit()).toEqual({ active: false });
+  });
+
+  it("logs and continues when the backend command fails", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    // Queue the failure for the next invoke — the acquire that follows the
+    // Space press (no other command runs in between).
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    invoke.mockImplementationOnce(async () => {
+      throw new Error("no ScreenSaver service");
+    });
+    try {
+      key(" ");
+      await tick();
+
+      // The failure is logged — no banner, no crash — and the slideshow runs.
+      expect(errSpy).toHaveBeenCalled();
+      expect(
+        document.querySelector(".viewer").classList.contains("slideshow-mode"),
+      ).toBe(true);
+    } finally {
+      errSpy.mockRestore();
+      exitViaPill();
+    }
   });
 });
 

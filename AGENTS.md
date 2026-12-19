@@ -200,8 +200,11 @@ PicTrain/
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
 │       ├── desktop_integration.rs # user-level .desktop entry for the AppImage (Linux; PT-7)
 │       ├── window_state.rs    # window size/position persistence (pure)
+│       ├── power.rs           # slideshow sleep/lock/screensaver inhibition (PT-33):
+│       │                      # pure hold/release state machine + per-platform
+│       │                      # D-Bus / Win32 / IOKit implementations
 │       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
-│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, full-images)
+│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, full-images, power)
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
@@ -214,11 +217,12 @@ the landing screen, the viewer, keyboard controls, drag & drop and CLI
 arguments. The backend also creates, restores and saves the main window
 (`create: false` in `tauri.conf.json` — the window is created hidden,
 restored, then shown). Rust exposes the image/settings/cache/thumbnail/
-full-image-transcode commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
+full-image-transcode/sleep-inhibition commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
 `image_list` / `settings` / `slideshow` / `thumbnails` / `thumb_worker` /
 `cache_policy` / `heic` / `full_images` / `window_state` (Rust) and `state` / `settings` / `shortcuts` /
 `slideshow` / `viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
-unit-tested without a webview. Heavy commands are `async`: cache cleanup runs
+unit-tested without a webview (`power.rs` — PT-33 — splits the same way: pure
+state machine + thin cfg-gated platform I/O). Heavy commands are `async`: cache cleanup runs
 its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail
 generation queues onto the bounded `thumb_worker` pool (~half the available logical CPUs, capped at 4; bounded LRU over
 the disk cache) — no per-call spawn_blocking, nothing blocks the main thread.

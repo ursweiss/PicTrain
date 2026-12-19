@@ -3057,6 +3057,7 @@ dependencies = [
 name = "pictrain"
 version = "0.1.0"
 dependencies = [
+ "core-foundation",
  "dirs",
  "gtk",
  "heifer",
@@ -3069,6 +3070,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-wdio-webdriver",
  "tokio",
+ "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]

@@ -238,10 +238,11 @@ function destroyViewer() {
   wheelGestureLastAt = 0;
   // The engine is tied to the viewer lifecycle: rebuilding the viewer
   // (open / drop / landing) stops the engine, so a stale timer never
-  // survives a list change.
+  // survives a list change. The sleep inhibition goes with it (PT-33).
   if (slideshow) {
     slideshow.stop();
     slideshow = null;
+    setSlideshowInhibit(false);
   }
 }
 
@@ -402,6 +403,25 @@ function transitionExclusionMs() {
     : Math.round(settings.slideshow.transitionDuration * 1000);
 }
 
+// PT-33: hold display+system awake while the slideshow plays; released on
+// pause/stop/list-change. The backend command is idempotent (a hold that is
+// already live stays, a release without a hold is a no-op), so this is safe
+// to call at every transition without tracking state. Best effort — a
+// failure is logged and never blocks the slideshow.
+//
+// The calls are chained: rapid transitions (enter → exit within one tick)
+// must not reorder the acquire/release on the backend — Tauri does not
+// guarantee the completion order of concurrent invokes.
+let inhibitChain = Promise.resolve();
+function setSlideshowInhibit(active) {
+  inhibitChain = inhibitChain
+    .then(() => invoke("set_slideshow_inhibit", { active }))
+    .catch((e) => {
+      console.error("slideshow sleep inhibition failed:", e);
+    });
+  return inhibitChain;
+}
+
 function getSlideshow() {
   if (!slideshow) {
     slideshow = createSlideshow({
@@ -417,6 +437,8 @@ function getSlideshow() {
       },
       onStop: () => {
         // The engine stopped at the end of the list — leave slideshow mode.
+        // PT-33: the slideshow is over, release the sleep inhibition.
+        setSlideshowInhibit(false);
         state = setSlideshow(state, false);
         renderCurrent();
       },
@@ -436,12 +458,16 @@ function enterSlideshow() {
   });
   engine.setCount(state.items.length);
   engine.play();
+  // PT-33: keep the screen/system awake while the slideshow plays.
+  setSlideshowInhibit(true);
   state = setSlideshow(state, true);
   renderCurrent();
 }
 
 function exitSlideshow() {
   if (slideshow) slideshow.stop();
+  // PT-33: release the hold — leaving slideshow mode ends the presentation.
+  setSlideshowInhibit(false);
   state = setSlideshow(state, false);
   renderCurrent();
 }
@@ -455,8 +481,15 @@ function toggleSlideshowAction() {
 function toggleEnginePlay() {
   if (state.items.length === 0) return;
   const engine = getSlideshow();
-  if (engine.isPlaying()) engine.pause();
-  else engine.play();
+  if (engine.isPlaying()) {
+    engine.pause();
+    // PT-33 (plan D6): pause is a deliberate act — release the hold and let
+    // the OS idle normally; resume re-acquires.
+    setSlideshowInhibit(false);
+  } else {
+    engine.play();
+    setSlideshowInhibit(true);
+  }
   renderCurrent();
 }
 
