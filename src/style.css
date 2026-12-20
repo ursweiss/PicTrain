@@ -1713,6 +1713,170 @@ html[data-theme="light"] .settings-pan-error {
   filter: brightness(1.12);
 }
 
+/* Update-available badge (PT-5) — a small red dot on the settings button.
+   A CSS state class on the existing SVG button — never a glyph or a second
+   icon (icon rules). */
+.viewer-settings.has-update,
+.landing-settings.has-update {
+  position: relative;
+}
+
+.viewer-settings.has-update::after,
+.landing-settings.has-update::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #dc2626;
+}
+
+/* General-tab update banner (PT-5) — shown only while an in-place update is
+   available; indicator-only per plan D5. */
+.settings-update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--highlight);
+  border-radius: 9px;
+  background: var(--bg-alt);
+}
+
+.settings-update-banner-text {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.settings-update-btn {
+  padding: 0.4rem 1rem;
+  border-radius: 9px;
+  border: 1px solid var(--highlight);
+  background: var(--highlight);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.settings-update-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.settings-update-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Updates pane (PT-5) — the status/action content lives inside the standard
+   `.settings-field` boxes (legend overlapping the border, like every other
+   setting); the box's own 0.45rem flex gap sets the rhythm, so these carry
+   no extra margins. */
+.settings-update-status {
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+.settings-update-error {
+  color: #dc2626;
+}
+
+/* Error details toggle (PT-5) — the raw error stays one click away. */
+.settings-update-details {
+  margin: 0;
+}
+
+.settings-update-details summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.settings-update-error-raw {
+  margin: 0.4rem 0 0;
+  padding: 0.55rem 2.5rem 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-alt);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 10rem;
+  overflow: auto;
+}
+
+/* The copy button floats at the top-right of the raw-error box (inside the
+   expanded details). */
+.settings-update-error-wrap {
+  position: relative;
+}
+
+.settings-update-copy {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-alt);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.settings-update-copy:hover {
+  color: var(--fg);
+  border-color: var(--muted);
+}
+
+.settings-update-notes {
+  color: var(--highlight);
+  font-size: 0.85rem;
+}
+
+.settings-update-macos-warning {
+  border: 1px solid #dc2626;
+  border-radius: 9px;
+  background: rgba(220, 38, 38, 0.1);
+  padding: 0.75rem 0.9rem;
+  margin: 0;
+}
+
+.settings-update-macos-warning-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+  margin: 0 0 0.4rem;
+  color: #dc2626;
+}
+
+.settings-update-macos-warning p {
+  font-size: 0.85rem;
+  margin: 0.3rem 0;
+}
+
+.settings-update-progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--control-bg);
+  overflow: hidden;
+  margin: 0;
+}
+
+.settings-update-progress-fill {
+  height: 100%;
+  background: var(--highlight);
+  border-radius: 4px;
+  transition: width 0.2s ease;
+}
+
 /* ------------------------------------------------------------------ */
 /* Expand dialog (PT-14)                                               */
 /* ------------------------------------------------------------------ */

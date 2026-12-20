@@ -1086,6 +1086,14 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     themeBtn.setAttribute("title", label);
   }
 
+  // Toggles the update-available red dot on the settings button (PT-5). The
+  // dot is a CSS state class on the button — the SVG icon itself is never
+  // modified (icon rules).
+  function setUpdateBadge(on) {
+    if (!settingsBtn) return;
+    settingsBtn.classList.toggle("has-update", Boolean(on));
+  }
+
   function reset() {
     return setZoom(1);
   }
@@ -1228,6 +1236,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     setTransition,
     setTransitionDuration,
     setTheme,
+    setUpdateBadge,
     reset,
     zoomIn: () => setZoom(zoomIn(zoom, currentMaxZoom())),
     zoomOut: () => setZoom(zoomOut(zoom, currentMaxZoom())),

@@ -154,6 +154,22 @@ describe("renderLanding", () => {
     expect(btn.getAttribute("aria-label")).toBe("Toggle fullscreen");
   });
 
+  it("setUpdateBadge toggles the update-available red dot (PT-5)", () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    const root = document.getElementById("app");
+    const landing = renderLanding(root, {});
+    const btn = root.querySelector(".landing-settings");
+    expect(btn.classList.contains("has-update")).toBe(false);
+
+    landing.setUpdateBadge(true);
+    expect(btn.classList.contains("has-update")).toBe(true);
+
+    landing.setUpdateBadge(false);
+    expect(btn.classList.contains("has-update")).toBe(false);
+    // The badge is a CSS state class — the SVG icon itself never changes.
+    expect(btn.innerHTML).toContain('data-icon="settings"');
+  });
+
   it("renders all buttons and hero/drop icons as inline SVG", () => {
     const html = landingMarkup("light");
     expect(html).toContain('data-icon="settings"');

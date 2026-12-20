@@ -603,6 +603,21 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
+  it("setUpdateBadge toggles the update-available red dot (PT-5)", () => {
+    const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
+    const btn = root.querySelector(".viewer-settings");
+    expect(btn.classList.contains("has-update")).toBe(false);
+
+    viewer.setUpdateBadge(true);
+    expect(btn.classList.contains("has-update")).toBe(true);
+
+    viewer.setUpdateBadge(false);
+    expect(btn.classList.contains("has-update")).toBe(false);
+    // The badge is a CSS state class — the SVG icon itself never changes.
+    expect(btn.innerHTML).toContain('data-icon="settings"');
+    viewer.destroy();
+  });
+
   it("renders the fullscreen button with the initial state", () => {
     const normal = createViewer(root, { toUrl: (p) => `test://${p}` });
     const btn = root.querySelector(".viewer-fullscreen");

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { renderSettingsModal } from "./settings-modal.js";
+import { renderSettingsModal, updateActionState, formatLastCheck } from "./settings-modal.js";
 import { DEFAULT_SETTINGS } from "../settings.js";
 import pkg from "../../package.json";
 
@@ -53,7 +53,7 @@ describe("renderSettingsModal", () => {
   it("renders the dialog with tabs and the General pane active", () => {
     const { root } = open();
     expect(root.querySelector(".settings-modal")).toBeTruthy();
-    expect(root.querySelectorAll(".settings-tab").length).toBe(7);
+    expect(root.querySelectorAll(".settings-tab").length).toBe(8);
     const general = root.querySelector('[data-pane="general"]');
     expect(general.classList.contains("active")).toBe(true);
     expect(general.hidden).toBe(false);
@@ -63,11 +63,11 @@ describe("renderSettingsModal", () => {
     const { root } = open();
     const sidebar = root.querySelector(".settings-sidebar");
     expect(sidebar).toBeTruthy();
-    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(7);
+    expect(sidebar.querySelectorAll(".settings-tab").length).toBe(8);
 
     const content = root.querySelector(".settings-content");
     expect(content).toBeTruthy();
-    expect(content.querySelectorAll(".settings-pane").length).toBe(7);
+    expect(content.querySelectorAll(".settings-pane").length).toBe(8);
 
     // The conflicts box lives inside the shortcuts pane (fixed overlay size).
     const shortcutsPane = root.querySelector('[data-pane="shortcuts"]');
@@ -84,10 +84,10 @@ describe("renderSettingsModal", () => {
 
   // --- PT-31: tab structure, Viewer split, field order ------------------------
 
-  it("orders the tabs: General, Viewer, Slideshow, File & Folder, Cache, Shortcuts, About", () => {
+  it("orders the tabs: General, Viewer, Slideshow, File & Folder, Cache, Shortcuts, Updates, About", () => {
     const { root } = open();
     const tabs = [...root.querySelectorAll(".settings-tab")].map((t) => t.dataset.tab);
-    expect(tabs).toEqual(["general", "viewer", "slideshow", "files", "cache", "shortcuts", "about"]);
+    expect(tabs).toEqual(["general", "viewer", "slideshow", "files", "cache", "shortcuts", "updates", "about"]);
   });
 
   it("switches to the Viewer tab", () => {
@@ -1200,5 +1200,351 @@ describe("Cache tab", () => {
     expect(onClearCache).toHaveBeenCalledTimes(1);
     // Info re-read after the clear (activation + clear = two calls).
     expect(fetchCacheInfo).toHaveBeenCalledTimes(2);
+  });
+});
+
+// --- Updates tab + banner (PT-5) ----------------------------------------------
+
+describe("Updates tab (PT-5)", () => {
+  function openWithUpdater(updater, settings = makeSettings()) {
+    document.body.innerHTML = '<div id="modal"></div>';
+    const root = document.getElementById("modal");
+    const onApply = vi.fn();
+    const onOk = vi.fn();
+    const onCancel = vi.fn();
+    const onOpenExternal = vi.fn();
+    const modal = renderSettingsModal(root, {
+      settings,
+      shortcuts: settings.shortcuts,
+      onApply,
+      onOk,
+      onCancel,
+      onOpenExternal,
+      updater,
+    });
+    return { root, modal, onOpenExternal };
+  }
+
+  function updateState(overrides = {}) {
+    return {
+      phase: "idle",
+      kind: "appimage",
+      supportsInPlaceUpdate: true,
+      requiresAdminPrompt: false,
+      lastCheckAt: null,
+      update: null,
+      progress: null,
+      error: null,
+      failedAction: null,
+      errorKind: null,
+      ...overrides,
+    };
+  }
+
+  it("shows the unavailable note without an updater bridge", () => {
+    const { root } = openWithUpdater(null);
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("Update information is unavailable.");
+    expect(root.querySelector('[data-role="update-banner"]').hidden).toBe(true);
+  });
+
+  it("renders a note only for unsupported installations (D4)", () => {
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "unsupported", kind: "packageManaged", supportsInPlaceUpdate: false }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("managed by your package manager");
+    expect(pane.textContent).toContain("Package manager (system install)");
+    // No interval, no check button, no update button.
+    expect(pane.querySelector('input[name="updateCheckInterval"]')).toBe(null);
+    expect(pane.querySelector(".settings-update-check")).toBe(null);
+    expect(pane.querySelector(".settings-update-install")).toBe(null);
+  });
+
+  it("uses the standard settings-field boxes (legend on the border) for every state", () => {
+    // Full pane: status box + interval box, both standard fieldsets with the
+    // legend as a direct child (the CSS positions it on the border).
+    const full = openWithUpdater({ getState: () => updateState({ phase: "available", update: { version: "1.2.0" } }) });
+    const fullPane = full.root.querySelector('[data-pane="updates"]');
+    const boxes = [...fullPane.querySelectorAll("fieldset.settings-field")];
+    expect(boxes.length).toBe(2);
+    const legends = boxes.map((b) => b.querySelector(":scope > .settings-label")?.textContent);
+    expect(legends).toEqual(["Update status", "Check for updates automatically"]);
+    // The status content + the Update action live inside the first box.
+    expect(boxes[0].textContent).toContain("PicTrain 1.2.0 is available.");
+    expect(boxes[0].querySelector(".settings-update-install")).toBeTruthy();
+
+    // Note-only states use the same box pattern — and nothing else (D4).
+    const note = openWithUpdater({
+      getState: () => updateState({ phase: "unsupported", kind: "packageManaged", supportsInPlaceUpdate: false }),
+    });
+    const notePane = note.root.querySelector('[data-pane="updates"]');
+    const noteBoxes = [...notePane.querySelectorAll("fieldset.settings-field")];
+    expect(noteBoxes.length).toBe(1);
+    expect(noteBoxes[0].querySelector(":scope > .settings-label")?.textContent).toBe("Update status");
+    expect(noteBoxes[0].textContent).toContain("managed by your package manager");
+    expect(notePane.querySelector(".settings-update-check")).toBe(null);
+  });
+
+  it("renders the dev-build note", () => {
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "unsupported", kind: "dev", supportsInPlaceUpdate: false }),
+    });
+    expect(root.querySelector('[data-pane="updates"]').textContent).toContain("Development build");
+  });
+
+  it("shows a loading note before the installation info arrives", () => {
+    const { root } = openWithUpdater({ getState: () => updateState({ kind: null, supportsInPlaceUpdate: false }) });
+    expect(root.querySelector('[data-pane="updates"]').textContent).toContain("Loading update information");
+  });
+
+  it("renders the available state with version, release-notes link and Update button", () => {
+    const install = vi.fn();
+    const { root, onOpenExternal } = openWithUpdater({
+      getState: () => updateState({ phase: "available", update: { version: "1.2.0", notes: "", date: null } }),
+      install,
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("PicTrain 1.2.0 is available.");
+    const notesLink = pane.querySelector('[data-link="release-notes"]');
+    expect(notesLink).toBeTruthy();
+    notesLink.click();
+    expect(onOpenExternal).toHaveBeenCalledWith(expect.stringContaining("/releases"));
+    const btn = pane.querySelector(".settings-update-install");
+    expect(btn.disabled).toBe(false);
+    btn.click();
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the admin-prompt note for deb/rpm installs", () => {
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "available", kind: "deb", requiresAdminPrompt: true, update: { version: "1.2.0" } }),
+    });
+    expect(root.querySelector('[data-pane="updates"]').textContent).toContain("administrator rights");
+  });
+
+  it("gates macOS updates behind the acknowledgment (D2)", () => {
+    const acknowledge = vi.fn();
+    const install = vi.fn();
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "available", kind: "macosUnsigned", update: { version: "1.2.0" } }),
+      acknowledge,
+      install,
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    // The red warning + the unchecked acknowledgment gate the button.
+    expect(pane.querySelector(".settings-update-macos-warning")).toBeTruthy();
+    const ack = pane.querySelector(".settings-update-macos-ack");
+    expect(ack.checked).toBe(false);
+    expect(pane.querySelector(".settings-update-install").disabled).toBe(true);
+    // Checking it persists immediately and unlocks the button.
+    ack.checked = true;
+    ack.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(acknowledge).toHaveBeenCalledWith(true);
+    expect(pane.querySelector(".settings-update-install").disabled).toBe(false);
+    pane.querySelector(".settings-update-install").click();
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts the Update button unlocked when macOS updates are already acknowledged", () => {
+    const { root } = openWithUpdater(
+      { getState: () => updateState({ phase: "available", kind: "macosUnsigned", update: { version: "1.2.0" } }) },
+      makeSettings({ macosUpdatesAcknowledged: true }),
+    );
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.querySelector(".settings-update-macos-ack").checked).toBe(true);
+    expect(pane.querySelector(".settings-update-install").disabled).toBe(false);
+  });
+
+  it("shows download progress", () => {
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "downloading", progress: { downloadedBytes: 50, totalBytes: 200 } }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("Downloading update…");
+    expect(pane.textContent).toContain("25%");
+    expect(pane.querySelector(".settings-update-progress-fill").style.width).toBe("25%");
+  });
+
+  it("shows the dedicated no-feed state instead of a failure (pre-first-release)", () => {
+    const { root } = openWithUpdater({
+      getState: () =>
+        updateState({
+          phase: "failed",
+          failedAction: "check",
+          errorKind: "noFeed",
+          error: "Could not fetch a valid release JSON from the remote",
+        }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("No update feed published yet.");
+    expect(pane.textContent).toContain("your installation is unaffected");
+    // Not the alarming failure copy, and not styled as a red error.
+    expect(pane.textContent).not.toContain("Update failed");
+    expect(pane.querySelector(".settings-update-error")).toBe(null);
+  });
+
+  it("words network failures around connection and proxy problems", () => {
+    const { root } = openWithUpdater({
+      getState: () =>
+        updateState({ phase: "failed", failedAction: "check", errorKind: "network", error: "error sending request for url (...)" }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("Network problem");
+    expect(pane.textContent).toContain("proxy");
+  });
+
+  it("marks signature rejections and install failures as serious (red)", () => {
+    const { root } = openWithUpdater({
+      getState: () =>
+        updateState({ phase: "failed", failedAction: "install", errorKind: "signature", error: "signature verification failed" }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("signature didn't verify");
+    expect(pane.querySelector(".settings-update-error")).toBeTruthy();
+  });
+
+  it("falls back to action-based headlines for unknown error kinds", () => {
+    const check = openWithUpdater({
+      getState: () => updateState({ phase: "failed", failedAction: "check", error: "something novel" }),
+    });
+    expect(check.root.querySelector('[data-pane="updates"]').textContent).toContain("Couldn't check for updates.");
+    const install = openWithUpdater({
+      getState: () => updateState({ phase: "failed", failedAction: "install", error: "something novel" }),
+    });
+    expect(install.root.querySelector('[data-pane="updates"]').textContent).toContain("Update failed.");
+  });
+
+  it("keeps the raw error in a details toggle, escaped", () => {
+    const nasty = '<script>alert("xss")</script> & "quoted"';
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "failed", failedAction: "check", errorKind: "network", error: nasty }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    const details = pane.querySelector(".settings-update-details");
+    expect(details).toBeTruthy();
+    expect(details.querySelector("summary").textContent).toContain("Error details");
+    const pre = details.querySelector(".settings-update-error-raw");
+    // The raw error is present verbatim as text — never as markup.
+    expect(pre.textContent).toBe(nasty);
+    expect(pane.querySelector("script")).toBe(null);
+    expect(pane.querySelector(".settings-update-error-raw").innerHTML).toContain("&lt;script&gt;");
+  });
+
+  it("copies the raw error with the details copy button", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const raw = "Could not fetch a valid release JSON from the remote";
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "failed", failedAction: "check", errorKind: "noFeed", error: raw }),
+    });
+    const btn = root.querySelector(".settings-update-copy");
+    expect(btn).toBeTruthy();
+    expect(btn.innerHTML).toContain('data-icon="copy"');
+
+    vi.useFakeTimers();
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0); // flush the mocked clipboard promise
+    expect(writeText).toHaveBeenCalledWith(raw);
+    // Success feedback, then the glyph restores after the window.
+    expect(btn.innerHTML).toContain('data-icon="check"');
+    expect(btn.title).toBe("Copied");
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(btn.innerHTML).toContain('data-icon="copy"');
+    vi.useRealTimers();
+    delete navigator.clipboard;
+  });
+
+  it("surfaces a failed copy instead of staying silent", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: vi.fn(async () => { throw new Error("denied"); }) },
+      configurable: true,
+    });
+    const originalExec = document.execCommand;
+    document.execCommand = undefined; // the legacy path fails deterministically
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "failed", failedAction: "check", errorKind: "network", error: "boom" }),
+    });
+    const btn = root.querySelector(".settings-update-copy");
+    vi.useFakeTimers();
+    btn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(btn.innerHTML).toContain('data-icon="close"');
+    expect(btn.title).toBe("Copy failed");
+    vi.useRealTimers();
+    document.execCommand = originalExec;
+    delete navigator.clipboard;
+  });
+
+  it("disables the check button while checking or downloading", () => {
+    const { root } = openWithUpdater({ getState: () => updateState({ phase: "checking" }) });
+    expect(root.querySelector(".settings-update-check").disabled).toBe(true);
+  });
+
+  it("wires the manual check button and the interval radios", () => {
+    const check = vi.fn();
+    const { root, modal } = openWithUpdater({ getState: () => updateState(), check });
+    const pane = root.querySelector('[data-pane="updates"]');
+    pane.querySelector(".settings-update-check").click();
+    expect(check).toHaveBeenCalledTimes(1);
+    // The interval radio is a modal-local edit (Apply/OK persists it).
+    const daily = pane.querySelector('input[name="updateCheckInterval"][value="daily"]');
+    daily.checked = true;
+    daily.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(modal.getSettings().updateCheckInterval).toBe("daily");
+  });
+
+  it("shows the last-check time in the idle state", () => {
+    const { root } = openWithUpdater({ getState: () => updateState({ phase: "idle", lastCheckAt: 1734652800000 }) });
+    expect(root.querySelector('[data-pane="updates"]').textContent).toContain("Last check:");
+  });
+
+  it("re-renders banner and pane on refreshUpdates", () => {
+    let current = updateState();
+    const { root, modal } = openWithUpdater({ getState: () => current });
+    const banner = root.querySelector('[data-role="update-banner"]');
+    expect(banner.hidden).toBe(true);
+    current = updateState({ phase: "available", update: { version: "9.9.9" } });
+    modal.refreshUpdates();
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain("PicTrain 9.9.9 is available.");
+  });
+
+  it("banner Update button triggers the install and respects the macOS gate", () => {
+    const install = vi.fn();
+    let current = updateState({ phase: "available", update: { version: "1.2.0" } });
+    const { root, modal } = openWithUpdater({ getState: () => current, install });
+    let banner = root.querySelector('[data-role="update-banner"]');
+    expect(banner.hidden).toBe(false);
+    banner.querySelector(".settings-update-banner-action").click();
+    expect(install).toHaveBeenCalledTimes(1);
+    // macOS unacknowledged → the banner button is disabled.
+    current = updateState({ phase: "available", kind: "macosUnsigned", update: { version: "1.2.0" } });
+    modal.refreshUpdates();
+    banner = root.querySelector('[data-role="update-banner"]');
+    expect(banner.querySelector(".settings-update-banner-action").disabled).toBe(true);
+  });
+});
+
+describe("update helpers (PT-5)", () => {
+  it("formatLastCheck falls back to 'never' for missing/invalid values", () => {
+    expect(formatLastCheck(null)).toBe("never");
+    expect(formatLastCheck(0)).toBe("never");
+    expect(formatLastCheck(-1)).toBe("never");
+    expect(formatLastCheck("banana")).toBe("never");
+    // 1734652800000 = 2024-12-20T00:00:00Z — the year renders in any locale.
+    expect(formatLastCheck(1734652800000)).toContain("2024");
+  });
+
+  it("updateActionState gates only macOS behind the acknowledgment", () => {
+    expect(updateActionState(null, {})).toEqual({ canInstall: false, gated: "" });
+    expect(updateActionState({ phase: "idle" }, {})).toEqual({ canInstall: false, gated: "" });
+    expect(updateActionState({ phase: "available", supportsInPlaceUpdate: true }, {})).toEqual({
+      canInstall: true,
+      gated: "",
+    });
+    const macos = { phase: "available", supportsInPlaceUpdate: true, kind: "macosUnsigned" };
+    expect(updateActionState(macos, { macosUpdatesAcknowledged: false }).canInstall).toBe(false);
+    expect(updateActionState(macos, { macosUpdatesAcknowledged: true })).toEqual({ canInstall: true, gated: "" });
   });
 });

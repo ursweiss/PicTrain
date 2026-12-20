@@ -34,6 +34,8 @@ import spinnerMarkup from "./assets/icons/spinner.svg?raw";
 import githubMarkup from "./assets/icons/github.svg?raw";
 import lifebuoyMarkup from "./assets/icons/lifebuoy.svg?raw";
 import kofiMarkup from "./assets/icons/kofi.svg?raw";
+import copyMarkup from "./assets/icons/copy.svg?raw";
+import checkMarkup from "./assets/icons/check.svg?raw";
 
 /** Name → raw SVG markup. Frozen — do not mutate at runtime. */
 export const ICONS = Object.freeze({
@@ -60,6 +62,8 @@ export const ICONS = Object.freeze({
   github: githubMarkup,
   lifebuoy: lifebuoyMarkup,
   kofi: kofiMarkup,
+  copy: copyMarkup,
+  check: checkMarkup,
 });
 
 /**

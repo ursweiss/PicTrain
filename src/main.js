@@ -21,6 +21,7 @@ import {
   setSlideshow,
 } from "./state.js";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, applyTheme, mergeSettings, cycleTheme as nextTheme } from "./settings.js";
+import { createUpdateService } from "./updater.js";
 import { createViewer, toggleFullscreen } from "./viewer.js";
 import { renderLanding } from "./components/landing.js";
 import { createTitlebar } from "./components/titlebar.js";
@@ -115,6 +116,9 @@ const osOpenedPaths = new Set();
 let fileOpenWired = false;
 let modal = null;
 let modalOpen = false;
+// In-app updates (PT-5): the service instance + its hourly due-check timer.
+let updateService = null;
+let updateTimer = null;
 let wheelZoomLastAt = 0;
 let wheelStepLastAt = 0;
 // Wheel gesture direction (-1 | +1 while a burst is in progress, 0 between
@@ -210,6 +214,7 @@ async function showViewer() {
   }
 
   renderCurrent();
+  applyUpdateBadge();
 }
 
 function destroyViewer() {
@@ -360,6 +365,7 @@ async function showLanding() {
     theme: settings.theme,
     fullscreen: await currentFullscreen(),
   });
+  applyUpdateBadge();
 }
 
 function renderCurrent({ direction = null } = {}) {
@@ -1006,6 +1012,52 @@ async function cycleTheme() {
   }
 }
 
+// --- In-app updates (PT-5) ---------------------------------------------------
+
+/**
+ * Syncs the update-available red dot to the viewer and landing settings
+ * buttons. Both are rebuilt on open/unload, so `showViewer` / `showLanding`
+ * call this after recreation as well.
+ */
+function applyUpdateBadge() {
+  const hasUpdate =
+    updateService !== null &&
+    updateService.state.phase === "available" &&
+    updateService.state.supportsInPlaceUpdate;
+  if (viewer) viewer.setUpdateBadge(hasUpdate);
+  if (landing) landing.setUpdateBadge(hasUpdate);
+}
+
+/** Pushes update-state changes to the open modal (live banner/pane refresh).
+ *  Indicator-only per plan D5 — nothing here ever opens a popup. */
+function syncUpdateUi() {
+  applyUpdateBadge();
+  if (modalOpen && modal) modal.refreshUpdates();
+}
+
+/** Persists one update-service setting immediately (macOS ack — an
+ *  acceptance action, not a modal-local edit). */
+async function persistUpdateSetting(key, value) {
+  const merged = mergeSettings({ ...settings, [key]: value });
+  try {
+    settings = await saveSettings(merged);
+    return true;
+  } catch (err) {
+    showError(err instanceof Error ? err.message : String(err));
+    return false;
+  }
+}
+
+/** Persists the last successful check timestamp (best effort — the check
+ *  itself succeeded; a persist failure only delays the next due check). */
+async function persistLastCheck(epochMs) {
+  try {
+    settings = await saveSettings(mergeSettings({ ...settings, lastUpdateCheckAt: epochMs }));
+  } catch (err) {
+    console.warn("update: could not persist last-check timestamp:", err instanceof Error ? err.message : String(err));
+  }
+}
+
 // --- Settings modal ---------------------------------------------------------
 
 async function applyAndPersist(localSettings, localShortcuts) {
@@ -1116,6 +1168,17 @@ function openSettingsModal() {
         showError(`Couldn't open the link: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
+    // Update service (PT-5): the Updates tab + General banner read and act
+    // through this bridge. Null outside a running service (unit tests,
+    // non-Tauri contexts) — the pane then shows its "unavailable" note.
+    updater: updateService
+      ? {
+          getState: () => updateService.state,
+          check: () => updateService.checkNow(),
+          install: () => updateService.install(),
+          acknowledge: (acknowledged) => persistUpdateSetting("macosUpdatesAcknowledged", acknowledged),
+        }
+      : null,
     onCancel: () => {
       modalOpen = false;
       modal = null;
@@ -1196,6 +1259,25 @@ export async function bootstrap() {
 
   if (themeCleanup) themeCleanup();
   themeCleanup = applyTheme(settings);
+
+  // In-app updates (PT-5): start the service — it loads the installation info
+  // and runs the first check when due; an hourly timer re-checks whenever the
+  // configured interval says so. Indicator-only (D5): badge + in-settings
+  // banner, never a popup. Skipped under the Vite dev server; real dev/E2E
+  // builds are additionally gated by the backend detection (never check).
+  if (!import.meta.env.DEV) {
+    if (updateService === null) {
+      updateService = createUpdateService({
+        getSettings: () => settings,
+        onStateChanged: () => syncUpdateUi(),
+        onLastCheckPersist: persistLastCheck,
+      });
+      updateService.start();
+    }
+    if (updateTimer === null) {
+      updateTimer = setInterval(() => updateService?.maybeCheck(), 3600_000);
+    }
+  }
 
   // Create the custom window title bar (idempotent — returns null when the
   // shell markup is absent, e.g. in unit tests) and sync it to the live

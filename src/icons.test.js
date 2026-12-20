@@ -4,9 +4,11 @@ import { ICONS, icon } from "./icons.js";
 describe("ICONS", () => {
   it("exposes the expected icon names", () => {
     expect(Object.keys(ICONS).sort()).toEqual([
+      "check",
       "chevron-down",
       "chevron-up",
       "close",
+      "copy",
       "dark",
       "drop-hint",
       "exit-fullscreen",

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { UPDATE_PHASES, intervalMs, checkDue, createUpdateService } from "./updater.js";
+import { UPDATE_PHASES, intervalMs, checkDue, createUpdateService, classifyUpdateError } from "./updater.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_734_652_800_000; // fixed "now" for the due-math tests
@@ -96,6 +96,7 @@ describe("createUpdateService — start", () => {
     expect(check).toHaveBeenCalledTimes(1);
     expect(service.state.phase).toBe(UPDATE_PHASES.Available);
     expect(service.state.update).toEqual({ version: "1.2.0", notes: "Release notes", date: "2026-12-20T00:00:00Z" });
+    expect(typeof service.state.lastCheckAt).toBe("number");
     expect(persist).toHaveBeenCalledTimes(1);
     expect(typeof persist.mock.calls[0][0]).toBe("number");
   });
@@ -109,6 +110,15 @@ describe("createUpdateService — start", () => {
     await service.start();
     expect(check).not.toHaveBeenCalled();
     expect(service.state.phase).toBe(UPDATE_PHASES.Idle);
+  });
+
+  it("seeds lastCheckAt from the settings for display", async () => {
+    const recent = Date.now(); // fresh → the scheduled check is not due
+    const { service } = makeService({
+      settings: { updateCheckInterval: "daily", lastUpdateCheckAt: recent },
+    });
+    await service.start();
+    expect(service.state.lastCheckAt).toBe(recent);
   });
 
   it("is idempotent — repeated starts run the info load once", async () => {
@@ -150,6 +160,59 @@ describe("createUpdateService — checkNow", () => {
     expect(service.state.phase).toBe(UPDATE_PHASES.Failed);
     expect(service.state.error).toContain("endpoint unreachable");
     expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("classifies check failures by error kind", async () => {
+    const missing = createUpdateService({
+      checkImpl: async () => {
+        throw new Error("Could not fetch a valid release JSON from the remote");
+      },
+    });
+    await missing.checkNow();
+    expect(missing.state.phase).toBe(UPDATE_PHASES.Failed);
+    expect(missing.state.errorKind).toBe("noFeed");
+    expect(missing.state.failedAction).toBe("check");
+    // The raw message stays available verbatim (details toggle).
+    expect(missing.state.error).toBe("Could not fetch a valid release JSON from the remote");
+
+    const network = createUpdateService({
+      checkImpl: async () => {
+        throw new Error("error sending request for url (https://example.invalid/update)");
+      },
+    });
+    await network.checkNow();
+    expect(network.state.errorKind).toBe("network");
+    expect(network.state.failedAction).toBe("check");
+
+    const unknown = createUpdateService({
+      checkImpl: async () => {
+        throw new Error("something nobody has seen before");
+      },
+    });
+    await unknown.checkNow();
+    expect(unknown.state.errorKind).toBe("unknown");
+  });
+});
+
+describe("classifyUpdateError (PT-5)", () => {
+  it("recognizes the common failure shapes", () => {
+    expect(classifyUpdateError("Could not fetch a valid release JSON from the remote")).toBe("noFeed");
+    expect(classifyUpdateError("error sending request for url (https://example.invalid/update)")).toBe("network");
+    expect(classifyUpdateError("operation timed out")).toBe("network");
+    expect(classifyUpdateError("dns error: network unreachable")).toBe("network");
+    expect(classifyUpdateError("proxy connection refused")).toBe("network");
+    expect(classifyUpdateError("invalid certificate: expired")).toBe("network");
+    expect(classifyUpdateError("signature verification failed")).toBe("signature");
+    expect(classifyUpdateError("expected value at line 1 column 1")).toBe("malformed");
+    expect(classifyUpdateError("missing field `platforms`")).toBe("malformed");
+    expect(classifyUpdateError("the platform `linux-x86_64` was not found in the response `platforms` object")).toBe("noTarget");
+    expect(classifyUpdateError("Updater does not have any endpoints set.")).toBe("config");
+  });
+
+  it("falls back to unknown for empty or unrecognizable messages", () => {
+    expect(classifyUpdateError("")).toBe("unknown");
+    expect(classifyUpdateError(null)).toBe("unknown");
+    expect(classifyUpdateError("something nobody has seen before")).toBe("unknown");
   });
 });
 
@@ -227,6 +290,8 @@ describe("createUpdateService — install", () => {
     expect(service.state.phase).toBe(UPDATE_PHASES.Failed);
     expect(service.state.error).toContain("download exploded");
     expect(service.state.progress).toBe(null);
+    expect(service.state.failedAction).toBe("install");
+    expect(service.state.errorKind).toBe("unknown");
     expect(relaunch).not.toHaveBeenCalled();
   });
 

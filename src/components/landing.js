@@ -92,5 +92,11 @@ export function renderLanding(root, { onOpen, onOpenFolder, onSettings, onToggle
       fullscreenBtn.setAttribute("aria-label", active ? "Exit fullscreen" : "Toggle fullscreen");
       fullscreenBtn.title = `${active ? "Exit fullscreen" : "Toggle fullscreen"} (F / Ctrl/Cmd+F)`;
     },
+    /** Toggles the update-available red dot on the settings button (PT-5) —
+     *  a CSS state class; the SVG icon itself is never modified. */
+    setUpdateBadge(on) {
+      if (!settingsBtn) return;
+      settingsBtn.classList.toggle("has-update", Boolean(on));
+    },
   };
 }

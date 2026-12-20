@@ -37,6 +37,34 @@ export const UPDATE_PHASES = Object.freeze({
   Installed: "installed",
 });
 
+/**
+ * Classifies a raw updater error message into a kind the UI can word around.
+ * The plugin surfaces flat strings (no error codes) — and it lumps every
+ * non-success endpoint response (404, 5xx, empty body) into its single
+ * "Could not fetch a valid release JSON" message, so 4xx-vs-5xx is not
+ * distinguishable from here without patching the plugin. Matching is
+ * best-effort by message content; unknown wording returns "unknown" and the
+ * UI shows its generic headline — the raw error always stays visible in the
+ * details toggle.
+ */
+export function classifyUpdateError(message) {
+  const m = String(message ?? "");
+  if (!m) return "unknown";
+  // The plugin's missing-feed signal (404 / non-success status / empty body).
+  if (/Could not fetch a valid release JSON/i.test(m)) return "noFeed";
+  // Signature verification (install path) — tamper or corruption.
+  if (/minisign|signature/i.test(m)) return "signature";
+  // Network-level failures: DNS, refused, timeout, TLS, proxy, offline.
+  if (/error sending request|connection|dns|timed?\s?out|network|proxy|tls|certificate|offline/i.test(m)) return "network";
+  // The endpoint answered, but the body was not a valid manifest.
+  if (/expected value|invalid type|missing field|deserialize|EOF while parsing|trailing characters/i.test(m)) return "malformed";
+  // The manifest exists but has no entry for this installation.
+  if (/was not found in the response|fallback platforms/i.test(m)) return "noTarget";
+  // Misconfiguration (a dev-build edge).
+  if (/does not have any endpoints/i.test(m)) return "config";
+  return "unknown";
+}
+
 /** Milliseconds between automatic checks for an interval value; `null` = never ("off" and anything unknown). */
 export function intervalMs(interval) {
   if (interval === "daily") return DAY_MS;
@@ -97,12 +125,24 @@ export function createUpdateService({
     kind: null,
     supportsInPlaceUpdate: false,
     requiresAdminPrompt: false,
+    /** Epoch ms of the last successful check — seeded from the settings at
+     *  start, then updated on every successful check. The Updates pane shows
+     *  it; it is persisted into the settings via `onLastCheckPersist`. */
+    lastCheckAt: null,
     /** Plain update data when available: { version, notes, date }. */
     update: null,
     /** { downloadedBytes, totalBytes } while downloading. */
     progress: null,
     /** Error message when the phase is "failed". */
     error: null,
+    /** Which operation failed: "check" or "install" (null otherwise) — the
+     *  UI words the failure accordingly. */
+    failedAction: null,
+    /** The classified failure kind (see `classifyUpdateError`): "noFeed",
+     *  "network", "signature", "malformed", "noTarget", "config" or
+     *  "unknown" — the UI picks the friendly headline per kind; the raw
+     *  message stays available in `error` (details toggle). */
+    errorKind: null,
   };
   // The plugin's Update object (carries downloadAndInstall) — kept out of
   // `state` so the state stays plain serializable data for the UI.
@@ -130,14 +170,17 @@ export function createUpdateService({
     try {
       info = await installationInfoImpl();
     } catch (err) {
-      setState({ phase: UPDATE_PHASES.Failed, error: errorMessage(err) });
+      const message = errorMessage(err);
+      setState({ phase: UPDATE_PHASES.Failed, error: message, errorKind: classifyUpdateError(message), failedAction: "check" });
       return;
     }
     const supported = Boolean(info?.supportsInPlaceUpdate);
+    const seededLastCheck = Number(settings().lastUpdateCheckAt);
     setState({
       kind: info?.kind ?? null,
       supportsInPlaceUpdate: supported,
       requiresAdminPrompt: Boolean(info?.requiresAdminPrompt),
+      lastCheckAt: Number.isFinite(seededLastCheck) && seededLastCheck > 0 ? seededLastCheck : null,
       phase: supported ? UPDATE_PHASES.Idle : UPDATE_PHASES.Unsupported,
     });
     if (supported) await maybeCheck();
@@ -173,6 +216,7 @@ export function createUpdateService({
     try {
       const update = await checkImpl();
       currentUpdate = update ?? null;
+      const checkedAt = Date.now();
       if (update) {
         setState({
           phase: UPDATE_PHASES.Available,
@@ -181,15 +225,24 @@ export function createUpdateService({
             notes: update.body ?? "",
             date: update.date ?? null,
           },
+          lastCheckAt: checkedAt,
+          failedAction: null,
+          errorKind: null,
           error: null,
         });
       } else {
-        setState({ phase: UPDATE_PHASES.UpToDate, update: null, error: null });
+        setState({ phase: UPDATE_PHASES.UpToDate, update: null, lastCheckAt: checkedAt, failedAction: null, errorKind: null, error: null });
       }
-      if (onLastCheckPersist) onLastCheckPersist(Date.now());
+      if (onLastCheckPersist) onLastCheckPersist(checkedAt);
     } catch (err) {
       currentUpdate = null;
-      setState({ phase: UPDATE_PHASES.Failed, error: errorMessage(err) });
+      const message = errorMessage(err);
+      setState({
+        phase: UPDATE_PHASES.Failed,
+        error: message,
+        errorKind: classifyUpdateError(message),
+        failedAction: "check",
+      });
     }
   }
 
@@ -233,7 +286,14 @@ export function createUpdateService({
         await relaunchImpl();
       }
     } catch (err) {
-      setState({ phase: UPDATE_PHASES.Failed, progress: null, error: errorMessage(err) });
+      const message = errorMessage(err);
+      setState({
+        phase: UPDATE_PHASES.Failed,
+        progress: null,
+        error: message,
+        errorKind: classifyUpdateError(message),
+        failedAction: "install",
+      });
     }
   }
 

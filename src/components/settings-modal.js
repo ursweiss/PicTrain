@@ -1,5 +1,6 @@
 // Settings modal: a tabbed preferences window (General / Viewer / Slideshow /
-// File & Folder / Cache / Shortcuts / About) with Apply / Cancel / OK footer.
+// File & Folder / Cache / Shortcuts / Updates / About) with Apply / Cancel / OK
+// footer.
 //
 // - Light/dark themed (follows the app theme via CSS variables) with the
 //   highlight color as accent.
@@ -13,7 +14,7 @@
 
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
 import { icon } from "../icons.js";
-import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
+import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, UPDATE_CHECK_INTERVALS, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
 // The About tab reuses the landing hero (the app-icon brand art, light + dark
 // variants — exactly one shows per theme via CSS, like the landing screen).
 import heroLightMarkup from "../assets/icons/landing-hero-light.svg?raw";
@@ -29,6 +30,7 @@ const TABS = [
   { id: "files", label: "File & Folder" },
   { id: "cache", label: "Cache" },
   { id: "shortcuts", label: "Shortcuts" },
+  { id: "updates", label: "Updates" },
   { id: "about", label: "About" },
 ];
 
@@ -54,6 +56,227 @@ export function aboutMarkup() {
       ${ABOUT_LINKS.map((l) => `<a class="settings-about-link" href="${l.url}" data-link="${l.id}" rel="noopener noreferrer">${icon(l.icon)}<span>${l.label}</span></a>`).join("")}
     </nav>
     <a class="settings-about-license" href="${ABOUT_LICENSE_URL}" data-link="license" rel="noopener noreferrer">Licensed under Apache-2.0</a>`;
+}
+
+// --- Updates tab (PT-5) ------------------------------------------------------
+
+/** Human-readable installation-type labels for the Updates pane — the backend
+ *  detection command's `kind` values (src-tauri/src/update_support.rs). */
+export const UPDATE_KIND_LABELS = Object.freeze({
+  appimage: "AppImage",
+  deb: "Debian package (.deb)",
+  rpm: "RPM package (.rpm)",
+  windows: "Windows installer",
+  macosUnsigned: "macOS app (unsigned build)",
+  packageManaged: "Package manager (system install)",
+  dev: "Development build",
+});
+
+/** The releases page the "release notes" link opens — the updater manifest
+ *  carries no notes (tauri-action leaves `notes` empty), so the pane links
+ *  the release page instead. GitHub is within the opener capability scope. */
+export const UPDATE_RELEASES_URL = `${ABOUT_REPO_URL}/releases`;
+
+/**
+ * Whether the Update action is allowed for the current state. macOS installs
+ * are gated behind the D2 acknowledgment (the update service enforces it too
+ * — this is the UI mirror). Returns `{ canInstall, gated }`; `gated` explains
+ * a disabled button.
+ */
+export function updateActionState(update, settings) {
+  if (!update || update.phase !== "available" || !update.supportsInPlaceUpdate) {
+    return { canInstall: false, gated: "" };
+  }
+  if (update.kind === "macosUnsigned" && !settings?.macosUpdatesAcknowledged) {
+    return { canInstall: false, gated: "Acknowledge the macOS security warning first" };
+  }
+  return { canInstall: true, gated: "" };
+}
+
+/** Formats the last-check timestamp (epoch ms) for the status line. */
+export function formatLastCheck(epochMs) {
+  const n = Number(epochMs);
+  if (!Number.isFinite(n) || n <= 0) return "never";
+  return new Date(n).toLocaleString();
+}
+
+/**
+ * The General-tab update banner (pure, testable): empty string unless an
+ * in-place update is available. D5 — indicator only, inside settings;
+ * unsupported installs get their note in the Updates pane instead.
+ */
+export function updateBannerMarkup(update, settings) {
+  if (!update || update.phase !== "available" || !update.supportsInPlaceUpdate) return "";
+  const action = updateActionState(update, settings);
+  const version = update.update?.version ?? "";
+  return `
+      <div class="settings-update-banner" role="status">
+        <span class="settings-update-banner-text">PicTrain ${version} is available.</span>
+        <button type="button" class="settings-update-btn settings-update-banner-action" ${action.canInstall ? "" : "disabled"} title="${action.gated || "Download and install the update"}">Update</button>
+      </div>`;
+}
+
+/**
+ * The Updates pane markup for a state (pure, testable). `settings` is the
+ * modal's local copy (interval radios + the macOS ack mirror), `update` the
+ * update-service state (or null when unavailable).
+ *
+ * Unsupported installations (D4) get a note only — no interval, no check
+ * button, no update button. Everything else renders the full pane.
+ */
+export function updatesPaneMarkup(settings, update) {
+  const kindLabel = update?.kind ? (UPDATE_KIND_LABELS[update.kind] ?? update.kind) : "—";
+  const installedLine = `<p class="settings-idle-hint">Installed as: ${kindLabel}</p>`;
+
+  // Note-only layouts (D4 + not-loaded-yet) — same standard fieldset box as
+  // every other setting, so the pane looks consistent in every state.
+  if (!update) {
+    return `
+      <h3 class="settings-group-title">Update</h3>
+      <fieldset class="settings-field">
+        <legend class="settings-label">Update status</legend>
+        <p class="settings-idle-hint">Update information is unavailable.</p>
+        ${installedLine}
+      </fieldset>`;
+  }
+  if (update.phase === "unsupported") {
+    const note =
+      update.kind === "dev"
+        ? "Development build — the updater is disabled."
+        : "Updates for this installation are managed by your package manager (e.g. your AUR helper).";
+    return `
+      <h3 class="settings-group-title">Update</h3>
+      <fieldset class="settings-field">
+        <legend class="settings-label">Update status</legend>
+        <p class="settings-idle-hint">${note}</p>
+        ${installedLine}
+      </fieldset>`;
+  }
+  if (update.phase === "idle" && !update.supportsInPlaceUpdate) {
+    return `
+      <h3 class="settings-group-title">Update</h3>
+      <fieldset class="settings-field">
+        <legend class="settings-label">Update status</legend>
+        <p class="settings-idle-hint">Loading update information…</p>
+        ${installedLine}
+      </fieldset>`;
+  }
+
+  // Full pane — the status block per phase.
+  let status = "";
+  let actionBlock = "";
+  switch (update.phase) {
+    case "checking":
+      status = `<p class="settings-update-status">Checking for updates…</p>`;
+      break;
+    case "upToDate":
+      status = `<p class="settings-update-status">PicTrain ${pkg.version} is up to date.</p>`;
+      break;
+    case "available": {
+      const version = update.update?.version ?? "";
+      const action = updateActionState(update, settings);
+      status = `
+        <p class="settings-update-status">PicTrain ${version} is available.</p>
+        <a href="${UPDATE_RELEASES_URL}" data-link="release-notes" class="settings-update-notes">View release notes</a>`;
+      if (update.requiresAdminPrompt) {
+        status += `<p class="settings-idle-hint">Installs with administrator rights — a system password prompt appears.</p>`;
+      }
+      if (update.kind === "macosUnsigned") {
+        const acked = Boolean(settings?.macosUpdatesAcknowledged);
+        status += `
+        <div class="settings-update-macos-warning" role="alert">
+          <p class="settings-update-macos-warning-title">Unsigned macOS build — read before updating</p>
+          <p>The updated app may not start automatically: macOS can block it until you approve it once in <strong>System Settings → Privacy &amp; Security → "Open Anyway"</strong>. The update itself is signature-verified and failure-safe — the previous app is restored if anything goes wrong.</p>
+          <label class="settings-checkbox"><input type="checkbox" class="settings-update-macos-ack" ${acked ? "checked" : ""} /> <span>I understand — allow macOS updates</span></label>
+        </div>`;
+      }
+      actionBlock = `
+        <button type="button" class="settings-update-btn settings-update-install" ${action.canInstall ? "" : "disabled"} title="${action.gated || "Download and install the update"}">Update to ${version}</button>`;
+      break;
+    }
+    case "downloading": {
+      const downloaded = Number(update.progress?.downloadedBytes) || 0;
+      const total = Number(update.progress?.totalBytes) || 0;
+      const pct = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : null;
+      status = `
+        <p class="settings-update-status">Downloading update…</p>
+        <div class="settings-update-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct ?? 0}">
+          <div class="settings-update-progress-fill" style="width: ${pct ?? 0}%"></div>
+        </div>
+        <p class="settings-idle-hint">${pct !== null ? `${pct}% — ` : ""}${formatCacheBytes(downloaded)}${total > 0 ? ` of ${formatCacheBytes(total)}` : ""}</p>`;
+      break;
+    }
+    case "installed":
+      status = `<p class="settings-update-status">Update installed — the app will restart.</p>`;
+      break;
+    case "failed": {
+      // Friendly headline + hint per error kind; the raw error always stays
+      // one click away in the details toggle (support-ready, and honest
+      // about what the plugin actually returned). Red styling only for the
+      // genuinely serious cases: install failures and signature rejections.
+      const headlines = {
+        noFeed: "No update feed published yet.",
+        network: "Network problem — the update server couldn't be reached.",
+        signature: "The update was rejected — its signature didn't verify.",
+        malformed: "The update server returned an unreadable response.",
+        noTarget: "The feed doesn't offer an update for this installation.",
+        config: "The updater is misconfigured (no endpoint set).",
+      };
+      const hints = {
+        noFeed: "The update feed appears at the stable release channel once the first update-enabled version ships — until then, update checks cannot succeed. This is expected; your installation is unaffected.",
+        network: "Check your connection or proxy settings and try again — this is usually transient.",
+        signature: "The downloaded file was modified or corrupted. Nothing was installed; official releases verify cleanly.",
+        malformed: "The response could not be parsed as an update manifest. Try again later.",
+        noTarget: "No matching bundle exists in the feed for this platform/installation type.",
+        config: "This build has no update endpoint configured.",
+      };
+      let headline = headlines[update.errorKind];
+      const hint = hints[update.errorKind];
+      if (!headline) {
+        headline = update.failedAction === "install" ? "Update failed." : "Couldn't check for updates.";
+      }
+      const serious = update.failedAction === "install" || update.errorKind === "signature";
+      status = `
+        <p class="settings-update-status${serious ? " settings-update-error" : ""}" role="alert">${headline}</p>
+        ${hint ? `<p class="settings-idle-hint">${hint}</p>` : ""}
+        <details class="settings-update-details">
+          <summary>Error details</summary>
+          <p class="settings-idle-hint">Action: ${update.failedAction === "install" ? "install" : "check"}</p>
+          <div class="settings-update-error-wrap">
+            <pre class="settings-update-error-raw">${escapeHtml(update.error ?? "unknown error")}</pre>
+            <button type="button" class="settings-update-copy" title="Copy error to clipboard" aria-label="Copy error to clipboard">${icon("copy")}</button>
+          </div>
+        </details>`;
+      break;
+    }
+    default: // idle (supported) — not checked yet, or the next check is not due
+      status = `<p class="settings-update-status">${
+        update.lastCheckAt ? `Last check: ${formatLastCheck(update.lastCheckAt)}.` : "No check run yet."
+      }</p>`;
+      break;
+  }
+
+  const interval = UPDATE_CHECK_INTERVALS.some((i) => i.value === settings?.updateCheckInterval)
+    ? settings.updateCheckInterval
+    : DEFAULT_SETTINGS.updateCheckInterval;
+
+  return `
+      <h3 class="settings-group-title">Update</h3>
+      <fieldset class="settings-field">
+        <legend class="settings-label">Update status</legend>
+        ${status}
+        ${actionBlock}
+        ${installedLine}
+      </fieldset>
+      <h3 class="settings-group-title">Automatic checks</h3>
+      <fieldset class="settings-field">
+        <legend class="settings-label">Check for updates automatically</legend>
+        ${UPDATE_CHECK_INTERVALS.map(
+          (i) =>
+            `<label class="settings-radio"><input type="radio" name="updateCheckInterval" value="${i.value}" ${interval === i.value ? "checked" : ""} /> ${i.label}</label>`,
+        ).join("")}
+      </fieldset>
+      <button type="button" class="settings-update-btn settings-update-check" ${update.phase === "checking" || update.phase === "downloading" ? "disabled" : ""}>Check for updates</button>`;
 }
 
 const TRANSITIONS = SLIDESHOW_TRANSITIONS;
@@ -150,6 +373,45 @@ function clampPanStep(value, fallback) {
   return Math.min(Math.floor(n), PAN_STEP_MAX);
 }
 
+/** Escapes text for safe HTML interpolation — the raw update error is
+ *  uncontrolled content (worst case: a server-controlled string) and must
+ *  never become markup. */
+function escapeHtml(text) {
+  return String(text)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+/** Copies text to the clipboard — the webview's async Clipboard API when
+ *  available, the legacy execCommand path otherwise. Returns whether the
+ *  copy succeeded (the UI surfaces a failure; it never stays silent). */
+async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the legacy path
+  }
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "absolute";
+    area.style.left = "-9999px";
+    document.body.appendChild(area);
+    area.select();
+    const ok = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
+    area.remove();
+    return Boolean(ok);
+  } catch {
+    return false;
+  }
+}
+
 /** Steps a pan step by `delta` (whole pixels), clamped to the supported bounds — staying at an edge is valid. */
 function stepPanStep(value, delta) {
   const n = Number(value);
@@ -190,6 +452,7 @@ function modalMarkup(state) {
         </nav>
         <div class="settings-content">
         <section class="settings-pane active" data-pane="general" role="tabpanel">
+          <div data-role="update-banner" hidden></div>
           <fieldset class="settings-field">
             <legend class="settings-label">Theme</legend>
             <label class="settings-radio"><input type="radio" name="theme" value="system" ${theme === "system" ? "checked" : ""} /> System</label>
@@ -347,6 +610,10 @@ function modalMarkup(state) {
           <div class="settings-conflicts" role="alert" hidden></div>
           <button type="button" class="settings-reset-all">Reset all to defaults</button>
         </section>
+        <section class="settings-pane" data-pane="updates" role="tabpanel" hidden>
+          <!-- Rendered by renderUpdatesPane from the live update-service
+               state (PT-5) — see the pure updatesPaneMarkup helper. -->
+        </section>
         <section class="settings-pane settings-about" data-pane="about" role="tabpanel" hidden>
           ${aboutMarkup()}
         </section>
@@ -439,9 +706,14 @@ function shortcutsMarkup(state) {
  *
  * Returns `{ destroy(), getSettings(), getShortcuts() }`.
  */
-export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal } = {}) {
+export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal, updater } = {}) {
   if (!root) throw new Error("Missing settings modal root element");
   const options = { fetchCacheInfo, onClearCache, onOpenExternal };
+  // Update-service bridge (PT-5): { getState, check, install, acknowledge }.
+  // Null in unit-test / non-Tauri contexts — the pane then shows its
+  // "unavailable" note and the banner stays hidden.
+  const getUpdateState =
+    updater && typeof updater.getState === "function" ? () => updater.getState() : () => null;
 
   const state = {
     settings: cloneSettings(settings),
@@ -504,6 +776,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       restoreWindowSizePosition: state.settings.restoreWindowSizePosition,
       hideOverlayAfterSeconds: state.settings.hideOverlayAfterSeconds,
       holdOverlayWhileHovered: state.settings.holdOverlayWhileHovered,
+      updateCheckInterval: state.settings.updateCheckInterval,
       slideshow: { ...state.settings.slideshow },
       folderHandling: { ...state.settings.folderHandling },
       cachePolicy: cloneCachePolicy(state.settings.cachePolicy),
@@ -520,7 +793,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function isDirty() {
     const cur = snapshotSettings();
-    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "mouseWheelModifier", "zoomAnchor", "panStepSmall", "panStepLarge", "restoreWindowSizePosition", "hideOverlayAfterSeconds", "holdOverlayWhileHovered"]) {
+    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "mouseWheelModifier", "zoomAnchor", "panStepSmall", "panStepLarge", "restoreWindowSizePosition", "hideOverlayAfterSeconds", "holdOverlayWhileHovered", "updateCheckInterval"]) {
       if (cur[key] !== initialSettings[key]) return true;
     }
     if (JSON.stringify(cur.slideshow) !== JSON.stringify(initialSettings.slideshow)) return true;
@@ -552,6 +825,80 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   for (const tab of tabs) {
     tab.addEventListener("click", () => setActiveTab(tab.dataset.tab));
   }
+
+  // --- Update service (PT-5) -------------------------------------------------
+  // The General banner + Updates pane render from the live update-service
+  // state; `refreshUpdates()` re-renders both when the state changes (main.js
+  // calls it while the modal is open). The interval radio is a modal-local
+  // edit (Apply/OK persists it); check / install / acknowledge act
+  // immediately through the bridge — the macOS ack is persisted at once, so
+  // Cancel must never undo it (and it stays out of the dirty tracking).
+  const bannerSlot = root.querySelector('[data-role="update-banner"]');
+  const updatesPane = root.querySelector('[data-pane="updates"]');
+
+  function renderUpdateBanner() {
+    if (!bannerSlot) return;
+    const html = updateBannerMarkup(getUpdateState(), state.settings);
+    bannerSlot.innerHTML = html;
+    bannerSlot.hidden = !html;
+    const btn = bannerSlot.querySelector(".settings-update-banner-action");
+    if (btn) btn.addEventListener("click", () => updater?.install?.());
+  }
+
+  function renderUpdatesPane() {
+    if (!updatesPane) return;
+    updatesPane.innerHTML = updatesPaneMarkup(state.settings, getUpdateState());
+    for (const radio of updatesPane.querySelectorAll('input[name="updateCheckInterval"]')) {
+      radio.addEventListener("change", () => {
+        state.settings.updateCheckInterval = radio.value;
+      });
+    }
+    const checkBtn = updatesPane.querySelector(".settings-update-check");
+    if (checkBtn) checkBtn.addEventListener("click", () => updater?.check?.());
+    const installBtn = updatesPane.querySelector(".settings-update-install");
+    if (installBtn) installBtn.addEventListener("click", () => updater?.install?.());
+    const ackBox = updatesPane.querySelector(".settings-update-macos-ack");
+    if (ackBox) {
+      ackBox.addEventListener("change", () => {
+        state.settings.macosUpdatesAcknowledged = ackBox.checked;
+        updater?.acknowledge?.(ackBox.checked);
+        // Re-render both: the pane's Update button unlocks (or re-locks) with
+        // the acknowledgment, and the banner's gating stays in sync.
+        renderUpdatesPane();
+        renderUpdateBanner();
+      });
+    }
+    const notesLink = updatesPane.querySelector('[data-link="release-notes"]');
+    if (notesLink) {
+      notesLink.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (options.onOpenExternal) options.onOpenExternal(notesLink.href);
+      });
+    }
+    // Copy button in the expanded details — the raw error one click away
+    // from the clipboard (support-friendly). Micro-feedback swaps the glyph
+    // briefly; a failure is surfaced the same way (no silent failures).
+    const copyBtn = updatesPane.querySelector(".settings-update-copy");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        const raw = getUpdateState()?.error ?? "unknown error";
+        const ok = await copyTextToClipboard(raw);
+        copyBtn.innerHTML = icon(ok ? "check" : "close");
+        copyBtn.title = ok ? "Copied" : "Copy failed";
+        setTimeout(() => {
+          copyBtn.innerHTML = icon("copy");
+          copyBtn.title = "Copy error to clipboard";
+        }, 1500);
+      });
+    }
+  }
+
+  function refreshUpdates() {
+    renderUpdateBanner();
+    renderUpdatesPane();
+  }
+
+  refreshUpdates();
 
   // --- General tab ----------------------------------------------------------
   const colorInput = root.querySelector(".settings-color");
@@ -1354,5 +1701,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     getSettings,
     getShortcuts,
     setActiveTab,
+    /** Re-renders the update banner + Updates pane from the live state (PT-5). */
+    refreshUpdates,
   };
 }

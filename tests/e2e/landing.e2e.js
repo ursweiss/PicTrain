@@ -37,6 +37,14 @@ describe("PicTrain landing screen (E2E)", () => {
     expect(actions?.aboveDivider).toBe(true);
   });
 
+  it("shows no update badge on the landing settings button", async () => {
+    // PT-5: the E2E binary is a build-tree release (not a real installation) —
+    // the backend detection marks it package-managed, so no update is ever
+    // offered and the badge must stay away.
+    const badge = await browser.execute(() => Boolean(document.querySelector(".landing-settings.has-update")));
+    expect(badge).toBe(false);
+  });
+
   it("renders the fullscreen button with a state-reflecting icon", async () => {
     // The toggle itself is unit-tested — the E2E asserts the button renders
     // with the right icon/aria state for the current window state (and

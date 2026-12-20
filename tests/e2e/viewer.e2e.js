@@ -418,6 +418,46 @@ describe("PicTrain viewer (E2E)", () => {
     const closed = await browser.execute(() => !document.querySelector(".settings-modal"));
     expect(closed).toBe(true);
   });
+
+  it("renders the Updates tab and no update badge (render-only)", async () => {
+    // PT-5: the modal carries the Updates tab; the E2E binary is a build-tree
+    // release (not a real installation), so the detection marks it
+    // package-managed — the pane shows the managed note (D4), no badge.
+    await browser.execute(() => {
+      document.querySelector(".viewer-settings")?.click();
+    });
+    await browser.pause(300);
+
+    const state = await browser.execute(() => {
+      const modal = document.querySelector(".settings-modal");
+      if (!modal) return { open: false };
+      const tabs = [...modal.querySelectorAll(".settings-tab")].map((t) => t.dataset.tab);
+      modal.querySelector('.settings-tab[data-tab="updates"]')?.click();
+      const pane = modal.querySelector('.settings-pane[data-pane="updates"]');
+      return {
+        open: true,
+        hasUpdatesTab: tabs.includes("updates"),
+        updatesAfterShortcuts: tabs.indexOf("updates") === tabs.indexOf("shortcuts") + 1,
+        paneText: pane ? pane.textContent : "",
+        badgeOnSettingsBtn: Boolean(document.querySelector(".viewer-settings.has-update")),
+      };
+    });
+
+    expect(state.open).toBe(true);
+    expect(state.hasUpdatesTab).toBe(true);
+    expect(state.updatesAfterShortcuts).toBe(true);
+    // Build-tree binary → the package-manager note (D4: note only).
+    expect(state.paneText).toContain("package manager");
+    expect(state.badgeOnSettingsBtn).toBe(false);
+
+    // Close via Cancel — no persistence.
+    await browser.execute(() => {
+      document.querySelector('.settings-modal-footer [data-action="cancel"]')?.click();
+    });
+    await browser.pause(300);
+    const closed = await browser.execute(() => !document.querySelector(".settings-modal"));
+    expect(closed).toBe(true);
+  });
 });
 
 describe("REPRO zoom keys", () => {
