@@ -150,12 +150,9 @@ The landing screen hero is the app-icon composition (tilted photo sliding along 
 two monochrome theme variants — `src/assets/icons/landing-hero-dark.svg` and
 `landing-hero-light.svg` — both imported directly into
 `src/components/landing.js` (not registered in `icons.js`, like the app icon)
-because they are fixed art, not currentColor UI icons. Each variant is drawn in exactly two shades of grey: structural
-elements (photo frame, rail + sleepers, motion dashes) in a mid-grey that contrasts the theme background, and the photo
-silhouette (mountains + sun) knocked out to exactly match that same background color — no rounded square tile, no honey
-fill: only the white part of the original icon. Both variants are always rendered; CSS shows exactly one per theme
-(dark shown by default, `html[data-theme="light"]` swaps it — the same light/dark resolution as the theme variables).
-Size lives in `style.css`, never in the SVG files; no drop shadow (flat).
+because they are fixed art, not currentColor UI icons. The monochrome
+two-shade rule, the background-knockout sync and the per-theme display rules
+are documented in the [style guide](style-guide.md) (§9.4).
 
 ## IPC surface
 
