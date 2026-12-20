@@ -643,8 +643,35 @@ describe("createViewer", () => {
     expect(homeBtn).toBeTruthy();
     expect(homeBtn.innerHTML).toContain('data-icon="home"');
     expect(homeBtn.getAttribute("aria-label")).toBe("Unload images");
-    expect(homeBtn.title).toBe("Unload images (Ctrl/Cmd+Backspace)");
+    expect(homeBtn.title).toBe("Unload images (Ctrl+Backspace)");
     viewer.destroy();
+  });
+
+  it("names the primary modifier in the button tooltips per platform (PT-38)", () => {
+    // Default (no platform): the non-macOS naming — Ctrl.
+    const plain = createViewer(root, { toUrl: (p) => `test://${p}` });
+    expect(root.querySelector(".viewer-home").title).toBe("Unload images (Ctrl+Backspace)");
+    expect(root.querySelector(".viewer-zoom-in").getAttribute("title")).toBe("Zoom in (+ / Ctrl+=)");
+    expect(root.querySelector(".viewer-zoom-out").getAttribute("title")).toBe("Zoom out (- / Ctrl+-)");
+    expect(root.querySelector(".viewer-settings").getAttribute("title")).toBe("Settings (Ctrl+,)");
+    expect(root.querySelector(".viewer-fullscreen").getAttribute("title")).toBe("Toggle fullscreen (F / Ctrl+F)");
+    plain.destroy();
+
+    document.body.innerHTML = '<div id="app"></div>';
+    root = document.getElementById("app");
+    // macOS: Cmd — including the fullscreen button in both states.
+    const mac = createViewer(root, { toUrl: (p) => `test://${p}`, platform: "macos" });
+    expect(root.querySelector(".viewer-home").title).toBe("Unload images (Cmd+Backspace)");
+    expect(root.querySelector(".viewer-zoom-in").getAttribute("title")).toBe("Zoom in (+ / Cmd+=)");
+    expect(root.querySelector(".viewer-settings").getAttribute("title")).toBe("Settings (Cmd+,)");
+    expect(root.querySelector(".viewer-fullscreen").getAttribute("title")).toBe("Toggle fullscreen (F / Cmd+F)");
+    mac.destroy();
+
+    document.body.innerHTML = '<div id="app"></div>';
+    root = document.getElementById("app");
+    const macFull = createViewer(root, { toUrl: (p) => `test://${p}`, platform: "macos", fullscreen: true });
+    expect(root.querySelector(".viewer-fullscreen").getAttribute("title")).toBe("Exit fullscreen (F / Cmd+F)");
+    macFull.destroy();
   });
 
   it("wires the home button to onUnload", () => {

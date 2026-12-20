@@ -14,6 +14,9 @@
 
 import appIconMarkup from "../assets/icons/app-icon.svg?raw";
 import { icon } from "../icons.js";
+// PT-38: modifier-key naming in the close-button tooltip (Cmd on macOS,
+// Ctrl elsewhere).
+import { primaryModifierName } from "../platform.js";
 
 export const TITLEBAR_CLASS = "titlebar";
 const BRAND_CLASS = "titlebar-brand";
@@ -24,14 +27,17 @@ const CLOSE_CLASS = "titlebar-close";
 export const FULLSCREEN_CLASS = "window-fullscreen";
 
 /** Markup for the title bar (pure, testable). The maximize button starts in
- * "maximize" state; `createTitlebar` updates it to the live window state. */
-export function titlebarMarkup() {
+ * "maximize" state; `createTitlebar` updates it to the live window state.
+ * `platform` (PT-38) names the primary modifier in the close tooltip — Cmd on
+ * macOS, Ctrl elsewhere. */
+export function titlebarMarkup(platform) {
+  const mod = primaryModifierName(platform);
   return `
     <div class="${BRAND_CLASS}"><span class="titlebar-icon" aria-hidden="true">${appIconMarkup}</span><span class="titlebar-name">PicTrain</span></div>
     <div class="${CONTROLS_CLASS}" role="group" aria-label="Window controls">
       <button class="titlebar-btn ${MINIMIZE_CLASS}" type="button" aria-label="Minimize window" title="Minimize">${icon("minus")}</button>
       <button class="titlebar-btn ${MAXIMIZE_CLASS}" type="button" aria-label="Maximize window" title="Maximize">${icon("window-maximize")}</button>
-      <button class="titlebar-btn ${CLOSE_CLASS}" type="button" aria-label="Close window" title="Close (Ctrl/Cmd+Q)">${icon("close")}</button>
+      <button class="titlebar-btn ${CLOSE_CLASS}" type="button" aria-label="Close window" title="Close (${mod}+Q)">${icon("close")}</button>
     </div>`;
 }
 
@@ -50,16 +56,19 @@ function isButtonTarget(event) {
  * - `onDragStart`: called on mousedown over the drag region (not on buttons) —
  *   starts a native window drag. Drag must never start from a button or a text
  *   selection: it is guarded by `isButtonTarget`.
+ * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ *   close-button tooltip names the primary modifier accordingly (Cmd on macOS,
+ *   Ctrl elsewhere). Omit for the non-macOS naming.
  *
  * Returns an API: `setFullscreen(on)` hides/shows the bar and toggles the
  * `window-fullscreen` class on #shell, and `setMaximized(on)` swaps the
  * maximize/restore icon and aria state. `destroy()` removes listeners and the bar.
  */
-export function createTitlebar(shell, { onMinimize, onToggleMaximize, onClose, onDragStart } = {}) {
+export function createTitlebar(shell, { onMinimize, onToggleMaximize, onClose, onDragStart, platform } = {}) {
   if (!shell) throw new Error("Missing #shell element");
   const bar = shell.querySelector(`.${TITLEBAR_CLASS}`);
   if (!bar) throw new Error(`Missing .${TITLEBAR_CLASS} element inside shell`);
-  bar.innerHTML = titlebarMarkup();
+  bar.innerHTML = titlebarMarkup(platform);
 
   const minBtn = bar.querySelector(`.${MINIMIZE_CLASS}`);
   const maxBtn = bar.querySelector(`.${MAXIMIZE_CLASS}`);

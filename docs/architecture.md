@@ -40,10 +40,10 @@ components/      DOM components:       window_state.rs  window state save/load
 ```
 
 **Pure logic stays free of Tauri/I/O** so it can be unit-tested without a
-webview: `state.js`, `settings.js`, `shortcuts.js`, `slideshow.js` (frontend);
-`image_list.rs`, `settings.rs`, `slideshow.rs`, `thumbnails.rs`,
-`thumb_worker.rs`, `cache_policy.rs`, `heic.rs`, `full_images.rs`,
-`window_state.rs` (backend). DOM/Tauri-touching code lives in
+webview: `state.js`, `settings.js`, `shortcuts.js`, `slideshow.js`,
+`platform.js` (frontend); `image_list.rs`, `settings.rs`, `slideshow.rs`,
+`thumbnails.rs`, `thumb_worker.rs`, `cache_policy.rs`, `heic.rs`,
+`full_images.rs`, `window_state.rs`, `platform.rs` (backend). DOM/Tauri-touching code lives in
 `main.js` and the `components/` modules (frontend) and in `commands/` (backend).
 `power.rs` (PT-33) follows the same split: its hold/release state machine is
 pure and unit-tested; the platform layer (D-Bus / Win32 / IOKit) is thin
@@ -72,7 +72,7 @@ renderCurrent()
 ```
 
 Navigation wraps around at both ends (`state.js`: `nextIndex` / `prevIndex`).
-Unloading the images (`Ctrl/Cmd+Backspace` or the home button) clears the list
+Unloading the images (`Ctrl+Backspace` — `Cmd+Backspace` on macOS — or the home button) clears the list
 (`createState([])`), stops the slideshow engine via `destroyViewer()` and
 renders the landing page — the same path as the initial launch.
 Appending a drop (or "Open" with append enabled) keeps the current index
@@ -171,6 +171,7 @@ modules. Cache cleanup and HEIC transcodes (PT-23) run their blocking work via `
 | `get_cache_info` | — → per-folder bytes + files | folder scan (cheap) |
 | `clear_cache` / `cleanup_cache` | optional `{ keepSources }` → bytes/files removed | file delete + folder scan |
 | `set_slideshow_inhibit` | `{ active }` → — | holds/releases the OS sleep/lock/screensaver inhibition while the slideshow plays — Linux D-Bus (ScreenSaver + login1), Windows `SetThreadExecutionState`, macOS IOKit assertions (PT-33) |
+| `get_platform` | — → `"macos" \| "linux" \| "windows"` | — (compile-time target constant) — the OS family for modifier-key naming and shortcut defaults (PT-38) |
 
 The frontend calls these through `@tauri-apps/api`'s `invoke`, wrapped in
 `try/catch` with a user-visible fallback (`showError()` in `main.js`).

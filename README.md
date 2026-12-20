@@ -74,7 +74,7 @@ vanilla-JS frontend — no frameworks, no TypeScript.
   shown). Note: on Wayland the window manager places the window, so the
   position is not restored — the size still is.
 - **Unload images** — a home button in the viewer's top-right corner (and the
-  `Ctrl/Cmd+Backspace` shortcut) throws away the current list and falls back to the
+  `Ctrl+Backspace` — `Cmd+Backspace` on macOS — shortcut) throws away the current list and falls back to the
   landing page.
 - **No browser context menu** — right-clicks are consumed app-wide (landing,
   viewer, settings) instead of opening the webview's default browser-style
@@ -203,22 +203,23 @@ shown with a `Num` prefix (e.g. `Num 1`):
 | Next image | `→`, `↓` |
 | First image | `Home` |
 | Last image | `End` |
-| Zoom in | `+`, `Ctrl/Cmd+=` |
-| Zoom out | `-`, `Ctrl/Cmd+-` |
+| Zoom in | `+`, `Ctrl+=` |
+| Zoom out | `-`, `Ctrl+-` |
 | Zoom fit | `0` |
 | Zoom to 100% | `9` |
-| Pan left / right / up / down (small step) | `Ctrl/Cmd+←`, `Ctrl/Cmd+→`, `Ctrl/Cmd+↑`, `Ctrl/Cmd+↓` |
+| Pan left / right / up / down (small step) | `Ctrl+←`, `Ctrl+→`, `Ctrl+↑`, `Ctrl+↓` |
 | Pan left / right / up / down (large step) | `Shift+←`, `Shift+→`, `Shift+↑`, `Shift+↓` |
-| Toggle fullscreen | `F`, `Ctrl/Cmd+F` |
-| Toggle slideshow | `S`, `Ctrl/Cmd+S`, `Space` |
-| Toggle thumbnails | `T`, `Ctrl/Cmd+T` |
-| Open / import files | `Ctrl/Cmd+O` |
-| Open / import folder | `Ctrl/Cmd+Shift+O` |
-| Settings | `Ctrl/Cmd+,` |
-| Unload images | `Ctrl/Cmd+Backspace` |
-| Quit | `Ctrl/Cmd+Q` |
+| Toggle fullscreen | `F`, `Ctrl+F` |
+| Toggle slideshow | `S`, `Ctrl+S`, `Space` |
+| Toggle thumbnails | `T`, `Ctrl+T` |
+| Open / import files | `Ctrl+O` |
+| Open / import folder | `Ctrl+Shift+O` |
+| Settings | `Ctrl+,` |
+| Unload images | `Ctrl+Backspace` |
+| Quit | `Ctrl+Q` |
 
-`Ctrl` means the primary modifier — Ctrl on Linux/Windows, Cmd on macOS.
+The table shows the Linux/Windows defaults (`Ctrl`). On macOS the defaults use
+`Cmd` instead — and Cmd and Ctrl are distinct, bindable keys there.
 Full details (binding format, caveats, slideshow-mode behavior):
 [docs/shortcuts.md](docs/shortcuts.md).
 

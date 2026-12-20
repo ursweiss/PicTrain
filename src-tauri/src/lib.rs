@@ -22,6 +22,9 @@ pub(crate) mod full_images;
 pub(crate) mod heic;
 #[cfg(test)]
 mod large_profile;
+// OS family detection for modifier-key naming and defaults (PT-38): pure
+// compile-time mapping behind the get_platform command.
+pub(crate) mod platform;
 // Sleep/lock/screensaver inhibition while the slideshow plays (PT-33): pure
 // hold/release state machine + cfg-gated platform implementations
 // (D-Bus on Linux, SetThreadExecutionState on Windows, IOKit assertions on
@@ -419,6 +422,7 @@ pub fn run() {
             commands::power::set_slideshow_inhibit,
             commands::update::update_installation_info,
             commands::locale::system_locale,
+            commands::platform::get_platform,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {

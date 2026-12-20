@@ -96,8 +96,11 @@ export const ZOOM_ANCHOR_MODES = Object.freeze(["mouse", "center"]);
  */
 export const HOLD_NAVIGATION_MODES = Object.freeze(["load", "skip"]);
 
-/** Modifier keys that can switch the wheel function to its opposite while held. */
-export const MOUSE_WHEEL_MODIFIERS = Object.freeze(["ctrl", "shift", "alt"]);
+/** Modifier keys that can switch the wheel function to its opposite while held.
+ *  The values are literal modifier keys (PT-38): `meta` is the Cmd key on
+ *  macOS (Super/Win elsewhere) — the settings UI offers it on macOS only, so
+ *  off macOS it is reachable only via a settings file copied from a Mac. */
+export const MOUSE_WHEEL_MODIFIERS = Object.freeze(["ctrl", "meta", "shift", "alt"]);
 
 /**
  * The selectable automatic update-check intervals, in radio order (PT-5).
@@ -329,8 +332,13 @@ export function themeButtonLabel(theme) {
  * field. Unknown or invalid values fall back to the defaults; a pan step pair
  * that is individually valid but violates small < large is repaired (the small
  * step is clamped below the kept large value).
+ *
+ * `platform` (PT-38: "macos" | "linux" | "windows", from the backend
+ * `get_platform` command) makes the shortcut defaults platform-aware — on
+ * macOS missing commands get the Cmd-form defaults, elsewhere the Ctrl-form
+ * ones. Omit it (or pass anything else) for the non-macOS behavior.
  */
-export function mergeSettings(partial = {}) {
+export function mergeSettings(partial = {}, platform) {
   const raw = partial && typeof partial === "object" ? partial : {};
   const slideshow = raw.slideshow && typeof raw.slideshow === "object" ? raw.slideshow : {};
   const folderHandling =
@@ -387,7 +395,7 @@ export function mergeSettings(partial = {}) {
       replace: asBoolean(folderHandling.replace, DEFAULT_SETTINGS.folderHandling.replace),
     },
     cachePolicy: asCachePolicy(raw.cachePolicy),
-    shortcuts: mergeShortcuts(raw.shortcuts),
+    shortcuts: mergeShortcuts(raw.shortcuts, platform),
     updateCheckInterval: asEnum(
       raw.updateCheckInterval,
       UPDATE_CHECK_INTERVAL_VALUES,

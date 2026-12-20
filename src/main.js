@@ -32,6 +32,8 @@ import { createSlideshow, intervalSecondsToMs } from "./slideshow.js";
 import { renderSettingsModal } from "./components/settings-modal.js";
 // PT-40: the OS locale tag for date/time formatting (Updates pane).
 import { loadSystemLocale } from "./locale.js";
+// PT-38: OS family for modifier-key naming and shortcut defaults.
+import { isPlatformTag } from "./platform.js";
 import { askExpandFolder, cancelExpandDialog, isExpandDialogOpen } from "./components/expand-dialog.js";
 import { findCommand, mergeShortcuts } from "./shortcuts.js";
 import { convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
@@ -121,6 +123,9 @@ let modalOpen = false;
 // PT-40: OS locale tag for date/time formatting — resolved once per session
 // at bootstrap (fire-and-forget), read by the settings modal when rendered.
 let systemLocaleTag = null;
+// PT-38: OS family ("macos" | "linux" | "windows"), resolved once at
+// bootstrap — the non-macOS default stands outside the Tauri webview.
+let platform = "linux";
 // In-app updates (PT-5): the service instance + its hourly due-check timer.
 let updateService = null;
 let updateTimer = null;
@@ -135,6 +140,20 @@ const appRoot = () => document.getElementById("app");
 
 async function invoke(name, args) {
   return tauriInvoke(name, args);
+}
+
+// PT-38: resolve the OS family once per session (the backend answers from its
+// compile-time target). Awaits before the first settings merge — the shortcut
+// defaults and modifier naming depend on it. Outside the Tauri webview (dev
+// server, unit tests) the invoke fails and the non-macOS default stands —
+// identical behavior to before PT-38.
+async function resolvePlatform() {
+  try {
+    const tag = await invoke("get_platform");
+    if (isPlatformTag(tag)) platform = tag;
+  } catch {
+    // Keep the default — non-Tauri contexts behave as before PT-38.
+  }
 }
 
 function showError(message) {
@@ -164,6 +183,7 @@ async function showViewer() {
     onToggleTheme: () => cycleTheme(),
     onUnload: () => unloadImages(),
     theme: settings.theme,
+    platform,
     fullscreen: await currentFullscreen(),
     transition: settings.slideshow.transition,
     zoomAnchor: settings.zoomAnchor,
@@ -316,6 +336,7 @@ function initTitlebar() {
   try {
     titlebarShell = shell;
     titlebar = createTitlebar(shell, {
+      platform,
       onDragStart: () => startWindowDrag().catch(() => {}),
       onMinimize: () => minimizeWindow().catch(() => {}),
       onToggleMaximize: () => toggleWindowMaximize().catch(() => {}),
@@ -368,6 +389,7 @@ async function showLanding() {
     onToggleTheme: () => cycleTheme(),
     onToggleFullscreen: () => toggleFullscreenAction(),
     theme: settings.theme,
+    platform,
     fullscreen: await currentFullscreen(),
   });
   applyUpdateBadge();
@@ -508,7 +530,7 @@ async function persistSlideshowSetting(key, value) {
   const merged = mergeSettings({
     ...settings,
     slideshow: { ...settings.slideshow, [key]: value },
-  });
+  }, platform);
   try {
     settings = await saveSettings(merged);
     if (slideshow) {
@@ -823,7 +845,7 @@ function onKeyDown(event) {
     }
   }
 
-  const commandId = findCommand(settings.shortcuts, event);
+  const commandId = findCommand(settings.shortcuts, event, platform);
   if (!commandId) return;
   if (VIEWER_ONLY_COMMANDS.has(commandId) && state.items.length === 0) return;
 
@@ -905,7 +927,7 @@ function handleHeldNavKey(commandId) {
 // bindings work too. A lost keyup (focus change mid-hold) is covered by the
 // window-blur chrome hide — and any stale deferred repeat fires at most once.
 function onKeyUp(event) {
-  const commandId = findCommand(settings.shortcuts, event);
+  const commandId = findCommand(settings.shortcuts, event, platform);
   const isNavKey = commandId === "prev" || commandId === "next";
   if (isNavKey && repeatNavTimer !== null) {
     clearTimeout(repeatNavTimer);
@@ -929,8 +951,11 @@ function oppositeWheelFunction(mode) {
 function isWheelModifierHeld(event, modifier) {
   if (modifier === "alt") return Boolean(event.altKey);
   if (modifier === "shift") return Boolean(event.shiftKey);
-  // "ctrl" — the primary modifier (Ctrl on Linux/Windows, Cmd on macOS).
-  return Boolean(event.ctrlKey || event.metaKey);
+  if (modifier === "meta") return Boolean(event.metaKey);
+  // "ctrl" — the literal Ctrl key (PT-38: modifier values are literal keys;
+  // the folded primary-modifier behavior is gone — macOS offers Cmd as its
+  // own wheel-modifier option).
+  return Boolean(event.ctrlKey);
 }
 
 // Resolves the direction of a wheel gesture — one image per click, held for
@@ -1002,7 +1027,7 @@ function handleWheel(event) {
  */
 async function cycleTheme() {
   const next = nextTheme(settings.theme);
-  const merged = mergeSettings({ ...settings, theme: next });
+  const merged = mergeSettings({ ...settings, theme: next }, platform);
   try {
     await saveSettings(merged);
     settings = merged;
@@ -1043,7 +1068,7 @@ function syncUpdateUi() {
 /** Persists one update-service setting immediately (macOS ack — an
  *  acceptance action, not a modal-local edit). */
 async function persistUpdateSetting(key, value) {
-  const merged = mergeSettings({ ...settings, [key]: value });
+  const merged = mergeSettings({ ...settings, [key]: value }, platform);
   try {
     settings = await saveSettings(merged);
     return true;
@@ -1057,7 +1082,7 @@ async function persistUpdateSetting(key, value) {
  *  itself succeeded; a persist failure only delays the next due check). */
 async function persistLastCheck(epochMs) {
   try {
-    settings = await saveSettings(mergeSettings({ ...settings, lastUpdateCheckAt: epochMs }));
+    settings = await saveSettings(mergeSettings({ ...settings, lastUpdateCheckAt: epochMs }, platform));
   } catch (err) {
     console.warn("update: could not persist last-check timestamp:", err instanceof Error ? err.message : String(err));
   }
@@ -1066,7 +1091,7 @@ async function persistLastCheck(epochMs) {
 // --- Settings modal ---------------------------------------------------------
 
 async function applyAndPersist(localSettings, localShortcuts) {
-  const merged = mergeSettings({ ...localSettings, shortcuts: localShortcuts });
+  const merged = mergeSettings({ ...localSettings, shortcuts: localShortcuts }, platform);
   try {
     await saveSettings(merged);
     settings = merged;
@@ -1141,6 +1166,7 @@ function openSettingsModal() {
   modal = renderSettingsModal(modalRoot, {
     settings,
     shortcuts: settings.shortcuts,
+    platform,
     onApply: async (localSettings, localShortcuts) => {
       await applyAndPersist(localSettings, localShortcuts);
     },
@@ -1264,6 +1290,10 @@ export async function bootstrap() {
     systemLocaleTag = tag;
   });
 
+  // PT-38: resolve the OS family before the first settings merge — the
+  // shortcut defaults and modifier-key naming depend on it.
+  await resolvePlatform();
+
   let loaded;
   try {
     loaded = await loadSettings();
@@ -1271,7 +1301,7 @@ export async function bootstrap() {
     // Not inside the Tauri webview (or settings unavailable) — use defaults.
     loaded = DEFAULT_SETTINGS;
   }
-  settings = mergeSettings(loaded);
+  settings = mergeSettings(loaded, platform);
 
   if (themeCleanup) themeCleanup();
   themeCleanup = applyTheme(settings);

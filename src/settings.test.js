@@ -149,10 +149,35 @@ describe("mouseWheelModifier validation", () => {
     expect(mergeSettings({ mouseWheelModifier: "ctrl" }).mouseWheelModifier).toBe("ctrl");
   });
 
+  it("keeps the meta value — Cmd on macOS, offered in the UI there only (PT-38)", () => {
+    expect(mergeSettings({ mouseWheelModifier: "meta" }).mouseWheelModifier).toBe("meta");
+  });
+
   it("falls back to the default for invalid values", () => {
     expect(mergeSettings({ mouseWheelModifier: "scrolllock" }).mouseWheelModifier).toBe("ctrl");
     expect(mergeSettings({ mouseWheelModifier: 42 }).mouseWheelModifier).toBe("ctrl");
     expect(mergeSettings({ mouseWheelModifier: "CTRL" }).mouseWheelModifier).toBe("ctrl"); // case-sensitive, like other enums
+  });
+});
+
+describe("platform-aware shortcut defaults (PT-38)", () => {
+  it("fills missing commands with the Cmd-form defaults on macOS", () => {
+    const merged = mergeSettings({}, "macos");
+    expect(merged.shortcuts.openImport).toEqual(["meta+o"]);
+    expect(merged.shortcuts.openImportFolder).toEqual(["meta+shift+o"]);
+    expect(merged.shortcuts.quit).toEqual(["meta+q"]);
+    expect(merged.shortcuts.prev).toEqual(["arrowleft", "arrowup"]); // no modifier — unchanged
+  });
+
+  it("keeps the Ctrl-form defaults off macOS", () => {
+    expect(mergeSettings({}, "linux").shortcuts.openImport).toEqual(["ctrl+o"]);
+    expect(mergeSettings({}).shortcuts.openImport).toEqual(["ctrl+o"]); // no platform → non-macOS
+  });
+
+  it("keeps saved bindings literally — no migration of ctrl-form bindings (N1)", () => {
+    // A v0.2.0-saved "ctrl+o" means physical Ctrl+O on macOS after PT-38.
+    const merged = mergeSettings({ shortcuts: { openImport: ["ctrl+o"] } }, "macos");
+    expect(merged.shortcuts.openImport).toEqual(["ctrl+o"]);
   });
 });
 

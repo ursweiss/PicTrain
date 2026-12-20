@@ -73,12 +73,22 @@ the wheel is set to next/previous image, holding Ctrl scrolls through the images
 while held; when set to zoom, holding Ctrl steps through the images. The behavior ends as soon as the key is
 released (it does not toggle), and uses no extra state — the held modifier is read directly off each wheel event.
 
-- `"ctrl"` (default): the primary modifier — Ctrl on Linux/Windows, Cmd on macOS.
+The values are literal modifier keys (PT-38):
+
+- `"ctrl"`: the Ctrl key — the default on Linux/Windows.
+- `"meta"`: the Cmd key — offered in the settings UI on macOS only, and the
+  default there; elsewhere it is reachable only via a settings file copied
+  from a Mac.
 - `"shift"` / `"alt"`: the physical Shift/Alt key.
+
+macOS offers **Cmd and Ctrl as distinct options** — pick the one you want to
+hold. Earlier versions folded both into a single "primary modifier" (`"ctrl"`
+matched Ctrl and Cmd); that fold is gone: a stored `"ctrl"` now means the
+literal Ctrl key on every OS.
 
 The configured function, its throttle constants and behavior are otherwise unchanged — the switch only changes which
 of the two functions runs while the modifier is held. The setting is validated on load (unknown values fall back to
-`"ctrl"`). Note the wheel is only wired in the image viewer (the stage) — landing screen is unaffected.
+`"ctrl"`; a missing value falls back to the platform default — `"meta"` on macOS, `"ctrl"` elsewhere). Note the wheel is only wired in the image viewer (the stage) — landing screen is unaffected.
 
 ### `zoomAnchor`
 
@@ -97,7 +107,7 @@ image edge can appear inside the window.
 ### `panStepSmall` / `panStepLarge`
 
 The keyboard-pan step sizes in whole pixels, used by the pan commands (Ctrl+Arrows
-for small, Shift+Arrows for large — see Keyboard Shortcuts). Valid values are whole
+for small — Cmd+Arrows on macOS —, Shift+Arrows for large; see Keyboard Shortcuts). Valid values are whole
 integers from 10 to 2000 px; invalid or missing values fall back to the defaults
 (250 / 500), and oversized values are clamped to the maximum. The small step must
 always be strictly smaller than the large one: the settings modal blocks saving a

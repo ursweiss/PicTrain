@@ -127,6 +127,19 @@ describe("renderLanding", () => {
     expect(full).toContain("Exit fullscreen");
   });
 
+  it("names the primary modifier in the button tooltips per platform (PT-38)", () => {
+    // Default (no platform): the non-macOS naming — Ctrl.
+    const plain = landingMarkup();
+    expect(plain).toContain("Settings (Ctrl+,)");
+    expect(plain).toContain("(F / Ctrl+F)");
+    // macOS: Cmd.
+    const mac = landingMarkup("system", false, "macos");
+    expect(mac).toContain("Settings (Cmd+,)");
+    expect(mac).toContain("(F / Cmd+F)");
+    const macFull = landingMarkup("system", true, "macos");
+    expect(macFull).toContain("Exit fullscreen (F / Cmd+F)");
+  });
+
   it("wires the fullscreen button", () => {
     document.body.innerHTML = '<div id="app"></div>';
     const root = document.getElementById("app");
