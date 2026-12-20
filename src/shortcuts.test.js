@@ -10,6 +10,7 @@ import {
   matchesEvent,
   defaultShortcuts,
   defaultBindingsFor,
+  platformDefaultBindings,
   mergeShortcuts,
   findCommand,
   findConflicts,
@@ -99,34 +100,40 @@ describe("normalizeKey", () => {
 
 describe("parseBinding", () => {
   it("parses simple keys", () => {
-    expect(parseBinding("F11")).toEqual({ ctrl: false, shift: false, alt: false, key: "f11" });
-    expect(parseBinding("0")).toEqual({ ctrl: false, shift: false, alt: false, key: "0" });
-    expect(parseBinding("space")).toEqual({ ctrl: false, shift: false, alt: false, key: "space" });
-    expect(parseBinding("arrowleft")).toEqual({ ctrl: false, shift: false, alt: false, key: "arrowleft" });
+    expect(parseBinding("F11")).toEqual({ ctrl: false, meta: false, shift: false, alt: false, key: "f11" });
+    expect(parseBinding("0")).toEqual({ ctrl: false, meta: false, shift: false, alt: false, key: "0" });
+    expect(parseBinding("space")).toEqual({ ctrl: false, meta: false, shift: false, alt: false, key: "space" });
+    expect(parseBinding("arrowleft")).toEqual({ ctrl: false, meta: false, shift: false, alt: false, key: "arrowleft" });
   });
 
   it("parses modifier combinations", () => {
-    expect(parseBinding("ctrl+shift+f")).toEqual({ ctrl: true, shift: true, alt: false, key: "f" });
-    expect(parseBinding("ctrl+o")).toEqual({ ctrl: true, shift: false, alt: false, key: "o" });
-    expect(parseBinding("ctrl+alt+x")).toEqual({ ctrl: true, shift: false, alt: true, key: "x" });
-    expect(parseBinding("shift+space")).toEqual({ ctrl: false, shift: true, alt: false, key: "space" });
+    expect(parseBinding("ctrl+shift+f")).toEqual({ ctrl: true, meta: false, shift: true, alt: false, key: "f" });
+    expect(parseBinding("ctrl+o")).toEqual({ ctrl: true, meta: false, shift: false, alt: false, key: "o" });
+    expect(parseBinding("ctrl+alt+x")).toEqual({ ctrl: true, meta: false, shift: false, alt: true, key: "x" });
+    expect(parseBinding("shift+space")).toEqual({ ctrl: false, meta: false, shift: true, alt: false, key: "space" });
   });
 
-  it("treats cmd/meta/super as the primary modifier", () => {
-    expect(parseBinding("cmd+f")).toEqual({ ctrl: true, shift: false, alt: false, key: "f" });
-    expect(parseBinding("meta+f")).toEqual({ ctrl: true, shift: false, alt: false, key: "f" });
-    expect(parseBinding("super+f")).toEqual({ ctrl: true, shift: false, alt: false, key: "f" });
+  it("parses cmd/meta/super as the meta modifier — distinct from ctrl (PT-38)", () => {
+    expect(parseBinding("cmd+f")).toEqual({ ctrl: false, meta: true, shift: false, alt: false, key: "f" });
+    expect(parseBinding("meta+f")).toEqual({ ctrl: false, meta: true, shift: false, alt: false, key: "f" });
+    expect(parseBinding("super+f")).toEqual({ ctrl: false, meta: true, shift: false, alt: false, key: "f" });
+    expect(parseBinding("command+f")).toEqual({ ctrl: false, meta: true, shift: false, alt: false, key: "f" });
+  });
+
+  it("keeps ctrl and meta as distinct modifiers", () => {
+    expect(parseBinding("ctrl+meta+a")).toEqual({ ctrl: true, meta: true, shift: false, alt: false, key: "a" });
+    expect(normalizeBinding("meta+ctrl+a")).toBe("ctrl+meta+a"); // canonical order: ctrl before meta
   });
 
   it("handles the '+' key", () => {
-    expect(parseBinding("ctrl++")).toEqual({ ctrl: true, shift: false, alt: false, key: "+" });
-    expect(parseBinding("+")).toEqual({ ctrl: false, shift: false, alt: false, key: "+" });
-    expect(parseBinding("ctrl+plus")).toEqual({ ctrl: true, shift: false, alt: false, key: "+" });
+    expect(parseBinding("ctrl++")).toEqual({ ctrl: true, meta: false, shift: false, alt: false, key: "+" });
+    expect(parseBinding("+")).toEqual({ ctrl: false, meta: false, shift: false, alt: false, key: "+" });
+    expect(parseBinding("ctrl+plus")).toEqual({ ctrl: true, meta: false, shift: false, alt: false, key: "+" });
   });
 
   it("handles the comma key and aliases", () => {
-    expect(parseBinding("ctrl+,")).toEqual({ ctrl: true, shift: false, alt: false, key: "," });
-    expect(parseBinding("ctrl+comma")).toEqual({ ctrl: true, shift: false, alt: false, key: "," });
+    expect(parseBinding("ctrl+,")).toEqual({ ctrl: true, meta: false, shift: false, alt: false, key: "," });
+    expect(parseBinding("ctrl+comma")).toEqual({ ctrl: true, meta: false, shift: false, alt: false, key: "," });
   });
 
   it("rejects invalid bindings", () => {
@@ -137,7 +144,7 @@ describe("parseBinding", () => {
     expect(parseBinding("nonsense+f")).toBeNull();
     expect(parseBinding("ctrl+control")).toBeNull();
     expect(parseBinding("ctrl+unknownkeyname")).toBeNull();
-    expect(parseBinding("ctrl+shift+shift+f")).toEqual({ ctrl: true, shift: true, alt: false, key: "f" });
+    expect(parseBinding("ctrl+shift+shift+f")).toEqual({ ctrl: true, meta: false, shift: true, alt: false, key: "f" });
   });
 });
 
@@ -146,6 +153,8 @@ describe("normalizeBinding / formatBinding", () => {
     expect(normalizeBinding("CTRL+SHIFT+F")).toBe("ctrl+shift+f");
     expect(normalizeBinding("f11")).toBe("f11");
     expect(normalizeBinding("ctrl+plus")).toBe("ctrl++");
+    expect(normalizeBinding("CMD+f")).toBe("meta+f");
+    expect(normalizeBinding("meta+ctrl+a")).toBe("ctrl+meta+a");
   });
 
   it("returns null for invalid bindings", () => {
@@ -154,7 +163,8 @@ describe("normalizeBinding / formatBinding", () => {
   });
 
   it("formats a parsed binding", () => {
-    expect(formatBinding({ ctrl: true, shift: true, alt: false, key: "f" })).toBe("ctrl+shift+f");
+    expect(formatBinding({ ctrl: true, meta: false, shift: true, alt: false, key: "f" })).toBe("ctrl+shift+f");
+    expect(formatBinding({ ctrl: false, meta: true, shift: false, alt: false, key: "o" })).toBe("meta+o");
   });
 });
 
@@ -166,6 +176,14 @@ describe("formatBindingForDisplay", () => {
     expect(formatBindingForDisplay("f11")).toBe("F11");
     expect(formatBindingForDisplay("ctrl+,")).toBe("Ctrl+,");
     expect(formatBindingForDisplay("0")).toBe("0");
+  });
+
+  it("displays meta as Cmd on macOS and Super elsewhere (PT-38)", () => {
+    expect(formatBindingForDisplay("meta+o", "macos")).toBe("Cmd+O");
+    expect(formatBindingForDisplay("meta+o", "linux")).toBe("Super+O");
+    expect(formatBindingForDisplay("meta+o")).toBe("Super+O"); // no platform → non-macOS
+    expect(formatBindingForDisplay("ctrl+o", "macos")).toBe("Ctrl+O");
+    expect(formatBindingForDisplay("meta+ctrl+a", "macos")).toBe("Ctrl+Cmd+A"); // canonical order: Ctrl before Cmd
   });
 });
 
@@ -182,8 +200,16 @@ describe("matchesEvent", () => {
     expect(matchesEvent("ctrl+o", evt("o", { ctrlKey: true, shiftKey: true }))).toBe(false);
   });
 
-  it("matches cmd/meta as the primary modifier", () => {
+  it("keeps the legacy fold off macOS: ctrl matches the meta key", () => {
     expect(matchesEvent("ctrl+o", evt("o", { metaKey: true }))).toBe(true);
+    expect(matchesEvent("ctrl+o", evt("o", { metaKey: true }), "linux")).toBe(true);
+  });
+
+  it("matches a meta binding on the meta key off macOS", () => {
+    expect(matchesEvent("meta+o", evt("o", { metaKey: true }), "linux")).toBe(true);
+    expect(matchesEvent("meta+o", evt("o", { metaKey: true }))).toBe(true); // no platform → non-macOS
+    expect(matchesEvent("meta+o", evt("o", { ctrlKey: true }), "linux")).toBe(false);
+    expect(matchesEvent("meta+o", evt("o"), "linux")).toBe(false);
   });
 
   it("matches shift-modified keys", () => {
@@ -210,6 +236,31 @@ describe("matchesEvent", () => {
   });
 });
 
+describe("matchesEvent — macOS exact modifiers (PT-38)", () => {
+  it("matches ctrl only on the Ctrl key", () => {
+    expect(matchesEvent("ctrl+o", evt("o", { ctrlKey: true }), "macos")).toBe(true);
+    expect(matchesEvent("ctrl+o", evt("o", { metaKey: true }), "macos")).toBe(false);
+    expect(matchesEvent("ctrl+o", evt("o"), "macos")).toBe(false);
+  });
+
+  it("matches meta only on the Cmd key", () => {
+    expect(matchesEvent("meta+o", evt("o", { metaKey: true }), "macos")).toBe(true);
+    expect(matchesEvent("meta+o", evt("o", { ctrlKey: true }), "macos")).toBe(false);
+    expect(matchesEvent("meta+o", evt("o"), "macos")).toBe(false);
+  });
+
+  it("requires both modifiers when both are bound", () => {
+    expect(matchesEvent("meta+ctrl+a", evt("a", { ctrlKey: true, metaKey: true }), "macos")).toBe(true);
+    expect(matchesEvent("meta+ctrl+a", evt("a", { metaKey: true }), "macos")).toBe(false);
+    expect(matchesEvent("meta+ctrl+a", evt("a", { ctrlKey: true }), "macos")).toBe(false);
+  });
+
+  it("keeps the exact-modifier rule for keys without modifiers", () => {
+    expect(matchesEvent("f", evt("f"), "macos")).toBe(true);
+    expect(matchesEvent("f", evt("f", { metaKey: true }), "macos")).toBe(false);
+  });
+});
+
 describe("bindingFromEvent", () => {
   it("builds a canonical binding from an event", () => {
     expect(bindingFromEvent(evt("f", { ctrlKey: true, shiftKey: true }))).toBe("ctrl+shift+f");
@@ -221,6 +272,22 @@ describe("bindingFromEvent", () => {
   it("returns null for modifier-only keys", () => {
     expect(bindingFromEvent(evt("Control"))).toBeNull();
     expect(bindingFromEvent(evt("Shift"))).toBeNull();
+  });
+});
+
+describe("bindingFromEvent — macOS distinct modifiers (PT-38)", () => {
+  it("records Cmd as meta and Ctrl as ctrl", () => {
+    expect(bindingFromEvent(evt("o", { metaKey: true }), "macos")).toBe("meta+o");
+    expect(bindingFromEvent(evt("o", { ctrlKey: true }), "macos")).toBe("ctrl+o");
+  });
+
+  it("records Cmd+Ctrl+A as ctrl+meta+a — the reported bug (PT-38)", () => {
+    expect(bindingFromEvent(evt("a", { ctrlKey: true, metaKey: true }), "macos")).toBe("ctrl+meta+a");
+  });
+
+  it("keeps the legacy fold off macOS", () => {
+    expect(bindingFromEvent(evt("o", { metaKey: true }), "linux")).toBe("ctrl+o");
+    expect(bindingFromEvent(evt("a", { ctrlKey: true, metaKey: true }), "linux")).toBe("ctrl+a");
   });
 });
 
@@ -249,6 +316,37 @@ describe("defaultShortcuts / defaultBindingsFor", () => {
     expect(defaultBindingsFor("settings")).toEqual(["ctrl+comma"]);
     expect(defaultBindingsFor("unloadImages")).toEqual(["ctrl+backspace"]);
     expect(defaultBindingsFor("quit")).toEqual(["ctrl+q"]);
+  });
+
+  it("applies the macOS defaults — Cmd, not Ctrl (PT-38)", () => {
+    expect(defaultBindingsFor("openImport", "macos")).toEqual(["meta+o"]);
+    expect(defaultBindingsFor("openImportFolder", "macos")).toEqual(["meta+shift+o"]);
+    expect(defaultBindingsFor("settings", "macos")).toEqual(["meta+comma"]);
+    expect(defaultBindingsFor("quit", "macos")).toEqual(["meta+q"]);
+    expect(defaultBindingsFor("toggleFullscreen", "macos")).toEqual(["f", "meta+f"]);
+    expect(defaultBindingsFor("zoomIn", "macos")).toEqual(["+", "meta+="]);
+    expect(defaultBindingsFor("panLeft", "macos")).toEqual(["meta+arrowleft"]);
+    expect(defaultBindingsFor("prev", "macos")).toEqual(["arrowleft", "arrowup"]); // no modifier — unchanged
+  });
+
+  it("keeps the canonical defaults off macOS", () => {
+    expect(defaultBindingsFor("openImport", "linux")).toEqual(["ctrl+o"]);
+    expect(defaultBindingsFor("openImport", undefined)).toEqual(["ctrl+o"]);
+  });
+});
+
+describe("platformDefaultBindings (PT-38)", () => {
+  it("rewrites the ctrl token to meta on macOS only", () => {
+    expect(platformDefaultBindings(["ctrl+o", "f"], "macos")).toEqual(["meta+o", "f"]);
+    expect(platformDefaultBindings(["ctrl+shift+o"], "macos")).toEqual(["meta+shift+o"]);
+    expect(platformDefaultBindings(["ctrl+o", "f"], "linux")).toEqual(["ctrl+o", "f"]);
+    expect(platformDefaultBindings(["ctrl+o", "f"])).toEqual(["ctrl+o", "f"]);
+  });
+
+  it("does not mutate the input", () => {
+    const input = ["ctrl+o"];
+    platformDefaultBindings(input, "macos");
+    expect(input).toEqual(["ctrl+o"]);
   });
 });
 
@@ -289,6 +387,20 @@ describe("mergeShortcuts", () => {
     expect(merged.zoomIn).toEqual(["ctrl++"]);
     expect(merged.prev).toEqual(["arrowleft", "arrowup"]);
   });
+
+  it("fills missing commands with platform defaults (PT-38)", () => {
+    const merged = mergeShortcuts({}, "macos");
+    expect(merged.openImport).toEqual(["meta+o"]);
+    expect(merged.prev).toEqual(["arrowleft", "arrowup"]);
+    expect(mergeShortcuts({}, "linux").openImport).toEqual(["ctrl+o"]);
+  });
+
+  it("keeps saved bindings literally on macOS — no migration (PT-38, N1)", () => {
+    // A v0.2.0-saved "ctrl+o" means physical Ctrl+O on macOS after PT-38;
+    // the recovery path is "Reset all to defaults" (platform defaults).
+    const merged = mergeShortcuts({ openImport: ["ctrl+o"] }, "macos");
+    expect(merged.openImport).toEqual(["ctrl+o"]);
+  });
 });
 
 describe("findCommand", () => {
@@ -305,6 +417,12 @@ describe("findCommand", () => {
   it("matches via cmd (metaKey) as the primary modifier", () => {
     const bindings = mergeShortcuts({});
     expect(findCommand(bindings, evt("o", { metaKey: true }))).toBe("openImport");
+  });
+
+  it("matches the macOS defaults on Cmd only (PT-38)", () => {
+    const bindings = mergeShortcuts({}, "macos");
+    expect(findCommand(bindings, evt("o", { metaKey: true }), "macos")).toBe("openImport");
+    expect(findCommand(bindings, evt("o", { ctrlKey: true }), "macos")).toBeNull();
   });
 
   it("returns null for unbound keys", () => {
@@ -357,6 +475,13 @@ describe("findConflicts", () => {
     const bindings = mergeShortcuts({ prev: [], next: [] });
     expect(findConflicts(bindings)).toEqual([]);
   });
+
+  it("detects conflicts between meta bindings like any other (PT-38)", () => {
+    const bindings = mergeShortcuts({ prev: ["meta+p"], toggleFullscreen: ["meta+p"] }, "macos");
+    const conflicts = findConflicts(bindings);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].binding).toBe("meta+p");
+  });
 });
 
 describe("commandsUsingBinding", () => {
@@ -381,6 +506,13 @@ describe("reset-to-defaults", () => {
     const reset = resetAllToDefaults();
     expect(reset.prev).toEqual(["arrowleft", "arrowup"]);
     expect(reset.next).toEqual(["arrowright", "arrowdown"]);
+  });
+
+  it("resets to platform defaults (PT-38)", () => {
+    expect(resetAllToDefaults("macos").openImport).toEqual(["meta+o"]);
+    expect(resetAllToDefaults("linux").openImport).toEqual(["ctrl+o"]);
+    const bindings = mergeShortcuts({ openImport: ["ctrl+j"] }, "macos");
+    expect(resetCommandToDefaults(bindings, "openImport", "macos").openImport).toEqual(["meta+o"]);
   });
 });
 
@@ -428,14 +560,14 @@ describe("physical codes (event.code) — top row vs numpad", () => {
     expect(formatBindingForDisplay("numpadadd")).toBe("Num +");
     expect(formatBindingForDisplay("numpaddecimal")).toBe("Num .");
     expect(formatBindingForDisplay("numpadenter")).toBe("Num Enter");
-    expect(formatBindingForDisplay({ ctrl: true, shift: false, alt: false, key: "numpad1" })).toBe("Ctrl+Num 1");
+    expect(formatBindingForDisplay({ ctrl: true, meta: false, shift: false, alt: false, key: "numpad1" })).toBe("Ctrl+Num 1");
     expect(formatBindingForDisplay("1")).toBe("1");
     expect(formatBindingForDisplay("+")).toBe("+");
   });
 
   it("parses numpad tokens as canonical strings", () => {
     expect(normalizeBinding("numpad1")).toBe("numpad1");
-    expect(parseBinding("ctrl+numpadadd")).toEqual({ ctrl: true, shift: false, alt: false, key: "numpadadd" });
+    expect(parseBinding("ctrl+numpadadd")).toEqual({ ctrl: true, meta: false, shift: false, alt: false, key: "numpadadd" });
     expect(normalizeBinding("ctrl+shift+numpadenter")).toBe("ctrl+shift+numpadenter");
   });
 

@@ -49,18 +49,37 @@ pub enum ZoomAnchor {
 }
 
 /// Modifier key held while scrolling to switch the wheel function to its opposite.
+/// The values are literal modifier keys (PT-38): `ctrl` matches the Ctrl key
+/// only, `meta` the Cmd key (macOS — the Super/Win key elsewhere, though the
+/// option is only offered on macOS in the UI).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MouseWheelModifier {
-    /// Hold Shift while scrolling to switch the wheel function. Unknown values fall back to Ctrl (the default).
+    /// Hold Shift while scrolling to switch the wheel function. Unknown values fall back to Ctrl (the catch-all).
     Shift,
-    /// Hold Alt while scrolling to switch the wheel function. Unknown values fall back to Ctrl (the default).
+    /// Hold Alt while scrolling to switch the wheel function. Unknown values fall back to Ctrl (the catch-all).
     Alt,
-    /// Hold the primary modifier (Ctrl on Linux/Windows, Cmd on macOS) while scrolling to switch the wheel
-    /// function. Unknown values fall back to this (the default).
+    /// Hold Cmd (macOS) / the Super key while scrolling to switch the wheel function (PT-38).
+    /// Only offered on macOS; elsewhere it is reachable only via a settings
+    /// file copied from a Mac.
+    Meta,
+    /// Hold Ctrl while scrolling to switch the wheel function. Also the catch-all
+    /// for unknown values and the default off macOS — on macOS the default is
+    /// `Meta` (see `default_mouse_wheel_modifier`).
     #[serde(other)]
     #[default]
     Ctrl,
+}
+
+/// The default wheel modifier for a missing field (PT-38): Cmd on macOS —
+/// where the pre-PT-38 folded "primary modifier" made Cmd the effective
+/// default — and Ctrl everywhere else.
+fn default_mouse_wheel_modifier() -> MouseWheelModifier {
+    if cfg!(target_os = "macos") {
+        MouseWheelModifier::Meta
+    } else {
+        MouseWheelModifier::Ctrl
+    }
 }
 
 /// What happens when a navigation key is held (OS key repeat fires ~30 events/s —
@@ -325,8 +344,10 @@ pub struct Settings {
     /// values fall back to the default via serde's struct-level `default`.
     pub pan_step_large: u32,
     /// Modifier key held while scrolling to switch the wheel function to its opposite.
-    /// The frontend owns validation; the backend only guarantees structural validity. Unknown/invalid values
-    /// fall back to `ctrl` via serde's struct-level `default`.
+    /// The frontend owns validation; the backend only guarantees structural validity. A missing
+    /// field falls back to the platform default (`Meta` on macOS, `Ctrl` elsewhere — PT-38);
+    /// unknown values fall back to `Ctrl` via the enum's `#[serde(other)]` catch-all.
+    #[serde(default = "default_mouse_wheel_modifier")]
     pub mouse_wheel_modifier: MouseWheelModifier,
     /// Restore window size, position and fullscreen state on launch
     /// (the backend applies this before the window is shown).
@@ -651,6 +672,59 @@ mod tests {
         save_settings(&path, &settings).expect("save");
         let loaded = load_settings(&path);
         assert!(matches!(loaded.hold_navigation, HoldNavigation::Skip));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn mouse_wheel_modifier_meta_round_trips() {
+        let dir = make_temp_dir("wheel-modifier-meta");
+        let path = dir.join("settings.json");
+
+        // "meta" (Cmd — PT-38) parses from a settings file…
+        fs::write(&path, r#"{"mouseWheelModifier":"meta"}"#).expect("write");
+        let loaded = load_settings(&path);
+        assert!(matches!(
+            loaded.mouse_wheel_modifier,
+            MouseWheelModifier::Meta
+        ));
+
+        // …and round-trips through save/load.
+        let settings = Settings {
+            mouse_wheel_modifier: MouseWheelModifier::Meta,
+            ..Default::default()
+        };
+        save_settings(&path, &settings).expect("save");
+        let loaded = load_settings(&path);
+        assert!(matches!(
+            loaded.mouse_wheel_modifier,
+            MouseWheelModifier::Meta
+        ));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn missing_mouse_wheel_modifier_uses_the_platform_default() {
+        let dir = make_temp_dir("wheel-modifier-default");
+        let path = dir.join("settings.json");
+
+        // A settings file without the field gets the platform default: Cmd on
+        // macOS (the pre-PT-38 effective default, via the folded primary
+        // modifier), Ctrl everywhere else.
+        fs::write(&path, r#"{"theme":"dark"}"#).expect("write");
+        let loaded = load_settings(&path);
+        if cfg!(target_os = "macos") {
+            assert!(matches!(
+                loaded.mouse_wheel_modifier,
+                MouseWheelModifier::Meta
+            ));
+        } else {
+            assert!(matches!(
+                loaded.mouse_wheel_modifier,
+                MouseWheelModifier::Ctrl
+            ));
+        }
 
         fs::remove_dir_all(&dir).ok();
     }

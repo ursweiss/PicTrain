@@ -607,7 +607,7 @@ describe("Unload images", () => {
     expect(document.querySelector(".landing-open")).toBeTruthy();
   });
 
-  it("unloads the images and shows the landing page via the Ctrl/Cmd+Backspace shortcut", async () => {
+  it("unloads the images and shows the landing page via the Ctrl+Backspace shortcut", async () => {
     await openViewer();
     key("Backspace", { ctrlKey: true });
     await tick();
@@ -622,7 +622,7 @@ describe("Unload images", () => {
     await tick();
     expect(document.querySelector(".viewer").classList.contains("slideshow-mode")).toBe(true);
 
-    // Escape exits slideshow mode (browsing mode) — Ctrl/Cmd+Backspace unloads there.
+    // Escape exits slideshow mode (browsing mode) — Ctrl+Backspace (Cmd+Backspace on macOS) unloads there.
     key("Escape");
     await tick();
     key("Backspace", { ctrlKey: true });

@@ -3,8 +3,10 @@
 // be unit-tested in isolation.
 //
 // Binding format: "ctrl+shift+f", "F11", "space", "=", "ctrl+,".
-//   - modifiers: ctrl (or cmd/meta/super/command — all mean the primary
-//     modifier, Ctrl on Linux/Windows and Cmd on macOS), shift, alt.
+//   - modifiers: ctrl (the Ctrl key), meta (Cmd on macOS, Super/Win elsewhere
+//     — written "cmd"/"command"/"meta"/"super"), shift, alt. On macOS the two
+//     primary modifiers are distinct keys; elsewhere the legacy fold is kept
+//     — "ctrl" matches Ctrl and the meta key (see matchesEvent, PT-38).
 //   - the final segment is the key. Aliases: "space"/" " for Space,
 //     "esc"/"escape", "del"/"delete", "plus"/"+", "minus"/"-".
 // A binding is stored normalized (lowercase, modifiers in a canonical
@@ -26,7 +28,10 @@
 //
 // Each command may have MULTIPLE bindings. A command with an explicit empty
 // binding list is unbound (the key does nothing). A command missing from the
-// map gets its default bindings.
+// map gets its default bindings — platform-aware: on macOS the defaults use
+// the Cmd (meta) modifier, elsewhere Ctrl (PT-38).
+
+import { isMacOS } from "./platform.js";
 
 export const COMMANDS = Object.freeze([
   { id: "prev", label: "Previous image", defaultBindings: ["arrowleft", "arrowup"] },
@@ -62,7 +67,11 @@ const COMMAND_BY_ID = Object.freeze(
   Object.fromEntries(COMMANDS.map((c) => [c.id, c])),
 );
 
-const MODIFIER_ALIASES = new Set(["ctrl", "control", "cmd", "command", "meta", "super"]);
+// Modifier aliases → canonical modifier slots (PT-38): ctrl/control is the
+// Ctrl key; cmd/command/meta/super is the meta key (Cmd on macOS, Super/Win
+// elsewhere — the two are distinct bindings on macOS).
+const CTRL_MODIFIER_ALIASES = new Set(["ctrl", "control"]);
+const META_MODIFIER_ALIASES = new Set(["cmd", "command", "meta", "super"]);
 const KNOWN_KEYS = new Set([
   "space", "escape", "enter", "return", "tab", "backspace", "delete",
   "insert", "home", "end", "pageup", "pagedown",
@@ -207,12 +216,13 @@ function tokenMatchesEvent(token, event) {
 
 /**
  * Parses a binding string into a normalized object
- * `{ ctrl, shift, alt, key }`, or null when invalid.
+ * `{ ctrl, meta, shift, alt, key }`, or null when invalid.
  *
- * Examples: "ctrl+shift+f" → { ctrl: true, shift: true, alt: false, key: "f" }
- *           "F11" → { ctrl: false, shift: false, alt: false, key: "f11" }
- *           "ctrl+," → { ctrl: true, shift: false, alt: false, key: "," }
- *           "ctrl++" → { ctrl: true, shift: false, alt: false, key: "+" }
+ * Examples: "ctrl+shift+f" → { ctrl: true, meta: false, shift: true, alt: false, key: "f" }
+ *           "meta+o"       → { ctrl: false, meta: true, shift: false, alt: false, key: "o" }
+ *           "F11"          → { ctrl: false, meta: false, shift: false, alt: false, key: "f11" }
+ *           "ctrl+,"       → { ctrl: true, meta: false, shift: false, alt: false, key: "," }
+ *           "ctrl++"       → { ctrl: true, meta: false, shift: false, alt: false, key: "+" }
  */
 export function parseBinding(str) {
   if (typeof str !== "string") return null;
@@ -252,11 +262,14 @@ export function parseBinding(str) {
     .map((p) => p.trim().toLowerCase())
     .filter(Boolean);
   let ctrl = false;
+  let meta = false;
   let shift = false;
   let alt = false;
   for (const m of mods) {
-    if (MODIFIER_ALIASES.has(m)) {
+    if (CTRL_MODIFIER_ALIASES.has(m)) {
       ctrl = true;
+    } else if (META_MODIFIER_ALIASES.has(m)) {
+      meta = true;
     } else if (m === "shift") {
       shift = true;
     } else if (m === "alt" || m === "option" || m === "altgr") {
@@ -265,17 +278,19 @@ export function parseBinding(str) {
       return null; // unknown modifier
     }
   }
-  return { ctrl, shift, alt, key };
+  return { ctrl, meta, shift, alt, key };
 }
 
 /**
- * Formats a parsed binding as a canonical string, e.g. "ctrl+shift+f".
+ * Formats a parsed binding as a canonical string, e.g. "ctrl+shift+f" or
+ * "meta+o".
  */
 export function formatBinding(binding) {
   const b = typeof binding === "string" ? parseBinding(binding) : binding;
   if (!b) return null;
   const parts = [];
   if (b.ctrl) parts.push("ctrl");
+  if (b.meta) parts.push("meta");
   if (b.shift) parts.push("shift");
   if (b.alt) parts.push("alt");
   parts.push(b.key);
@@ -292,16 +307,24 @@ export function normalizeBinding(str) {
 
 /**
  * Builds a binding string from a KeyboardEvent + its key, e.g. "ctrl+shift+f".
- * Uses the same primary-modifier semantics as the engine (Ctrl on
- * Linux/Windows, Cmd on macOS).
+ * On macOS the two primary modifiers are recorded distinctly: ctrlKey →
+ * "ctrl", metaKey → "meta" — Cmd+Ctrl+A records "meta+ctrl+a" (PT-38).
+ * Elsewhere the legacy fold is kept: Ctrl and the meta key (Super/Win) both
+ * record as "ctrl". (On Linux the webview does not even deliver the Super
+ * modifier with the key — see docs/shortcuts.md.)
  */
-export function bindingFromEvent(event) {
+export function bindingFromEvent(event, platform) {
   if (!event) return null;
   const code = typeof event.code === "string" ? event.code : "";
   const key = code ? tokenFromCode(event, code) : legacyTokenFromKey(event);
   if (!key || MODIFIER_KEYS.has(key)) return null;
   const parts = [];
-  if (event.ctrlKey || event.metaKey) parts.push("ctrl");
+  if (isMacOS(platform)) {
+    if (event.ctrlKey) parts.push("ctrl");
+    if (event.metaKey) parts.push("meta");
+  } else if (event.ctrlKey || event.metaKey) {
+    parts.push("ctrl");
+  }
   // Symbol tokens carry no shift state — the symbol IS the shifted keypress.
   if (event.shiftKey && !isSymbolToken(key)) parts.push("shift");
   if (event.altKey) parts.push("alt");
@@ -310,20 +333,34 @@ export function bindingFromEvent(event) {
 }
 
 /**
- * Returns true when `binding` matches `event`. The "ctrl" modifier matches
- * both Ctrl and Cmd (metaKey). Matching uses the physical key (event.code):
- * letters/digits are matched by their top-row codes (KeyF / Digit1) and never
- * fire on a numpad press; single-character symbols match any event producing
- * that character, on a NON-numpad physical key (the symbol is produced by a
- * shifted keypress, so the shift state is implicit in the symbol itself);
- * named keys and numpad tokens match by code equality. Only single-character
- * symbols are exempt from the strict shift rule — they match on the produced char.
+ * Returns true when `binding` matches `event`. On macOS the modifiers are
+ * exact: "ctrl" matches the Ctrl key only, "meta" the Cmd key only — Cmd and
+ * Ctrl are different keys there (PT-38). Elsewhere the legacy primary-modifier
+ * fold is kept: "ctrl" matches Ctrl and the meta key (Super/Win); a "meta"
+ * binding still matches the meta key exactly (off macOS it can only arrive
+ * via a settings file copied from a Mac — nothing records it there).
+ * Matching uses the physical key (event.code): letters/digits are matched by
+ * their top-row codes (KeyF / Digit1) and never fire on a numpad press;
+ * single-character symbols match any event producing that character, on a
+ * NON-numpad physical key (the symbol is produced by a shifted keypress, so
+ * the shift state is implicit in the symbol itself); named keys and numpad
+ * tokens match by code equality. Only single-character symbols are exempt
+ * from the strict shift rule — they match on the produced char.
  */
-export function matchesEvent(binding, event) {
+export function matchesEvent(binding, event, platform) {
   const b = typeof binding === "string" ? parseBinding(binding) : binding;
   if (!b || !event) return false;
-  const ctrl = Boolean(event.ctrlKey || event.metaKey);
-  if (b.ctrl !== ctrl) return false;
+  if (isMacOS(platform)) {
+    if (Boolean(b.ctrl) !== Boolean(event.ctrlKey)) return false;
+    if (Boolean(b.meta) !== Boolean(event.metaKey)) return false;
+  } else if (b.meta) {
+    // A meta binding off macOS: the meta key is required; Ctrl matches exactly
+    // alongside it (the legacy fold does not apply to meta bindings).
+    if (!event.metaKey) return false;
+    if (Boolean(b.ctrl) !== Boolean(event.ctrlKey)) return false;
+  } else if (Boolean(b.ctrl) !== Boolean(event.ctrlKey || event.metaKey)) {
+    return false; // legacy fold: "ctrl" matches Ctrl and the meta key
+  }
   const symbol = isSymbolToken(b.key);
   if (!symbol && b.shift !== Boolean(event.shiftKey)) return false;
   if (b.alt !== Boolean(event.altKey)) return false;
@@ -335,9 +372,9 @@ export function matchesEvent(binding, event) {
 // produce a different character for the same physical key (documented).
 const NUMPAD_DISPLAY = new Map([
   ["numpad0", "Num 0"], ["numpad1", "Num 1"], ["numpad2", "Num 2"],
-  ["numpad3", "Num 3"], ["numpad4", "Num 4"], ["numpad5", "Num 5"],
-  ["numpad6", "Num 6"], ["numpad7", "Num 7"], ["numpad8", "Num 8"],
-  ["numpad9", "Num 9"],
+  ["numpad3", "Num 3"], ["numpad4", "Num 4"],
+  ["numpad5", "Num 5"], ["numpad6", "Num 6"], ["numpad7", "Num 7"],
+  ["numpad8", "Num 8"], ["numpad9", "Num 9"],
   ["numpaddecimal", "Num ."],
   ["numpadadd", "Num +"],
   ["numpadsubtract", "Num -"],
@@ -375,30 +412,46 @@ function displayKey(key) {
 }
 
 /**
- * Returns a human-readable display string, e.g. "Ctrl+Shift+F".
+ * Returns a human-readable display string, e.g. "Ctrl+Shift+F". The meta
+ * modifier displays as "Cmd" on macOS and "Super" elsewhere (a meta binding
+ * can only appear off macOS via a settings file copied from a Mac — PT-38).
  */
-export function formatBindingForDisplay(binding) {
+export function formatBindingForDisplay(binding, platform) {
   const b = typeof binding === "string" ? parseBinding(binding) : binding;
   if (!b) return String(binding);
   const parts = [];
   if (b.ctrl) parts.push("Ctrl");
+  if (b.meta) parts.push(isMacOS(platform) ? "Cmd" : "Super");
   if (b.shift) parts.push("Shift");
   if (b.alt) parts.push("Alt");
   parts.push(displayKey(b.key));
   return parts.join("+");
 }
 
-/** Returns the default bindings for every command: `{ commandId: [bindings] }`. */
+/** Returns the default bindings for every command: `{ commandId: [bindings] }`
+ *  in canonical (ctrl) form — the platform-neutral source of truth. */
 export function defaultShortcuts() {
   const map = {};
   for (const cmd of COMMANDS) map[cmd.id] = [...cmd.defaultBindings];
   return map;
 }
 
-/** Returns the default bindings for a single command. */
-export function defaultBindingsFor(commandId) {
+/**
+ * Applies the platform modifier to a list of canonical default bindings: on
+ * macOS the primary-modifier token becomes "meta" (Cmd), elsewhere the
+ * canonical "ctrl" form passes through unchanged (PT-38). The COMMANDS table
+ * stores the canonical ctrl-form defaults; this is the single place the
+ * platform distinction enters the default path.
+ */
+export function platformDefaultBindings(bindings, platform) {
+  if (!isMacOS(platform)) return [...bindings];
+  return bindings.map((b) => (b.startsWith("ctrl+") ? `meta+${b.slice("ctrl+".length)}` : b));
+}
+
+/** Returns the default bindings for a single command (platform-aware). */
+export function defaultBindingsFor(commandId, platform) {
   const cmd = COMMAND_BY_ID[commandId];
-  return cmd ? [...cmd.defaultBindings] : [];
+  return cmd ? platformDefaultBindings(cmd.defaultBindings, platform) : [];
 }
 
 /**
@@ -407,22 +460,23 @@ export function defaultBindingsFor(commandId) {
  *
  * - Unknown command ids are ignored.
  * - Each binding is normalized and deduplicated; invalid bindings are dropped.
- * - A command missing from the map gets its default bindings.
+ * - A command missing from the map gets its default bindings — platform-aware
+ *   (on macOS the Cmd-form defaults, elsewhere Ctrl-form; PT-38).
  * - A command with an explicit empty array stays unbound.
  *
  * Returns a fresh map covering every known command.
  */
-export function mergeShortcuts(partial) {
+export function mergeShortcuts(partial, platform) {
   const raw = partial && typeof partial === "object" ? partial : {};
   const out = {};
   for (const cmd of COMMANDS) {
     const list = Object.prototype.hasOwnProperty.call(raw, cmd.id) ? raw[cmd.id] : undefined;
     if (list === undefined) {
-      out[cmd.id] = [...cmd.defaultBindings];
+      out[cmd.id] = platformDefaultBindings(cmd.defaultBindings, platform);
       continue;
     }
     if (!Array.isArray(list)) {
-      out[cmd.id] = [...cmd.defaultBindings];
+      out[cmd.id] = platformDefaultBindings(cmd.defaultBindings, platform);
       continue;
     }
     const valid = [];
@@ -439,13 +493,13 @@ export function mergeShortcuts(partial) {
  * Returns the first command (in COMMANDS order) whose bindings match `event`,
  * or null.
  */
-export function findCommand(bindings, event) {
+export function findCommand(bindings, event, platform) {
   if (!bindings || !event) return null;
   for (const cmd of COMMANDS) {
     const list = bindings[cmd.id];
     if (!Array.isArray(list)) continue;
     for (const b of list) {
-      if (matchesEvent(b, event)) return cmd.id;
+      if (matchesEvent(b, event, platform)) return cmd.id;
     }
   }
   return null;
@@ -499,17 +553,20 @@ export function commandsUsingBinding(bindings, binding) {
 
 /**
  * Returns a new shortcuts map with the given command reset to its default
- * bindings.
+ * bindings (platform-aware).
  */
-export function resetCommandToDefaults(bindings, commandId) {
-  const merged = mergeShortcuts(bindings);
-  merged[commandId] = [...defaultBindingsFor(commandId)];
+export function resetCommandToDefaults(bindings, commandId, platform) {
+  const merged = mergeShortcuts(bindings, platform);
+  merged[commandId] = defaultBindingsFor(commandId, platform);
   return merged;
 }
 
 /**
- * Returns a fresh map with every command reset to its default bindings.
+ * Returns a fresh map with every command reset to its default bindings
+ * (platform-aware).
  */
-export function resetAllToDefaults() {
-  return defaultShortcuts();
+export function resetAllToDefaults(platform) {
+  const map = {};
+  for (const cmd of COMMANDS) map[cmd.id] = defaultBindingsFor(cmd.id, platform);
+  return map;
 }

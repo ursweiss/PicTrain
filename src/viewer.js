@@ -28,6 +28,8 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { themeIcon, themeButtonLabel } from "./settings.js";
 import { icon } from "./icons.js";
+// PT-38: modifier-key naming in the button tooltips (Cmd on macOS, Ctrl else).
+import { primaryModifierName } from "./platform.js";
 
 export const MIN_ZOOM = 0.1;
 export const ZOOM_STEP = 1.25;
@@ -217,6 +219,9 @@ export async function toggleFullscreen() {
  * are read off the loaded image itself; WebKit applies EXIF orientation.
  * - `onToggleTheme`: called when the theme quick-cycle button is clicked.
  * - `theme`: the theme shown on the quick-cycle button (default "system").
+ * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ *   button tooltips name the primary modifier accordingly (Cmd on macOS,
+ *   Ctrl elsewhere). Omit for the non-macOS naming.
  * - `fullscreen`: whether the window is currently in fullscreen (default
  *   false) — drives the fullscreen button's icon and label.
  * - `onUnload`: called when the home (unload) button is clicked.
@@ -241,10 +246,13 @@ export async function toggleFullscreen() {
  *   settled, so a fast fling never triggers a per-skipped-image transcode.
  *   Omit to disable prefetching.
  */
-export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, onToggleTheme, theme = "system", fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500, zoomAnchor: initialZoomAnchor = "mouse", getNeighborPaths = null } = {}) {
+export function createViewer(root, { onPrev, onNext, onError, onWheel, onSettings, onUnload, toUrl, onToggleTheme, theme = "system", platform, fullscreen = false, transition = "simple", transitionDurationMs: initialTransitionDurationMs = 500, zoomAnchor: initialZoomAnchor = "mouse", getNeighborPaths = null } = {}) {
   if (!root) throw new Error("Missing viewer root element");
 
   const converter = toUrl ?? defaultToUrl;
+  // PT-38: the primary-modifier name for the button tooltips (Cmd on macOS,
+  // Ctrl elsewhere) — resolved once per viewer instance.
+  const mod = primaryModifierName(platform);
 
   root.innerHTML = `
     <div class="viewer">
@@ -252,7 +260,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
         <div class="viewer-image-wrap"><img class="viewer-image" alt="" draggable="false" /></div>
       </div>
       <div class="viewer-topbar">
-        <button class="viewer-home" type="button" aria-label="Unload images" title="Unload images (Ctrl/Cmd+Backspace)">${icon("home")}</button>
+        <button class="viewer-home" type="button" aria-label="Unload images" title="Unload images (${mod}+Backspace)">${icon("home")}</button>
       </div>
       <div class="viewer-chrome-bottom">
         <div class="viewer-thumbnails"></div>
@@ -262,14 +270,14 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
             <span class="viewer-name"></span>
           </div>
           <div class="viewer-zoom">
-            <button class="viewer-btn viewer-zoom-out" type="button" aria-label="Zoom out" title="Zoom out (- / Ctrl/Cmd+-)">${icon("minus")}</button>
+            <button class="viewer-btn viewer-zoom-out" type="button" aria-label="Zoom out" title="Zoom out (- / ${mod}+-)">${icon("minus")}</button>
             <button class="viewer-btn viewer-zoom-percent" type="button" aria-label="Toggle fit / original zoom" title="Toggle fit / original zoom (.)">—</button>
-            <button class="viewer-btn viewer-zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+ / Ctrl/Cmd+=)">${icon("plus")}</button>
+            <button class="viewer-btn viewer-zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+ / ${mod}+=)">${icon("plus")}</button>
           </div>
           <div class="viewer-controls">
             <button class="viewer-btn viewer-theme" type="button" aria-label="${themeButtonLabel(theme)}" title="${themeButtonLabel(theme)}">${themeIcon(theme)}</button>
-            <button class="viewer-btn viewer-settings" type="button" aria-label="Settings" title="Settings (Ctrl/Cmd+,)">${icon("settings")}</button>
-            <button class="viewer-btn viewer-fullscreen" type="button" aria-pressed="${fullscreen}" aria-label="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"}" title="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"} (F / Ctrl/Cmd+F)">${icon(fullscreen ? "exit-fullscreen" : "fullscreen")}</button>
+            <button class="viewer-btn viewer-settings" type="button" aria-label="Settings" title="Settings (${mod}+,)">${icon("settings")}</button>
+            <button class="viewer-btn viewer-fullscreen" type="button" aria-pressed="${fullscreen}" aria-label="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"}" title="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"} (F / ${mod}+F)">${icon(fullscreen ? "exit-fullscreen" : "fullscreen")}</button>
           </div>
         </footer>
       </div>
@@ -1105,7 +1113,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     fullscreenBtn.innerHTML = icon(active ? "exit-fullscreen" : "fullscreen");
     fullscreenBtn.setAttribute("aria-pressed", String(active));
     fullscreenBtn.setAttribute("aria-label", active ? "Exit fullscreen" : "Toggle fullscreen");
-    fullscreenBtn.title = `${active ? "Exit fullscreen" : "Toggle fullscreen"} (F / Ctrl/Cmd+F)`;
+    fullscreenBtn.title = `${active ? "Exit fullscreen" : "Toggle fullscreen"} (F / ${mod}+F)`;
   }
 
   async function handleToggleFullscreen() {

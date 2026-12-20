@@ -12,8 +12,11 @@
 // Pure rendering helpers are exported for tests; all interaction wiring is
 // inside `renderSettingsModal`.
 
-import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent } from "../shortcuts.js";
+import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent, defaultBindingsFor } from "../shortcuts.js";
 import { icon } from "../icons.js";
+// PT-38: platform-aware modifier naming — Cmd on macOS, Ctrl elsewhere; the
+// wheel-modifier options include Cmd only on macOS.
+import { isMacOS, primaryModifierName } from "../platform.js";
 import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, UPDATE_CHECK_INTERVALS, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
 // The About tab reuses the landing hero (the app-icon brand art, light + dark
 // variants — exactly one shows per theme via CSS, like the landing screen).
@@ -422,8 +425,9 @@ function stepPanStep(value, delta) {
   return Math.min(Math.max(Math.floor(n + delta), PAN_STEP_MIN), PAN_STEP_MAX);
 }
 
-function modalMarkup(state) {
+function modalMarkup(state, platform) {
   const s = state.settings;
+  const mac = isMacOS(platform);
   const wheel = s.mouseWheelFunction === "zoom" ? "zoom" : "next-previous";
   const wheelModifier = MOUSE_WHEEL_MODIFIERS.includes(s.mouseWheelModifier) ? s.mouseWheelModifier : DEFAULT_SETTINGS.mouseWheelModifier;
   const holdNav = s.holdNavigation === "skip" ? "skip" : "load";
@@ -441,6 +445,16 @@ function modalMarkup(state) {
   const hideAfter = Number.isFinite(Number(s.hideOverlayAfterSeconds)) ? Math.max(HIDE_OVERLAY_AFTER_SECONDS_MIN, Math.min(Math.floor(Number(s.hideOverlayAfterSeconds)), HIDE_OVERLAY_AFTER_SECONDS_MAX)) : DEFAULT_SETTINGS.hideOverlayAfterSeconds;
   const cacheMode = ["limited", "onExit", "neverCache"].includes(s.cachePolicy?.mode) ? s.cachePolicy.mode : "limited";
   const cacheFolder = (key) => s.cachePolicy?.[key] ?? { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 };
+  // PT-38: the wheel-modifier options — macOS offers Cmd (meta) and Ctrl as
+  // distinct keys; elsewhere Ctrl/Shift/Alt as before. Cmd is listed first.
+  const wheelModifierRadios = [
+    ...(mac ? [{ value: "meta", label: "Cmd" }] : []),
+    { value: "ctrl", label: "Ctrl" },
+    { value: "shift", label: "Shift" },
+    { value: "alt", label: "Alt" },
+  ]
+    .map(({ value, label }) => `<label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="${value}" ${wheelModifier === value ? "checked" : ""} /> ${label}</label>`)
+    .join("\n            ");
 
   return `
   <div class="settings-modal-backdrop" data-role="backdrop">
@@ -485,10 +499,8 @@ function modalMarkup(state) {
           </fieldset>
           <fieldset class="settings-field">
             <legend class="settings-label">Modifier key (wheel mode switch)</legend>
-            <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="ctrl" ${wheelModifier === "ctrl" ? "checked" : ""} /> Ctrl</label>
-            <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="shift" ${wheelModifier === "shift" ? "checked" : ""} /> Shift</label>
-            <label class="settings-radio"><input type="radio" name="mouseWheelModifier" value="alt" ${wheelModifier === "alt" ? "checked" : ""} /> Alt</label>
-            <span class="settings-idle-hint">Hold the modifier while scrolling to temporarily switch between zoom and next/previous image. Ctrl = primary (Cmd on macOS).</span>
+            ${wheelModifierRadios}
+            <span class="settings-idle-hint">Hold the modifier while scrolling to temporarily switch between zoom and next/previous image.</span>
           </fieldset>
           <h3 class="settings-group-title">Zoom &amp; pan</h3>
           <fieldset class="settings-field">
@@ -498,7 +510,7 @@ function modalMarkup(state) {
             <span class="settings-idle-hint">Pointer outside the window always falls back to the center.</span>
           </fieldset>
           <label class="settings-field">
-            <span class="settings-label">Small pan step (Ctrl+Arrows)</span>
+            <span class="settings-label">Small pan step (${primaryModifierName(platform)}+Arrows)</span>
             <span class="settings-stepper">
               <button type="button" class="settings-step settings-step-pan-small" data-step="-10" aria-label="Decrease small pan step">${icon("minus")}</button>
               <input type="number" class="settings-pan-small" min="${PAN_STEP_MIN}" max="${PAN_STEP_MAX}" step="1" value="${panStepSmall}" aria-label="Small pan step in pixels" />
@@ -671,15 +683,16 @@ function modalMarkup(state) {
 }
 
 /**
- * Builds the shortcuts pane rows for every command.
+ * Builds the shortcuts pane rows for every command. `platform` (PT-38) names
+ * the modifiers in the chips — Cmd on macOS, Ctrl/Super elsewhere.
  */
-function shortcutsMarkup(state) {
+function shortcutsMarkup(state, platform) {
   return COMMANDS.map((cmd) => {
     const list = Array.isArray(state.shortcuts[cmd.id]) ? state.shortcuts[cmd.id] : [];
     const chips = list.map((b) => {
       const n = normalizeBinding(b);
       if (!n) return "";
-      return `<span class="shortcut-chip" data-binding="${n}"><kbd>${formatBindingForDisplay(n)}</kbd><button type="button" class="shortcut-chip-remove" aria-label="Remove binding ${formatBindingForDisplay(n)}" title="Remove binding">${icon("close")}</button></span>`;
+      return `<span class="shortcut-chip" data-binding="${n}"><kbd>${formatBindingForDisplay(n, platform)}</kbd><button type="button" class="shortcut-chip-remove" aria-label="Remove binding ${formatBindingForDisplay(n, platform)}" title="Remove binding">${icon("close")}</button></span>`;
     }).join("");
     return `
       <div class="shortcut-row" data-command="${cmd.id}" role="listitem">
@@ -706,10 +719,14 @@ function shortcutsMarkup(state) {
  * - `onOpenExternal(url)`: called when an About-tab link is clicked — the
  *   host opens it in the default browser (opener plugin); the webview never
  *   navigates.
+ * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ *   modifier naming in the Viewer/Shortcuts panes, the wheel-modifier options
+ *   (Cmd offered on macOS only) and the shortcut recording follow it. Omit
+ *   for the non-macOS behavior.
  *
  * Returns `{ destroy(), getSettings(), getShortcuts() }`.
  */
-export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal, getSystemLocale, updater } = {}) {
+export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal, getSystemLocale, updater, platform } = {}) {
   if (!root) throw new Error("Missing settings modal root element");
   const options = { fetchCacheInfo, onClearCache, onOpenExternal, getSystemLocale };
   // Update-service bridge (PT-5): { getState, check, install, acknowledge }.
@@ -728,7 +745,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     state.shortcuts[cmd.id] = Array.isArray(list) ? [...list] : [];
   }
 
-  root.innerHTML = modalMarkup(state);
+  root.innerHTML = modalMarkup(state, platform);
 
   const backdrop = root.querySelector('[data-role="backdrop"]');
   const dialog = root.querySelector(".settings-modal");
@@ -1357,7 +1374,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     // per-row reset, tab switch) ends it instead of leaving a stuck, invisible
     // capture behind (PT-24).
     if (capturing) capturing = null;
-    shortcutsList.innerHTML = shortcutsMarkup(state);
+    shortcutsList.innerHTML = shortcutsMarkup(state, platform);
     renderConflicts();
   }
 
@@ -1374,7 +1391,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
         const labels = c.commands
           .map((id) => COMMANDS.find((cmd) => cmd.id === id)?.label ?? id)
           .join(", ");
-        return `<div class="settings-conflict-line"><strong>${formatBindingForDisplay(c.binding)}</strong> is assigned to ${labels}</div>`;
+        return `<div class="settings-conflict-line"><strong>${formatBindingForDisplay(c.binding, platform)}</strong> is assigned to ${labels}</div>`;
       })
       .join("");
     // Mark the conflicted bindings.
@@ -1418,8 +1435,8 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
     const resetBtn = target.closest(".shortcut-reset");
     if (resetBtn) {
-      const cmd = COMMANDS.find((c) => c.id === resetBtn.dataset.command);
-      state.shortcuts[resetBtn.dataset.command] = cmd ? [...cmd.defaultBindings] : [];
+      // Platform-aware defaults (PT-38): Cmd-form on macOS, Ctrl-form else.
+      state.shortcuts[resetBtn.dataset.command] = defaultBindingsFor(resetBtn.dataset.command, platform);
       renderShortcuts();
       return;
     }
@@ -1427,7 +1444,8 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function resetAllShortcuts() {
     for (const cmd of COMMANDS) {
-      state.shortcuts[cmd.id] = [...cmd.defaultBindings];
+      // Platform-aware defaults (PT-38): Cmd-form on macOS, Ctrl-form else.
+      state.shortcuts[cmd.id] = defaultBindingsFor(cmd.id, platform);
     }
     renderShortcuts();
   }
@@ -1517,7 +1535,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
         // Waiting for a non-modifier key; keep the hint visible.
         return;
       }
-      const binding = bindingFromEvent(event);
+      const binding = bindingFromEvent(event, platform);
       if (!binding) return;
       stopCapture(true, binding);
       return;
@@ -1570,7 +1588,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
         .map((id) => COMMANDS.find((cmd) => cmd.id === id)?.label ?? id)
         .map((label) => `"${label}"`)
         .join(" and ");
-      return `"${formatBindingForDisplay(c.binding)}" is assigned to ${labels}.`;
+      return `"${formatBindingForDisplay(c.binding, platform)}" is assigned to ${labels}.`;
     });
     return lines.join(" ") + " Resolve the conflict before saving.";
   }

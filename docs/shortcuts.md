@@ -12,8 +12,11 @@ Bindings are stored as lowercase strings, modifiers in canonical order:
 <modifier>+<modifier>+<key>
 ```
 
-- Modifiers: `ctrl` (or `cmd` / `meta` / `super` — all mean the *primary
-  modifier*: Ctrl on Linux/Windows, Cmd on macOS), `shift`, `alt`.
+- Modifiers: `ctrl` (the Ctrl key), `meta` (Cmd on macOS, Super/Win on
+  Windows/Linux — written as `cmd` / `command` / `meta` / `super`), `shift`,
+  `alt`. On macOS `ctrl` and `meta` are distinct keys; elsewhere `ctrl` keeps
+  the legacy folded meaning (it matches Ctrl and the Super/Win key) — see
+  *Modifier keys per OS* below.
 - Key: a single character (`f`, `0`, `,`, `+`, …) or a named key
   (`space`, `escape`, `arrowleft`, `home`, `end`, `pageup`, `f1`–`f12`, …) —
   for keys on the normal keyboard. NumPad keys carry a `numpad`-prefixed
@@ -37,6 +40,20 @@ NumPad keys are shown with a `Num` prefix (`Num 1`, `Num +`). The character is
 US-layout — other layouts may produce a different character for the same
 physical key.
 
+## Modifier keys per OS
+
+PicTrain asks the backend which OS it runs on (the `get_platform` command)
+and adapts the modifier keys accordingly (PT-38):
+
+- **macOS** — `Cmd` (`meta`) and `Ctrl` (`ctrl`) are **distinct keys**: both
+  can be bound and recorded separately (recording `Cmd+Ctrl+A` stores both),
+  and the default bindings use **Cmd** (`Cmd+O`, `Cmd+Q`, `Cmd+Arrow`, …).
+- **Linux / Windows** — `Ctrl` is the primary modifier and the defaults use
+  it. The Super/Win key keeps the legacy fold into `ctrl`: a `ctrl+…` binding
+  also fires on Super/Win+key. `meta` bindings are not recordable there — and
+  on Linux the webview does not deliver the Super modifier with the key at
+  all (see Caveats).
+
 ## Default bindings
 
 All defaults use **normal-keyboard keys** (not NumPad). Bindings recorded via
@@ -49,27 +66,31 @@ on physical codes — a default can never fire on a NumPad press.
 | Next image | `→` (ArrowRight), `↓` (ArrowDown) |
 | First image | `Home` |
 | Last image | `End` |
-| Zoom in | `+`, `Ctrl/Cmd+=` |
-| Zoom out | `-`, `Ctrl/Cmd+-` |
+| Zoom in | `+`, `Ctrl+=` |
+| Zoom out | `-`, `Ctrl+-` |
 | Zoom fit | `0` |
 | Zoom to 100% | `9` |
 | Toggle fit/original zoom | `.` |
-| Pan left (small step) | `Ctrl/Cmd+←` |
-| Pan right (small step) | `Ctrl/Cmd+→` |
-| Pan up (small step) | `Ctrl/Cmd+↑` |
-| Pan down (small step) | `Ctrl/Cmd+↓` |
+| Pan left (small step) | `Ctrl+←` |
+| Pan right (small step) | `Ctrl+→` |
+| Pan up (small step) | `Ctrl+↑` |
+| Pan down (small step) | `Ctrl+↓` |
 | Pan left (large step) | `Shift+←` |
 | Pan right (large step) | `Shift+→` |
 | Pan up (large step) | `Shift+↑` |
 | Pan down (large step) | `Shift+↓` |
-| Toggle fullscreen | `F`, `Ctrl/Cmd+F` |
-| Toggle slideshow | `S`, `Ctrl/Cmd+S`, `Space` |
-| Toggle thumbnails | `T`, `Ctrl/Cmd+T` |
-| Open / import files | `Ctrl/Cmd+O` |
-| Open / import folder | `Ctrl/Cmd+Shift+O` |
-| Settings | `Ctrl/Cmd+,` |
-| Unload images | `Ctrl/Cmd+Backspace` |
-| Quit | `Ctrl/Cmd+Q` |
+| Toggle fullscreen | `F`, `Ctrl+F` |
+| Toggle slideshow | `S`, `Ctrl+S`, `Space` |
+| Toggle thumbnails | `T`, `Ctrl+T` |
+| Open / import files | `Ctrl+O` |
+| Open / import folder | `Ctrl+Shift+O` |
+| Settings | `Ctrl+,` |
+| Unload images | `Ctrl+Backspace` |
+| Quit | `Ctrl+Q` |
+
+The table shows the Linux/Windows defaults. **On macOS the defaults use `Cmd`
+instead of `Ctrl`** (PT-38) — the same table with every `Ctrl` replaced by
+`Cmd` (`Cmd+O`, `Cmd+Q`, `Cmd+Arrow`, …).
 
 The toggle fit/original zoom shortcut switches between the two anchor zoom
 levels: at **fit** it goes to **original** (100%) and back; anywhere else
@@ -83,12 +104,22 @@ keypress, and bindings shared by two commands are flagged as conflicts. Only
 one command can be recorded at a time — pressing **Record** on another entry,
 or **Cancel**, ends the active capture.
 
-## Pan shortcuts (Ctrl/Shift+Arrow)
+### Upgrading from older versions (macOS)
+
+Bindings saved by earlier versions used the folded `ctrl` token — it meant
+"the primary modifier", i.e. Cmd on macOS. After PT-38 `ctrl` means the
+literal Ctrl key on every OS, so those saved bindings now require physical
+Ctrl+key; they are **not** rewritten automatically. If your macOS shortcuts
+stopped working after the upgrade, use Settings → Shortcuts → **Reset all to
+defaults** — the macOS defaults are Cmd-based — or rebind the affected
+commands.
+
+## Pan shortcuts (Ctrl/Shift+Arrow — Cmd/Shift+Arrow on macOS)
 
 The pan commands move the **visible region** toward that direction (the image
 content shifts opposite — like standard scrolling): Ctrl+← shows more of the
 image's left part, Ctrl+→ shows more of its right part (and same for ↑/↓).
-Small steps are Ctrl+Arrow; large steps are Shift+Arrow, with the step sizes
+Small steps are Ctrl+Arrow (`Cmd+Arrow` on macOS); large steps are Shift+Arrow, with the step sizes
 configurable in Settings → Viewer (small and large separately). Pan is clamped
 so no image edge can appear inside the window when it overflows; in slideshow mode (always fitted) they are inert. Each arrow
 direction is a separate command, so every binding is configurable independently.
@@ -100,6 +131,12 @@ direction is a separate command, so every binding is configurable independently.
   fullscreen on some desktops, `Ctrl+Alt+Delete`, `Super`/Windows key
   combos, `Alt+Tab`). Do not rely on binding those — they may never reach
   the app. Prefer plain keys and modifier combos that the OS does not reserve.
+- **Super/Meta is not a usable modifier on Linux.** The desktop reserves the
+  Super key, and on Wayland the webview does not deliver the modifier state
+  with the key at all — recording "Super+Z" yields a bare "Z" binding (the
+  modifier is silently lost, indistinguishable from pressing Z). Do not bind
+  Super combos on Linux. On Windows the Super key keeps the legacy fold into
+  `ctrl` (a `ctrl+…` binding also fires on Super+key).
 - The binding for a key that is held by the OS (e.g. `Ctrl+Alt+Delete`) will
   never fire — capture-mode shows the keys you press, but the OS may
   intercept them first.
@@ -119,16 +156,16 @@ direction is a separate command, so every binding is configurable independently.
 
 ## Unloading the images
 
-`Ctrl/Cmd+Backspace` unloads all images and falls back to the landing page —
+`Ctrl+Backspace` (`Cmd+Backspace` on macOS) unloads all images and falls back to the landing page —
 the home button in the viewer's top-right corner does the same. The command
 is inert on the landing page (nothing to unload) and inert in slideshow mode
 (the browsing chrome, and the home button, are hidden there — use `Escape`
-first to exit slideshow mode, then `Ctrl/Cmd+Backspace`). The thumbnail disk
+first to exit slideshow mode, then `Ctrl+Backspace`). The thumbnail disk
 cache is kept — it is shared and intentional.
 
 ## Slideshow mode
 
-`S`, `Ctrl/Cmd+S` or `Space` toggles the slideshow: entering slideshow mode hides the browsing
+`S`, `Ctrl+S` (`Cmd+S` on macOS) or `Space` toggles the slideshow: entering slideshow mode hides the browsing
 chrome (thumbnail strip, arrows, bottom bar and activity bar) and shows a
 floating pill with play/pause, order and repeat toggles. Like the rest of the
 chrome, the pill shows on mouse movement and hides after the idle timeout or

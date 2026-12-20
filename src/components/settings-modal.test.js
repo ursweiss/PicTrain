@@ -19,7 +19,7 @@ function makeSettings(overrides = {}) {
   };
 }
 
-function open(settings = makeSettings()) {
+function open(settings = makeSettings(), platform) {
   document.body.innerHTML = '<div id="modal"></div>';
   const root = document.getElementById("modal");
   const onApply = vi.fn();
@@ -29,6 +29,7 @@ function open(settings = makeSettings()) {
   const modal = renderSettingsModal(root, {
     settings,
     shortcuts: settings.shortcuts,
+    platform,
     onApply,
     onOk,
     onCancel,
@@ -180,11 +181,14 @@ describe("renderSettingsModal", () => {
     expect(field.textContent).toMatch(/small step must be smaller than the large one/i);
   });
 
-  it("renders the modifier legend as a noun phrase with the Ctrl = primary note", () => {
+  it("renders the modifier legend as a noun phrase with the hold-to-switch hint", () => {
     const { root } = open();
     const field = root.querySelector('input[name="mouseWheelModifier"]').closest(".settings-field");
     expect(field.querySelector(".settings-label").textContent).toBe("Modifier key (wheel mode switch)");
-    expect(field.textContent).toMatch(/Cmd on macOS/);
+    expect(field.textContent).toMatch(/hold the modifier while scrolling/i);
+    // The folded "Ctrl = primary (Cmd on macOS)" note is gone (PT-38) —
+    // macOS offers Cmd as its own option instead.
+    expect(field.textContent).not.toMatch(/Cmd on macOS/);
   });
 
   it("carries the tightened hold-navigation hint", () => {
@@ -361,6 +365,71 @@ describe("renderSettingsModal", () => {
     root.querySelector('input[name="mouseWheelModifier"][value="alt"]').click();
     root.querySelector(".settings-modal-close").click();
     expect(root.querySelector(".settings-confirm").hidden).toBe(false);
+  });
+
+  // --- PT-38: OS-aware modifier keys ------------------------------------------
+
+  it("offers Cmd and Ctrl as distinct wheel-modifier options on macOS", () => {
+    const { root, modal } = open(makeSettings({ mouseWheelModifier: "meta" }), "macos");
+    const radios = [...root.querySelectorAll('input[name="mouseWheelModifier"]')];
+    expect(radios.map((r) => r.value)).toEqual(["meta", "ctrl", "shift", "alt"]);
+    expect(radios.map((r) => r.parentElement.textContent.trim())).toEqual(["Cmd", "Ctrl", "Shift", "Alt"]);
+    expect(root.querySelector('input[name="mouseWheelModifier"][value="meta"]').checked).toBe(true);
+    root.querySelector('input[name="mouseWheelModifier"][value="ctrl"]').click();
+    expect(modal.getSettings().mouseWheelModifier).toBe("ctrl");
+  });
+
+  it("keeps Ctrl/Shift/Alt as the wheel-modifier options off macOS", () => {
+    const { root } = open();
+    const radios = [...root.querySelectorAll('input[name="mouseWheelModifier"]')];
+    expect(radios.map((r) => r.value)).toEqual(["ctrl", "shift", "alt"]);
+    expect(root.querySelector('input[name="mouseWheelModifier"][value="meta"]')).toBeNull();
+  });
+
+  it("names the pan modifier per platform", () => {
+    const mac = open(makeSettings(), "macos");
+    expect(mac.root.textContent).toContain("Small pan step (Cmd+Arrows)");
+    const plain = open();
+    expect(plain.root.textContent).toContain("Small pan step (Ctrl+Arrows)");
+  });
+
+  it("displays Cmd bindings on macOS", () => {
+    const { root } = open(makeSettings({ shortcuts: { openImport: ["meta+o"] } }), "macos");
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    const chip = root.querySelector('.shortcut-row[data-command="openImport"] .shortcut-chip');
+    expect(chip.dataset.binding).toBe("meta+o");
+    expect(chip.querySelector("kbd").textContent).toBe("Cmd+O");
+  });
+
+  it("records Cmd+Ctrl+A as distinct modifiers on macOS — the reported bug", () => {
+    const { root, modal } = open(makeSettings(), "macos");
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="openImport"]').click();
+    keydown(root, "a", { code: "KeyA", ctrlKey: true, metaKey: true });
+    const chip = root.querySelector('.shortcut-row[data-command="openImport"] .shortcut-chip[data-binding="ctrl+meta+a"]');
+    expect(chip.querySelector("kbd").textContent).toBe("Ctrl+Cmd+A");
+    expect(modal.getShortcuts().openImport).toContain("ctrl+meta+a");
+  });
+
+  it("records Cmd and Ctrl as different bindings on macOS", () => {
+    const { root, modal } = open(makeSettings(), "macos");
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-capture[data-command="openImport"]').click();
+    keydown(root, "a", { code: "KeyA", metaKey: true });
+    root.querySelector('.shortcut-capture[data-command="openImport"]').click();
+    keydown(root, "a", { code: "KeyA", ctrlKey: true });
+    const bindings = modal.getShortcuts().openImport;
+    expect(bindings).toContain("meta+a");
+    expect(bindings).toContain("ctrl+a");
+  });
+
+  it("resets a shortcut to the platform defaults on macOS", () => {
+    const { root } = open(makeSettings(), "macos");
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    root.querySelector('.shortcut-reset[data-command="openImport"]').click();
+    const chip = root.querySelector('.shortcut-row[data-command="openImport"] .shortcut-chip');
+    expect(chip.dataset.binding).toBe("meta+o");
+    expect(chip.querySelector("kbd").textContent).toBe("Cmd+O");
   });
 
   it("renders the hide-after field with the default value and hint", () => {
@@ -824,6 +893,19 @@ describe("renderSettingsModal", () => {
     const banner = root.querySelector(".settings-conflicts");
     expect(banner.hidden).toBe(false);
     expect(banner.textContent).toContain("Ctrl+F");
+  });
+
+  it("shows conflicts with Cmd naming on macOS (PT-38)", () => {
+    const { root } = open(makeSettings(), "macos");
+    root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
+    // Record Cmd+F for two commands — the conflict displays with Cmd naming.
+    root.querySelector('.shortcut-capture[data-command="prev"]').click();
+    keydown(root, "F", { code: "KeyF", metaKey: true });
+    root.querySelector('.shortcut-capture[data-command="toggleFullscreen"]').click();
+    keydown(root, "F", { code: "KeyF", metaKey: true });
+    const banner = root.querySelector(".settings-conflicts");
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain("Cmd+F");
   });
 
   it("warns before applying with conflicting shortcuts and offers no save-anyway option", () => {

@@ -34,6 +34,17 @@ describe("titlebarMarkup", () => {
     bar.innerHTML = titlebarMarkup();
     expect(bar.querySelector(".titlebar-maximize").innerHTML).toContain('data-icon="window-maximize"');
   });
+
+  it("names the primary modifier in the close tooltip per platform (PT-38)", () => {
+    document.body.innerHTML = SHELL;
+    const bar = document.querySelector(".titlebar");
+    // Default (no platform): the non-macOS naming — Ctrl.
+    bar.innerHTML = titlebarMarkup();
+    expect(bar.querySelector(".titlebar-close").getAttribute("title")).toBe("Close (Ctrl+Q)");
+    // macOS: Cmd.
+    bar.innerHTML = titlebarMarkup("macos");
+    expect(bar.querySelector(".titlebar-close").getAttribute("title")).toBe("Close (Cmd+Q)");
+  });
 });
 
 describe("createTitlebar wiring", () => {

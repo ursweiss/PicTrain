@@ -7,20 +7,24 @@
 
 import { themeIcon, themeButtonLabel } from "../settings.js";
 import { icon } from "../icons.js";
+// PT-38: modifier-key naming in the button tooltips (Cmd on macOS, Ctrl else).
+import { primaryModifierName } from "../platform.js";
 // The landing hero is fixed brand art (the app icon design, light + dark
 // variants) — imported directly rather than registered in icons.js, like the
 // app icon in the title bar. Exactly one variant is shown per theme (CSS).
 import heroDarkMarkup from "../assets/icons/landing-hero-dark.svg?raw";
 import heroLightMarkup from "../assets/icons/landing-hero-light.svg?raw";
 
-/** Markup for the landing screen (pure, testable). */
-export function landingMarkup(theme = "system", fullscreen = false) {
+/** Markup for the landing screen (pure, testable). `platform` (PT-38) names
+ *  the primary modifier in the button tooltips — Cmd on macOS, Ctrl else. */
+export function landingMarkup(theme = "system", fullscreen = false, platform) {
+  const mod = primaryModifierName(platform);
   return `
     <main class="landing">
       <div class="landing-topbar">
-        <button class="landing-fullscreen" type="button" aria-pressed="${fullscreen}" aria-label="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"}" title="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"} (F / Ctrl/Cmd+F)">${icon(fullscreen ? "exit-fullscreen" : "fullscreen")}</button>
+        <button class="landing-fullscreen" type="button" aria-pressed="${fullscreen}" aria-label="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"}" title="${fullscreen ? "Exit fullscreen" : "Toggle fullscreen"} (F / ${mod}+F)">${icon(fullscreen ? "exit-fullscreen" : "fullscreen")}</button>
         <button class="landing-theme" type="button" aria-label="${themeButtonLabel(theme)}" title="${themeButtonLabel(theme)}">${themeIcon(theme)}</button>
-        <button class="landing-settings" type="button" aria-label="Settings" title="Settings (Ctrl/Cmd+,)">${icon("settings")}</button>
+        <button class="landing-settings" type="button" aria-label="Settings" title="Settings (${mod}+,)">${icon("settings")}</button>
       </div>
       <div class="landing-icon">${heroDarkMarkup}${heroLightMarkup}</div>
       <div class="landing-actions">
@@ -43,17 +47,23 @@ export function landingMarkup(theme = "system", fullscreen = false) {
  * - `onToggleTheme`: called when the theme quick-cycle button is clicked.
  * - `onToggleFullscreen`: called when the fullscreen button is clicked.
  * - `theme`: the theme shown on the quick-cycle button (default "system").
+ * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ *   button tooltips name the primary modifier accordingly (Cmd on macOS,
+ *   Ctrl elsewhere). Omit for the non-macOS naming.
  * - `fullscreen`: whether the window is currently in fullscreen (default
  *   false) — drives the fullscreen button's icon and label.
  *
  * Returns an API: `setTheme(theme)` and `setFullscreen(on)` update the
  * quick-cycle and fullscreen buttons.
  */
-export function renderLanding(root, { onOpen, onOpenFolder, onSettings, onToggleTheme, onToggleFullscreen, theme = "system", fullscreen = false } = {}) {
+export function renderLanding(root, { onOpen, onOpenFolder, onSettings, onToggleTheme, onToggleFullscreen, theme = "system", platform, fullscreen = false } = {}) {
   if (!root) {
     throw new Error("Missing #app root element");
   }
-  root.innerHTML = landingMarkup(theme, fullscreen);
+  // PT-38: the primary-modifier name for the tooltips (Cmd on macOS, Ctrl
+  // elsewhere) — resolved once per landing render.
+  const mod = primaryModifierName(platform);
+  root.innerHTML = landingMarkup(theme, fullscreen, platform);
   const openBtn = root.querySelector(".landing-open");
   if (openBtn && onOpen) {
     openBtn.addEventListener("click", onOpen);
@@ -90,7 +100,7 @@ export function renderLanding(root, { onOpen, onOpenFolder, onSettings, onToggle
       fullscreenBtn.innerHTML = icon(active ? "exit-fullscreen" : "fullscreen");
       fullscreenBtn.setAttribute("aria-pressed", String(active));
       fullscreenBtn.setAttribute("aria-label", active ? "Exit fullscreen" : "Toggle fullscreen");
-      fullscreenBtn.title = `${active ? "Exit fullscreen" : "Toggle fullscreen"} (F / Ctrl/Cmd+F)`;
+      fullscreenBtn.title = `${active ? "Exit fullscreen" : "Toggle fullscreen"} (F / ${mod}+F)`;
     },
     /** Toggles the update-available red dot on the settings button (PT-5) —
      *  a CSS state class; the SVG icon itself is never modified. */
