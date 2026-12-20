@@ -33,6 +33,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+// The in-flight gauge is test-only (see `Queue`) — its type is imported only
+// where the gauge exists.
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
@@ -162,6 +166,14 @@ struct Queue {
     /// parked worker re-checks the queue after waking, so bursts of pushes
     /// wake exactly enough workers — no thundering herd beyond one per worker.
     non_empty: Condvar,
+    /// Test-only in-flight gauge: jobs currently inside `process()` (one per
+    /// busy worker thread) and its high-water mark — the scheduling-proof
+    /// concurrency signal for `worker_processes_jobs_in_parallel`. Gated so
+    /// production builds carry no trace of it.
+    #[cfg(test)]
+    in_flight: AtomicUsize,
+    #[cfg(test)]
+    in_flight_peak: AtomicUsize,
 }
 
 struct QueueInner {
@@ -177,6 +189,10 @@ impl Queue {
                 shutdown: false,
             }),
             non_empty: Condvar::new(),
+            #[cfg(test)]
+            in_flight: AtomicUsize::new(0),
+            #[cfg(test)]
+            in_flight_peak: AtomicUsize::new(0),
         }
     }
 }
@@ -216,6 +232,16 @@ impl Worker {
                 .expect("cannot spawn thumbnail worker thread");
         }
         Arc::new(Worker { queue, max_epoch })
+    }
+
+    /// High-water mark of jobs that ran inside `process()` at the same time.
+    /// The deterministic concurrency signal: a healthy pool of K workers
+    /// reaches K when K jobs are queued (the gauge counts real executions,
+    /// so CPU contention cannot collapse it the way a wall-clock measurement
+    /// does). Test-only — compiled out of production builds.
+    #[cfg(test)]
+    fn peak_in_flight(&self) -> usize {
+        self.queue.in_flight_peak.load(Ordering::Relaxed)
     }
 
     /// Queues a thumbnail job and awaits the result. Never blocks an OS thread
@@ -301,9 +327,22 @@ fn run_worker(queue: Arc<Queue>, lru: Arc<Mutex<Lru>>, max_epoch: Arc<AtomicU64>
 
         // One poisoned job must not kill the pool for everyone else.
         let reply = job.reply;
+        // Test-only in-flight gauge: bracket the execution so the peak
+        // reflects real concurrent executions (the scheduling-proof
+        // concurrency signal). Stale jobs were dropped above and never enter
+        // here; the decrement runs on both the Ok and the panic-caught path.
+        #[cfg(test)]
+        {
+            let now = queue.in_flight.fetch_add(1, Ordering::Relaxed) + 1;
+            queue.in_flight_peak.fetch_max(now, Ordering::Relaxed);
+        }
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             process(&job.path, job.cache_dir.as_deref(), job.disk_write, &lru)
         }));
+        #[cfg(test)]
+        {
+            queue.in_flight.fetch_sub(1, Ordering::Relaxed);
+        }
         let outcome = match result {
             Ok(r) => r,
             Err(_) => {
@@ -554,34 +593,31 @@ mod tests {
 
     #[test]
     fn worker_processes_jobs_in_parallel() {
-        // Smoke test with generous margins: two same-size images through a
-        // pool of two must be clearly faster than one worker doing them in
-        // sequence. Debug builds are slow but the ratio is roughly preserved;
-        // a 3/4 bound leaves generous slack for scheduling noise. If this ever
-        // proves flaky, the correctness assertions below still cover behavior.
+        // Two same-size images through a pool of two must execute inside
+        // process() at the same time — asserted via the in-flight peak
+        // counter, which is scheduling-proof: it counts real concurrent
+        // executions, so CPU contention cannot collapse it the way a
+        // wall-clock measurement does. The old ratio assertion (parallel
+        // < 3/4 of serial) proved flaky on loaded CI runners — cargo test
+        // runs ~200 other tests in parallel threads and time-slicing
+        // shrinks the speedup (failed twice on 2026-12-20: 93 % and 80 %
+        // of serial). Task-level timestamps do not help either: both tasks
+        // start immediately and merely await, so their intervals overlap
+        // even when the pool serializes.
+        // The images are deliberately huge so each job runs for seconds: a
+        // woken-but-unscheduled worker cannot then be starved out of the
+        // whole other job's execution window — the only way the peak could
+        // miss 2 on a healthy pool.
         let dir = make_temp_dir("parallel");
         let srcs: Vec<PathBuf> = (0..2)
             .map(|i| {
                 let p = dir.join(format!("img{i}.png"));
-                make_png(&p, 1600, 1200);
+                make_png(&p, 4800, 3600);
                 p
             })
             .collect();
 
-        // Sequential baseline — one worker, two ensures in order.
-        let serial = {
-            let w = Worker::with_workers(1);
-            let start = std::time::Instant::now();
-            for src in &srcs {
-                tauri::async_runtime::block_on(w.ensure(src.clone(), None, false, 0))
-                    .expect("serial ensure should succeed");
-            }
-            start.elapsed()
-        };
-
-        // Parallel — two workers, both jobs in flight at the same time.
         let w = Worker::with_workers(2);
-        let start = std::time::Instant::now();
         let h1 = {
             let w = w.clone();
             let src = srcs[0].clone();
@@ -593,15 +629,15 @@ mod tests {
             tauri::async_runtime::spawn(async move { w.ensure(src, None, false, 0).await })
         };
         let (r1, r2) = tauri::async_runtime::block_on(async move { (h1.await, h2.await) });
-        let parallel = start.elapsed();
 
         r1.expect("first ensure task should not panic")
             .expect("ensure 1 failed");
         r2.expect("second ensure task should not panic")
             .expect("ensure 2 failed");
-        assert!(
-            parallel.as_nanos() * 4 < serial.as_nanos() * 3,
-            "parallel pool should be clearly faster than serial: {parallel:?} vs {serial:?}"
+        assert_eq!(
+            w.peak_in_flight(),
+            2,
+            "both jobs must run inside the pool concurrently (in-flight peak)"
         );
         fs::remove_dir_all(&dir).ok();
     }
