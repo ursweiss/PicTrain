@@ -1798,7 +1798,7 @@ html[data-theme="light"] .settings-pan-error {
 }
 
 .settings-update-error-raw {
-  margin: 0.4rem 0 0;
+  margin: 0;
   padding: 0.55rem 2.5rem 0.55rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -1811,30 +1811,35 @@ html[data-theme="light"] .settings-pan-error {
 }
 
 /* The copy button floats at the top-right of the raw-error box (inside the
-   expanded details). */
+   expanded details). Borderless ghost — a bordered button doubled up against
+   the box border; the wrap carries the top margin so the button's corner
+   offset lines up with the box exactly, whatever the box height. */
 .settings-update-error-wrap {
   position: relative;
+  margin: 0.4rem 0 0;
 }
 
 .settings-update-copy {
   position: absolute;
-  top: 0.7rem;
-  right: 0.7rem;
+  /* 2px lower than the raw 0.3rem corner offset — optically centered on a
+     one-line box (maintainer's eyeball check, 2026-12-20). */
+  top: calc(0.3rem + 2px);
+  right: 0.3rem;
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 6px;
-  background: var(--bg-alt);
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
 
 .settings-update-copy:hover {
   color: var(--fg);
-  border-color: var(--muted);
+  background: var(--control-bg);
 }
 
 .settings-update-notes {
