@@ -66,10 +66,12 @@ gtk = { version = "0.19", features = ["v3_24"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 
-# Windows: SetThreadExecutionState lives in Win32_System_Power. windows-sys
-# 0.61 is already in the tree (tao/zbus/tokio/…) — unifies with it.
+# Windows: SetThreadExecutionState lives in Win32_System_Power (PT-33) and
+# GetUserDefaultLocaleName (the user's region-format locale, PT-40) in
+# Win32_Globalization. windows-sys 0.61 is already in the tree (tao/zbus/tokio/…)
+# — the feature only adds declarations, no new crate build weight.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_Globalization"] }
 
 # macOS: CFString for the IOKit power assertions (IOPMAssertionCreateWithName).
 # core-foundation 0.10 is already in the tree via tao/core-graphics —

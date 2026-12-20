@@ -93,11 +93,13 @@ export function updateActionState(update, settings) {
   return { canInstall: true, gated: "" };
 }
 
-/** Formats the last-check timestamp (epoch ms) for the status line. */
-export function formatLastCheck(epochMs) {
+/** Formats the last-check timestamp (epoch ms) for the status line. `locale`
+ *  is the OS locale tag (PT-40) so the date follows the system region format;
+ *  omitted, it falls back to the webview default as before. */
+export function formatLastCheck(epochMs, locale) {
   const n = Number(epochMs);
   if (!Number.isFinite(n) || n <= 0) return "never";
-  return new Date(n).toLocaleString();
+  return new Date(n).toLocaleString(locale);
 }
 
 /**
@@ -119,12 +121,13 @@ export function updateBannerMarkup(update, settings) {
 /**
  * The Updates pane markup for a state (pure, testable). `settings` is the
  * modal's local copy (interval radios + the macOS ack mirror), `update` the
- * update-service state (or null when unavailable).
+ * update-service state (or null when unavailable), `locale` the OS locale tag
+ * for date formatting (PT-40; omitted → webview default).
  *
  * Unsupported installations (D4) get a note only — no interval, no check
  * button, no update button. Everything else renders the full pane.
  */
-export function updatesPaneMarkup(settings, update) {
+export function updatesPaneMarkup(settings, update, locale) {
   const kindLabel = update?.kind ? (UPDATE_KIND_LABELS[update.kind] ?? update.kind) : "—";
   const installedLine = `<p class="settings-idle-hint">Installed as: ${kindLabel}</p>`;
 
@@ -251,7 +254,7 @@ export function updatesPaneMarkup(settings, update) {
     }
     default: // idle (supported) — not checked yet, or the next check is not due
       status = `<p class="settings-update-status">${
-        update.lastCheckAt ? `Last check: ${formatLastCheck(update.lastCheckAt)}.` : "No check run yet."
+        update.lastCheckAt ? `Last check: ${formatLastCheck(update.lastCheckAt, locale)}.` : "No check run yet."
       }</p>`;
       break;
   }
@@ -706,9 +709,9 @@ function shortcutsMarkup(state) {
  *
  * Returns `{ destroy(), getSettings(), getShortcuts() }`.
  */
-export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal, updater } = {}) {
+export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal, getSystemLocale, updater } = {}) {
   if (!root) throw new Error("Missing settings modal root element");
-  const options = { fetchCacheInfo, onClearCache, onOpenExternal };
+  const options = { fetchCacheInfo, onClearCache, onOpenExternal, getSystemLocale };
   // Update-service bridge (PT-5): { getState, check, install, acknowledge }.
   // Null in unit-test / non-Tauri contexts — the pane then shows its
   // "unavailable" note and the banner stays hidden.
@@ -847,7 +850,9 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function renderUpdatesPane() {
     if (!updatesPane) return;
-    updatesPane.innerHTML = updatesPaneMarkup(state.settings, getUpdateState());
+    // PT-40: the last-check line renders in the OS locale (null → webview
+    // default), so the date follows the system region format.
+    updatesPane.innerHTML = updatesPaneMarkup(state.settings, getUpdateState(), options.getSystemLocale?.());
     for (const radio of updatesPane.querySelectorAll('input[name="updateCheckInterval"]')) {
       radio.addEventListener("change", () => {
         state.settings.updateCheckInterval = radio.value;

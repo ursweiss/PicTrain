@@ -30,6 +30,8 @@ import { createOverlay } from "./components/overlay.js";
 import { createSlideshowPill } from "./components/slideshow-pill.js";
 import { createSlideshow, intervalSecondsToMs } from "./slideshow.js";
 import { renderSettingsModal } from "./components/settings-modal.js";
+// PT-40: the OS locale tag for date/time formatting (Updates pane).
+import { loadSystemLocale } from "./locale.js";
 import { askExpandFolder, cancelExpandDialog, isExpandDialogOpen } from "./components/expand-dialog.js";
 import { findCommand, mergeShortcuts } from "./shortcuts.js";
 import { convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
@@ -116,6 +118,9 @@ const osOpenedPaths = new Set();
 let fileOpenWired = false;
 let modal = null;
 let modalOpen = false;
+// PT-40: OS locale tag for date/time formatting — resolved once per session
+// at bootstrap (fire-and-forget), read by the settings modal when rendered.
+let systemLocaleTag = null;
 // In-app updates (PT-5): the service instance + its hourly due-check timer.
 let updateService = null;
 let updateTimer = null;
@@ -1168,6 +1173,9 @@ function openSettingsModal() {
         showError(`Couldn't open the link: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
+    // PT-40: date/time formatting follows the OS region format — the tag was
+    // resolved at bootstrap; null until then (webview default, as before).
+    getSystemLocale: () => systemLocaleTag,
     // Update service (PT-5): the Updates tab + General banner read and act
     // through this bridge. Null outside a running service (unit tests,
     // non-Tauri contexts) — the pane then shows its "unavailable" note.
@@ -1248,6 +1256,14 @@ async function wireFileOpenListener() {
 // --- Bootstrap ----------------------------------------------------------------
 
 export async function bootstrap() {
+  // PT-40: resolve the OS locale tag for date/time formatting once per
+  // session. Fire-and-forget: loadSystemLocale never rejects (it degrades to
+  // the webview locale), and the settings modal reads the tag when rendered —
+  // long after bootstrap resolves.
+  loadSystemLocale().then((tag) => {
+    systemLocaleTag = tag;
+  });
+
   let loaded;
   try {
     loaded = await loadSettings();

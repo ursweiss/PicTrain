@@ -184,6 +184,7 @@ PicTrain/
 │   ├── state.js               # pure image-list/index state (wrap-around)
 │   ├── settings.js            # defaults + merge + theme/highlight application
 │   ├── shortcuts.js           # keybinding engine (multiple keys per command)
+│   ├── locale.js              # OS locale tag for date/time formatting (PT-40)
 │   ├── slideshow.js           # slideshow engine (interval, order, repeat, timer)
 │   ├── viewer.js              # image load (full-size), fit/zoom, fullscreen, arrows, counter,
 │   │                          # hold-last-frame swaps + neighbor prefetch + delayed spinner (PT-26)
@@ -219,8 +220,9 @@ PicTrain/
 │       ├── power.rs           # slideshow sleep/lock/screensaver inhibition (PT-33):
 │       │                      # pure hold/release state machine + per-platform
 │       │                      # D-Bus / Win32 / IOKit implementations
+│       ├── system_locale.rs   # OS region locale tag (Unix env / Win32 user locale; PT-40)
 │       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
-│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, full-images, power)
+│       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, full-images, power, locale)
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
@@ -235,7 +237,7 @@ arguments. The backend also creates, restores and saves the main window
 restored, then shown). Rust exposes the image/settings/cache/thumbnail/
 full-image-transcode/sleep-inhibition commands via `#[tauri::command]` + `tauri::generate_handler!`; pure logic lives in the
 `image_list` / `settings` / `slideshow` / `thumbnails` / `thumb_worker` /
-`cache_policy` / `heic` / `full_images` / `window_state` (Rust) and `state` / `settings` / `shortcuts` /
+`cache_policy` / `heic` / `full_images` / `window_state` / `system_locale` (Rust) and `state` / `settings` / `shortcuts` /
 `slideshow` / `viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
 unit-tested without a webview (`power.rs` — PT-33 — splits the same way: pure
 state machine + thin cfg-gated platform I/O). Heavy commands are `async`: cache cleanup runs

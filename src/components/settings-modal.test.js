@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { renderSettingsModal, updateActionState, formatLastCheck } from "./settings-modal.js";
+import { renderSettingsModal, updateActionState, formatLastCheck, updatesPaneMarkup } from "./settings-modal.js";
 import { DEFAULT_SETTINGS } from "../settings.js";
 import pkg from "../../package.json";
 
@@ -1206,7 +1206,7 @@ describe("Cache tab", () => {
 // --- Updates tab + banner (PT-5) ----------------------------------------------
 
 describe("Updates tab (PT-5)", () => {
-  function openWithUpdater(updater, settings = makeSettings()) {
+  function openWithUpdater(updater, settings = makeSettings(), extraOptions = {}) {
     document.body.innerHTML = '<div id="modal"></div>';
     const root = document.getElementById("modal");
     const onApply = vi.fn();
@@ -1221,6 +1221,7 @@ describe("Updates tab (PT-5)", () => {
       onCancel,
       onOpenExternal,
       updater,
+      ...extraOptions,
     });
     return { root, modal, onOpenExternal };
   }
@@ -1499,6 +1500,18 @@ describe("Updates tab (PT-5)", () => {
     expect(root.querySelector('[data-pane="updates"]').textContent).toContain("Last check:");
   });
 
+  it("shows the last-check time in the OS locale (PT-40)", () => {
+    const { root } = openWithUpdater(
+      { getState: () => updateState({ phase: "idle", lastCheckAt: 1734652800000 }) },
+      makeSettings(),
+      { getSystemLocale: () => "de-CH" },
+    );
+    // Swiss-German dates are dot-separated — the region format, not the
+    // webview default, decides. (The time zone only shifts the time part,
+    // never the date pattern.)
+    expect(root.querySelector('[data-pane="updates"]').textContent).toMatch(/\d{2}\.\d{2}\.\d{4}/);
+  });
+
   it("re-renders banner and pane on refreshUpdates", () => {
     let current = updateState();
     const { root, modal } = openWithUpdater({ getState: () => current });
@@ -1534,6 +1547,31 @@ describe("update helpers (PT-5)", () => {
     expect(formatLastCheck("banana")).toBe("never");
     // 1734652800000 = 2024-12-20T00:00:00Z — the year renders in any locale.
     expect(formatLastCheck(1734652800000)).toContain("2024");
+  });
+
+  it("formatLastCheck formats in the OS locale when given one (PT-40)", () => {
+    // Date shapes per locale; the time zone only shifts the time part.
+    expect(formatLastCheck(1734652800000, "de-CH")).toMatch(/^\d{2}\.\d{2}\.\d{4}/);
+    expect(formatLastCheck(1734652800000, "en-US")).toMatch(/^\d{1,2}\/\d{1,2}\/\d{4}/);
+  });
+
+  it("updatesPaneMarkup renders the last-check line in the OS locale (PT-40)", () => {
+    const update = {
+      phase: "idle",
+      kind: "appimage",
+      supportsInPlaceUpdate: true,
+      requiresAdminPrompt: false,
+      lastCheckAt: 1734652800000,
+      update: null,
+      progress: null,
+      error: null,
+      failedAction: null,
+      errorKind: null,
+    };
+    expect(updatesPaneMarkup(makeSettings(), update, "de-CH")).toMatch(/\d{2}\.\d{2}\.\d{4}/);
+    expect(updatesPaneMarkup(makeSettings(), update, "en-US")).toMatch(/\d{1,2}\/\d{1,2}\/\d{4}/);
+    // No locale → the runtime default (previous behavior), year still visible.
+    expect(updatesPaneMarkup(makeSettings(), update)).toContain("2024");
   });
 
   it("updateActionState gates only macOS behind the acknowledgment", () => {

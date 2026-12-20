@@ -1,7 +1,8 @@
 //! Tauri commands: thin wrappers around the pure logic in `image_list`,
 //! `settings`, `thumbnails`, `full_images` (HEIC transcodes, PT-23),
-//! `cache_policy`, `power` (slideshow sleep inhibition, PT-33) and
-//! `update_support` (installation-type detection for in-app updates, PT-5).
+//! `cache_policy`, `power` (slideshow sleep inhibition, PT-33),
+//! `update_support` (installation-type detection for in-app updates, PT-5)
+//! and `system_locale` (OS locale tag for date/time formatting, PT-40).
 //!
 //! Heavy commands are `async`: cache cleanup runs its blocking work via
 //! `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto
@@ -10,6 +11,7 @@
 pub mod cache;
 pub mod full_images;
 pub mod images;
+pub mod locale;
 pub mod power;
 pub mod settings;
 pub mod thumbnails;

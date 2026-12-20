@@ -29,6 +29,12 @@ mod large_profile;
 mod power;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod slideshow;
+// OS region-format locale tag for date/time formatting (PT-40): POSIX locale
+// env vars (LC_TIME first — the category the desktop region format controls)
+// on Unix, the user's "Standards and Formats" locale on Windows, and `None`
+// on macOS (WebKit's default already follows AppleLocale). Normalized to a
+// BCP-47-ish tag for the frontend's Intl calls.
+pub(crate) mod system_locale;
 pub(crate) mod thumb_worker;
 pub(crate) mod thumbnails;
 // Installation-type detection for in-app updates (PT-5): pure classification
@@ -412,6 +418,7 @@ pub fn run() {
             commands::full_images::ensure_transcoded_image,
             commands::power::set_slideshow_inhibit,
             commands::update::update_installation_info,
+            commands::locale::system_locale,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
