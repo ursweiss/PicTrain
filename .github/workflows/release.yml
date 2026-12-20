@@ -144,6 +144,11 @@ jobs:
   build:
     name: Build ${{ matrix.label }}
     needs: create-release
+    # PT-5: the updater signing keypair (minisign — independent of OS code
+    # signing) lives in this environment's secrets. The environment's
+    # deployment rule allows only `v*` tags, so branch/PR/dispatch runs can
+    # never read the key; required reviewers add the human checkpoint.
+    environment: updater-signing
     permissions:
       contents: write # upload release assets
       id-token: write # OIDC token for actions/attest — Sigstore keyless signing (PT-16)
@@ -207,10 +212,23 @@ jobs:
       - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # PT-5 updater signing — resolved from the `updater-signing`
+          # environment (the job references it). The CLI warns at build time
+          # if the private key doesn't match the pubkey in tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release-id }}
           releaseDraft: true # the pre-created release is a draft (D1)
-          uploadUpdaterJson: false # no updater plugin → no latest.json
+          # PT-5: generate + upload latest.json (the updater manifest). The
+          # matrix jobs merge their platform entries into the one asset —
+          # the action reads the existing asset, merges, re-uploads. URLs
+          # point at releases/latest/download/… (releaseId without tagName)
+          # → stable releases only; RC pre-releases are never served.
+          uploadUpdaterJson: true
+          # The generic windows-x86_64 key gets the NSIS bundle (the common,
+          # per-user install); the installer-specific keys route MSI installs.
+          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}${{ matrix.platform == 'windows-latest' && contains(github.ref_name, '-') && ' --bundles nsis' || '' }}
           # --- Code signing: traditional signing decided against (PT-16) ---
           # Real signing needs paid certs on every platform that warns
@@ -221,8 +239,8 @@ jobs:
           # publicly verifiable). If traditional signing ever lands:
           # secrets go to an environment with required reviewers (Windows
           # env WINDOWS_CERTIFICATE + WINDOWS_CERTIFICATE_PASSWORD).
-          # Updater (PT-5): enable uploadUpdaterJson once tauri-plugin-updater
-          # exists — minisign keys, independent of code signing.
+          # Updater (PT-5): enabled above — minisign signing via the
+          # `updater-signing` environment, independent of code signing.
 
       # PT-36 ④: CycloneDX SBOMs (Rust + npm) — platform-independent, one
       # per release (plan D1): cargo --target all captures the dependencies
@@ -258,6 +276,10 @@ jobs:
       # least one bundle. Windows RC tags produce NSIS only, so the empty
       # msi glob is fine — no if-guard needed. The sbom glob (PT-36) matches
       # only on the ubuntu job — tolerated empty elsewhere (same rule).
+      # PT-5: the two extra subject globs below — updater signature files
+      # (one per updater bundle, next to it) and the updater manifest the
+      # action writes to the workspace root — are release artifacts the
+      # updater and supply-chain auditors consume.
       - name: Attest release artifacts
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -271,6 +293,8 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/sbom/*.json
+            src-tauri/target/release/bundle/*/*.sig
+            latest.json
 
       - name: Attach pacman source package to the release
         # tauri-action does not detect pacman bundles — remove this step
