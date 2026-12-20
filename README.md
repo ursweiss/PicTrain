@@ -148,11 +148,14 @@ Apple Silicon (M1); the same steps apply to Intel Macs.
 **More info** → **Run anyway**.
 
 Signing would remove these steps — it costs money, so it is not planned for
-now (PT-16 decision and the minisign-based update plan, PT-5, are documented
-in [docs/distribution.md](docs/distribution.md)). Every release artifact does
-carry a build-provenance attestation (Sigstore, PT-16):
-`gh attestation verify <file> -R ursweiss/PicTrain` confirms the download was
-built by this repo's CI.
+now (the PT-16 decision is documented in
+[docs/distribution.md](docs/distribution.md)). App updates themselves are
+signed independently with minisign (PT-5): **Settings → Updates** shows
+available updates and installs them in place wherever the platform supports
+it (AppImage, deb, rpm, Windows; macOS behind an explicit acknowledgment).
+Every release artifact also carries a build-provenance attestation (Sigstore,
+PT-16): `gh attestation verify <file> -R ursweiss/PicTrain` confirms the
+download was built by this repo's CI.
 
 ### Run
 

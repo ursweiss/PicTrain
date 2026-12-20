@@ -10,7 +10,7 @@ Settings live as pretty-printed JSON at
 The backend (`src-tauri/src/settings.rs`) loads and saves the file. The
 frontend (`src/settings.js`) validates and merges it over the defaults on
 every load — unknown or invalid values fall back to the defaults. The
-settings modal (General / Viewer / Slideshow / File & Folder / Cache / Shortcuts / About tabs) edits
+settings modal (General / Viewer / Slideshow / File & Folder / Cache / Shortcuts / Updates / About tabs) edits
 all of these. The General tab exposes the theme (System / Light / Dark); the
 landing screen and the viewer footer also carry a quick-cycle button that
 moves through the three themes and persists the choice immediately.
@@ -34,6 +34,9 @@ moves through the three themes and persists the choice immediately.
 | `folderHandling` | object | see below | — | Folder handling defaults |
 | `cachePolicy` | object | see below | — | Cache cleanup policy (mode + per-folder age/size limits) |
 | `shortcuts` | object | `{}` | — | Command id → list of bindings (see below) |
+| `updateCheckInterval` | string | `"weekly"` | `"off"`, `"daily"`, `"weekly"` | How often the app checks for updates automatically (PT-5, see Updates below); the manual check always works |
+| `lastUpdateCheckAt` | number (epoch ms) or null | `null` | positive integer, or null = never | When the last successful update check ran — written by the update service, shown in the Updates tab |
+| `macosUpdatesAcknowledged` | boolean | `false` | — | One-time acknowledgment of the macOS update warning (unsigned builds); macOS updates stay gated until `true` (PT-5) |
 
 ### `theme`
 
@@ -270,6 +273,41 @@ Merge rules (`mergeShortcuts` in `src/shortcuts.js`):
 - A command with an explicit **empty array** stays unbound (the key does
   nothing).
 - Conflicts (the same binding on two commands) are flagged in the modal.
+
+## Updates (PT-5)
+
+The **Updates tab** (between Shortcuts and About) and the update service
+(`src/updater.js`) handle in-app updates:
+
+- **Automatic checks** — `updateCheckInterval` (`off` / `daily` / `weekly`,
+  default weekly). A check runs at startup when due and from an hourly
+  timer whenever the interval says so. **Indicator-only by design**: an
+  available update shows as a red dot on the settings buttons (viewer and
+  landing) and a banner in the General tab — never a popup or overlay on
+  startup.
+- **Manual check** — the "Check for updates" button in the Updates tab runs
+  a check at any time, including while the interval is `off`.
+- **Install** — only via the Update button (no auto-download). The download
+  shows live progress; the app then relaunches (Linux/macOS) or the
+  installer restarts it (Windows). deb/rpm installs prompt for admin rights
+  before installing (the packages come straight from the GitHub release, not
+  from a system repository).
+- **Failure states** are worded per cause (no feed published yet — the
+  pre-first-release state, network problems, signature rejection, …) and
+  always expose the **raw error** in an "Error details" toggle with a copy
+  button. Failures are never silent and never look like breakage when they
+  are expected.
+- **Unsupported installations** (pacman/AUR, dev/E2E builds) show a note
+  instead — updates are managed by the system package manager, and no
+  checks run for them.
+- **macOS** — updates are enabled behind the one-time acknowledgment
+  (`macosUpdatesAcknowledged`) with a red warning: unsigned builds may need
+  a manual "Open Anyway" approval in System Settings → Privacy & Security
+  after an update.
+- Every bundle is minisign-verified and version-bound before it is
+  installed, from the stable-release feed
+  (`releases/latest/download/latest.json`) — see
+  [distribution.md](distribution.md) and [release.md](release.md).
 
 ## Backend model vs. frontend model
 

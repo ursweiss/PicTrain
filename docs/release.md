@@ -116,6 +116,30 @@ as the runbook proceeds.
 - **Published by mistake**: GitHub allows unpublishing inside a short
   grace window — act immediately, with a dedicated approval.
 
+## Updater signing & key custody (PT-5)
+
+Release builds sign their updater bundles (AppImage, deb, rpm, NSIS, MSI,
+`.app.tar.gz`) with the project minisign keypair and publish a merged
+`latest.json` update manifest (tauri-action, `uploadUpdaterJson`). The key
+lives only in the protected **`updater-signing` GitHub environment**
+(`TAURI_SIGNING_PRIVATE_KEY` + `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets;
+the environment's deployment rule allows `v*` tags only). The release flow
+itself is unchanged — signing is automatic once the tag build runs; the
+build log warns if the private key ever stops matching the configured
+pubkey.
+
+Custody rules:
+
+- The private key is generated **once** (`tauri signer generate`) and backed
+  up **offline** by the maintainer. Losing it means no future update can
+  ever be published to existing installs — never rotate it casually.
+- The key is never committed and never placed on dev machines. Local
+  bundles are built unsigned: `npm run tauri -- build -- --no-sign`.
+- The public key is embedded in the app (`plugins.updater.pubkey`) and is
+  public by design.
+- Verification cannot be disabled, and every bundle is version-bound
+  (`requireSignedVersion`) — see [distribution.md](distribution.md).
+
 ## Tooling reference
 
 | What | Command / file |
@@ -131,3 +155,5 @@ as the runbook proceeds.
 | Dependency dry-run | `npm run deps:dry-run` |
 | Changelog config | `cliff.toml` |
 | CI guard + notes generation | `.github/workflows/release.yml` (create-release job) |
+| Updater signing key | `updater-signing` environment secrets (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) |
+| Local unsigned bundle build | `npm run tauri -- build -- --no-sign` |
