@@ -43,7 +43,7 @@ proceeds. Steps run in order.
 |---|---|---|---|
 | 0 | Plan — on `main`, before the worktree | Read the ticket; decide scope and testing tier (AGENTS.md); write/update the plan doc in the **main checkout's** `plans/` — never inside the worktree (see "Plans & local artifacts"). Naming: `<UTC timestamp>_<ticket-slug>.md`. Tier 0/1 skips this step. | agent |
 | 1 | Worktree + branch — **before any edit** | `git worktree add ../PicTrain-<topic> -b <branch>` → `npm ci` inside. Branch naming per [workflow.md](workflow.md): `feat/<topic>`, `fix/<topic>`, `agent/<pt-n>`. Verify: `git branch --show-current` is not `main`. | agent |
-| 2 | Implement | Follow the plan; conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
+| 2 | Implement | Follow the plan — the worktree does **not** contain it (gitignored): read it from the main checkout at `../PicTrain/plans/<file>` (the sibling naming guarantees the path; see "Plans & local artifacts"). Conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
 | 3 | Verify per tier | T1 `test:related` + `test:rust:related` · T2 `test:fast` + `check:clean` · T3 + `test:e2e:viewer` (+ `test:e2e:landing` if the landing screen changed) · T4 full `test:e2e`. All green before committing. | agent |
 | 4 | **[P] — commit** | Conventional Commits, ticket in the subject (`feat(viewer): … (PT-26)`). The hooks run (pre-commit + commit-msg); never `--no-verify`. | agent after approval |
 | 5 | **[P] — push + PR** | `git push -u origin <branch>` → `gh pr create` with the conventional title (= changelog entry) and a what/why body. | agent after approval |
@@ -70,6 +70,17 @@ vanishes at exactly the moment the runbook expects the agent to clean
 up. The main tree is never removed, so plans made there survive the
 whole lifecycle — and the plan in main *not* being updated at merge
 time is expected and fine.
+
+**The worktree does not contain the plan — read it from the main
+checkout.** `git worktree add` checks out tracked content only, and
+`plans/` is ignored, so a fresh worktree has no `plans/` directory
+(verified 2026-12-20). That is a feature: the main tree's copy stays
+the single source of truth. Work in a worktree reads the plan at
+`../PicTrain/plans/` — the `../PicTrain-<topic>` naming convention
+guarantees that relative path (tools that place worktrees elsewhere:
+resolve the main checkout with `git worktree list`). Progress updates
+to a plan go to that same main-tree copy — never create a second copy
+inside the worktree.
 
 Existing naming convention: `<UTC timestamp>_<ticket-slug>.md` — e.g.
 `20261219T190738Z_pt30-dev-release-workflow.md`.

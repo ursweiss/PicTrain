@@ -528,9 +528,10 @@ cleanup: **docs/development.md** (PT-43); model + policy:
    the maintainer's Tier 0/1 fast path — never agent work. A trivial
    change goes straight to `main` only on an explicit maintainer
    instruction.
-4. Implement per the plan and the conventions above; verify per the
-   testing tier (CI runs the Fast tier only — E2E/coverage stay local
-   obligations).
+4. Implement per the plan and the conventions above — the worktree
+   does **not** contain the plan (gitignored): read it from the main
+   checkout at `../PicTrain/plans/`; verify per the testing tier (CI
+   runs the Fast tier only — E2E/coverage stay local obligations).
 5. Commit (conventional message with the PT ticket, hooks on — never
    `--no-verify`), push, open the PR with a **conventional title** —
    it becomes the squash-merge commit = the changelog entry, and its
