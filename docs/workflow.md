@@ -1,9 +1,12 @@
 # PicTrain — Workflow
 
-How code gets onto `main`, and how `main` ships. The release path
-(tag-driven, RC cycle, gated publish) is unchanged and lives in
-[release.md](release.md) — this file covers the development side:
-branching, commits, PRs, CI and branch protection.
+How code gets onto `main`, and how `main` ships. This file is the
+model and policy: branching, commits, PRs, CI and branch protection.
+The step-by-step procedure agents follow (worktree-first runbook,
+approval points, failure paths, cleanup) lives in
+[development.md](development.md); the release path (tag-driven, RC
+cycle, gated publish) is unchanged and lives in
+[release.md](release.md).
 
 Context: small code base, one maintainer, development often in
 dedicated AI-agent worktrees. The model keeps `main` as the only

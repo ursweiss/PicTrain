@@ -178,7 +178,9 @@ PicTrain/
 ├── package.json / vite.config.js / index.html
 ├── commitlint.config.js       # conventional-commit rules (PT-29)
 ├── cliff.toml / CHANGELOG.md  # git-cliff changelog generation (PT-29)
-├── docs/                      # architecture, settings, shortcuts, testing, performance, distribution
+├── docs/                      # architecture, settings, shortcuts, testing, performance,
+│                              # distribution, development.md (agent runbook, PT-43),
+│                              # workflow.md (model/policy, PT-30), release.md (PT-29)
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
 │   ├── state.js               # pure image-list/index state (wrap-around)
@@ -506,15 +508,36 @@ Rules of thumb:
 ## Workflow
 
 `main` is the only long-lived branch — releasable at any time,
-releases stay tag-driven (PT-29 runbook). Non-trivial work happens on
-short-lived branches (one AI-agent worktree = one branch); trivial
-Tier 0/1 changes go straight to `main`. PRs are the gate for
-contributor code: CI lints the PR title (it becomes the squash-merge
-commit = the changelog entry) and the branch commits, and runs the
-fast tier. Merges are **squash-only** with branch auto-delete. Branch
-protection requires the Fast-tier check for PR merges (the admin
-direct-push path stays open for Tier 0/1). Full model + conventions:
-**docs/workflow.md** (PT-30).
+releases stay tag-driven (PT-29 runbook). **How an agent implements a
+change** — full runbook with approval points, failure paths and
+cleanup: **docs/development.md** (PT-43); model + policy:
+**docs/workflow.md** (PT-30):
+
+1. **Worktree + branch first, before any edit** —
+   `git worktree add ../PicTrain-<topic> -b <branch>` + `npm ci`
+   inside. Branch naming: `feat/<topic>`, `fix/<topic>`,
+   `agent/<pt-n>`. One worktree = one branch = one unit of work. The
+   main checkout stays on clean `main` (the maintainer runs the app
+   from it).
+2. **Agents never push to `main`.** The admin direct-push bypass is
+   the maintainer's Tier 0/1 fast path — never agent work. A trivial
+   change goes straight to `main` only on an explicit maintainer
+   instruction.
+3. Implement per the conventions above; verify per the testing tier
+   (CI runs the Fast tier only — E2E/coverage stay local obligations).
+4. Commit (conventional message with the PT ticket, hooks on — never
+   `--no-verify`), push, open the PR with a **conventional title** —
+   it becomes the squash-merge commit = the changelog entry, and its
+   CI lint is advisory, so get it right at creation.
+5. Wait for the Fast tier green (`gh pr checks <n> --watch`), then
+   propose the merge: `gh pr merge --squash --delete-branch`
+   (squash-only; the remote branch auto-deletes).
+6. Clean up: `git worktree remove`, `git fetch --prune`,
+   `git branch -D` (a squash-merge makes `-d` refuse).
+
+Commit / push / PR / merge / cleanup are approval points: propose and
+wait, unless the instruction pre-authorizes the runbook (the same
+propose-and-approve rule as the release process, PT-29 D11).
 
 ## Forbidden patterns
 

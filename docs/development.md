@@ -1,0 +1,113 @@
+# PicTrain — Development process
+
+The canonical runbook for getting a change onto `main`: worktrees,
+branches, tests, commits, PRs, CI gates, merges, cleanup (PT-43).
+Audience: the maintainer and the AI agents assisting them — the
+development-side twin of [release.md](release.md). The underlying
+model (why `main` is the only long-lived branch, branch protection,
+squash-only policy) lives in [workflow.md](workflow.md); this file is
+the procedure.
+
+## Principles
+
+- **Worktree-first, before the first edit.** Non-trivial work starts
+  by creating a worktree + branch (runbook step 1) — never by editing
+  the main tree. The main checkout stays on `main`, clean, and is what
+  the maintainer runs the app from (`npm run tauri dev`).
+- **Agents never push to `main`.** Branch protection's admin bypass
+  (`enforce_admins: false`) is a deliberate fast path for the
+  maintainer's own Tier 0/1 changes — never for agent work. When in
+  doubt, take the PR path; it costs minutes, the bypass costs trust
+  in the gate.
+- **Propose-and-approve** (the same rule as release.md D11): commit,
+  push, PR, merge and cleanup happen only on an explicit approval, or
+  when the instruction covers them up front ("implement PT-43
+  end-to-end" pre-authorizes the whole runbook). Approval points are
+  marked **[P]** below.
+- **The PR title is the changelog entry.** The squash-merge commit is
+  generated from it (git-cliff). It must be a valid Conventional
+  Commits header *at creation* — the `pr-title.yml` lint is advisory
+  and will not block a bad merge.
+- **CI is a backstop, not the gate.** CI runs the Fast tier only.
+  E2E and coverage are local obligations (AGENTS.md "Testing tiers");
+  the merge proposal is made only after the right tier ran green
+  locally.
+
+## The runbook
+
+`[P]` = approval point — the agent makes a brief proposal and waits.
+A pre-authorized instruction grants the approvals as the runbook
+proceeds. Steps run in order.
+
+| # | Step | Commands / notes | Who |
+|---|---|---|---|
+| 0 | Classify the change | Which testing tier applies (AGENTS.md)? Ticket id? Scope of the work? | agent |
+| 1 | Worktree + branch — **before any edit** | `git worktree add ../PicTrain-<topic> -b <branch>` → `npm ci` inside. Branch naming per [workflow.md](workflow.md): `feat/<topic>`, `fix/<topic>`, `agent/<pt-n>`. Verify: `git branch --show-current` is not `main`. | agent |
+| 2 | Implement | Conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
+| 3 | Verify per tier | T1 `test:related` + `test:rust:related` · T2 `test:fast` + `check:clean` · T3 + `test:e2e:viewer` (+ `test:e2e:landing` if the landing screen changed) · T4 full `test:e2e`. All green before committing. | agent |
+| 4 | **[P] — commit** | Conventional Commits, ticket in the subject (`feat(viewer): … (PT-26)`). The hooks run (pre-commit + commit-msg); never `--no-verify`. | agent after approval |
+| 5 | **[P] — push + PR** | `git push -u origin <branch>` → `gh pr create` with the conventional title (= changelog entry) and a what/why body. | agent after approval |
+| 6 | CI gate | `gh pr checks <n> --watch` — "Fast tier" (required; includes the branch-commit lint) and "PR title" (advisory, green by rule) both pass. Red → fix forward on the branch and push again (the stale run auto-cancels). | agent |
+| 7 | **[P] — merge** | `gh pr merge <n> --squash --delete-branch` — or the maintainer merges from the UI and the agent picks up at step 8. | maintainer approves |
+| 8 | Cleanup | `git worktree remove ../PicTrain-<topic>` · `git fetch --prune` · `git branch -D <branch>` (a squash-merge makes `-d` refuse) · confirm `main` contains the change (`git log main --oneline -3`) · report the result. | agent |
+
+## Worktrees
+
+- **One worktree = one branch = one unit of work** (workflow.md).
+  Directory: a sibling of the repo, `../PicTrain-<topic>` — kebab-case,
+  matching the branch topic. Never inside the repo: the main tree
+  stays clean for `npm run tauri dev` and `npm run check`.
+- **Fresh worktree = fresh `node_modules`**: `npm ci` before any test
+  or build command.
+- **Parallel worktrees contend on the shared `src-tauri/target/`**:
+  serialize cargo-heavy steps, or give a worktree its own target dir
+  (`CARGO_TARGET_DIR=src-tauri/target-<topic>`).
+- **Tool shortcuts** — the git commands above are canonical and work
+  for every agent tool. OpenCode sessions may use the built-in
+  worktree tool and move the session into it; Orca worker setups
+  manage worktrees through the orchestration skill (same
+  one-worktree-one-branch rule; the orchestrator merges in sequence).
+
+## Trivial changes (Tier 0/1)
+
+Comments, copy, formatting, one-liners may go straight to `main` —
+but only on an **explicit maintainer instruction** ("push this
+straight to main"). An agent never chooses that path on its own.
+Hooks + the CI push-run are the backstop, as workflow.md documents.
+
+## Failure paths
+
+- **Fast tier red**: fix forward on the branch (new commit, or amend
+  + force-push the PR branch) and push — `ci.yml`'s concurrency
+  cancels the stale run. Never merge red.
+- **PR title lint red**: retitle (`gh pr edit <n> --title "…"`) — the
+  `edited` trigger re-lints without a push.
+- **Branch stale vs `main`**: rebase onto `main`, force-push the PR
+  branch (the force-push protection covers `main` only). Linear
+  history is required — never a merge commit.
+- **`gh pr merge` refuses**: check the squash-only policy and that
+  the branch still exists on the remote (`git fetch --prune` first).
+- **A worktree got stuck** (build lock, half-done state): confirm the
+  work lives on the remote branch (or is reproducible), then
+  `git worktree remove --force` + `git branch -D`.
+
+## Multi-agent work
+
+The runbook above is the single-agent path. For parallel work, the
+orchestration skill fans changes out across Orca workers — each in
+its own worktree/branch, the orchestrator merging in sequence
+(workflow.md "Branch conventions"). Every worker still follows this
+runbook for its own branch; merges happen one at a time.
+
+## Tooling reference
+
+| What | Command |
+|---|---|
+| Worktree | `git worktree add ../PicTrain-<topic> -b <branch>` / `git worktree remove <dir>` |
+| PR | `gh pr create` / `gh pr view` / `gh pr edit <n> --title …` |
+| CI wait | `gh pr checks <n> --watch` |
+| Merge | `gh pr merge <n> --squash --delete-branch` |
+| Cleanup | `git fetch --prune` · `git branch -D <branch>` |
+| Test tiers | AGENTS.md "Testing tiers" |
+| Model & policy | [workflow.md](workflow.md) |
+| Release procedure | [release.md](release.md) |
