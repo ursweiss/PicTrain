@@ -52,7 +52,9 @@ system → light → dark → system and persists the choice immediately.
 ### `highlightColor`
 
 Hex color (`#rrggbb`) applied as the `--highlight` CSS variable — buttons,
-active thumbnails, focus rings, the slideshow pill accent, etc.
+active thumbnails, focus rings, the slideshow pill accent, etc. The visual
+system that consumes it (tokens, contrast notes) is documented in
+[style-guide.md](style-guide.md) (§2.2).
 
 ### `mouseWheelFunction`
 

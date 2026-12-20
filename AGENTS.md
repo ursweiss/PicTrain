@@ -179,7 +179,8 @@ PicTrain/
 ├── commitlint.config.js       # conventional-commit rules (PT-29)
 ├── cliff.toml / CHANGELOG.md  # git-cliff changelog generation (PT-29)
 ├── docs/                      # architecture, settings, shortcuts, testing, performance,
-│                              # distribution, development.md (agent runbook, PT-43),
+│                              # distribution, style-guide.md (UI style reference, PT-39),
+│                              # development.md (agent runbook, PT-43),
 │                              # workflow.md (model/policy, PT-30), release.md (PT-29)
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
@@ -387,19 +388,14 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
 
 ## Icons
 
-Every UI icon is an **SVG file** in `src/assets/icons/*.svg`, imported as raw
-markup (Vite `?raw`) and referenced via the single shared module
-`src/icons.js` (`ICONS` / `icon(name)`). Every icon carries a stable
-`data-icon="<name>"` marker on the root `<svg>` — tests and consumers assert
-on that marker, never on glyph codepoints.
-
-- **Never render an icon as a font glyph.** Glyphs render with inconsistent
-  vertical metrics across platforms (the half-filled-circle bug) and cannot
-  be aligned reliably. If a new icon is needed: add the SVG file (with the
-  `data-icon` marker) and register it in `ICONS`. The pre-commit hook blocks
-  the migrated icon glyphs (▶ ⏸ ❚ ⚙ ‹ › ⛶ ☀ ☾ ◐ and their entities).
-- Plain text stays plain text (e.g. "Fit", "Sequential", "Once") — only icons
-  are SVGs.
+Every UI icon is an **SVG file** in `src/assets/icons/*.svg`, registered in
+`src/icons.js` (`ICONS` / `icon(name)`) and carrying a stable
+`data-icon="<name>"` marker — tests and consumers assert on that marker,
+never on glyph codepoints. **Never render an icon as a font glyph** (the
+pre-commit hook blocks the migrated glyphs: ▶ ⏸ ❚ ⚙ ‹ › ⛶ ☀ ☾ ◐ and their
+entities); plain text stays plain text — only icons are SVGs. Full
+convention — file format, size slots, brand/art exceptions —
+**[docs/style-guide.md](docs/style-guide.md)** (PT-39).
 
 ## Pre-commit hygiene
 
