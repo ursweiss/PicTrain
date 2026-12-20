@@ -27,6 +27,15 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4QUNGQzkxMjEzNDEyNjQKUldSa0VqUWhrZnlzdUFtbkprMiszdVk5dGRRUUx1Qks4c0hnOWR1bDdnRFl4d1oweGV3SWp1OXAK",
+      "endpoints": [
+        "https://github.com/ursweiss/PicTrain/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true
+    }
+  },
   "bundle": {
     "active": true,
     "targets": [
@@ -39,6 +48,7 @@
       "app",
       "dmg"
     ],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

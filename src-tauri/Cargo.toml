@@ -44,6 +44,13 @@ tauri-plugin-dialog = { version = "2", default-features = false, features = ["xd
 # Open external links (About tab: GitHub, Ko-fi — PT-22) in the default
 # browser. Scoped in capabilities/default.json to the two hosts we link to.
 tauri-plugin-opener = "2"
+# In-app updates (PT-5): check/download/install + relaunch. Same range
+# versioning as the other plugins; every update bundle is verified against
+# the minisign public key in tauri.conf.json (plugins.updater.pubkey) —
+# verification cannot be disabled. The frontend gates the update UI on
+# `update_installation_info` (dev/E2E/package-managed installs never check).
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 tauri-plugin-wdio-webdriver = { version = "2.0.0-next.1", optional = true }
 
 # Native window signals (Linux only): lets the backend detect when the pointer

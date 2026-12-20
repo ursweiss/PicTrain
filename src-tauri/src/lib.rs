@@ -31,6 +31,9 @@ mod power;
 pub(crate) mod slideshow;
 pub(crate) mod thumb_worker;
 pub(crate) mod thumbnails;
+// Installation-type detection for in-app updates (PT-5): pure classification
+// of what the running PicTrain is, so the frontend can gate the update UI.
+pub(crate) mod update_support;
 pub(crate) mod window_state;
 
 #[cfg(test)]
@@ -336,6 +339,13 @@ pub fn run() {
         // External links (About tab — PT-22). The capability scopes the
         // plugin to the GitHub / Ko-fi hosts; anything else is denied.
         .plugin(tauri_plugin_opener::init())
+        // In-app updates (PT-5): check/download/install + relaunch. The
+        // endpoint and the minisign public key live in tauri.conf.json
+        // (plugins.updater); every bundle is signature-verified — that
+        // cannot be disabled. The frontend gates the update UI on
+        // `update_installation_info` (dev/E2E/package-managed never check).
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Paths opened via OS file-open events (macOS `RunEvent::Opened`)
         // until the frontend reads them — see `get_startup_paths`.
         .manage(std::sync::Mutex::new(Vec::<String>::new()))
@@ -401,6 +411,7 @@ pub fn run() {
             commands::thumbnails::ensure_thumbnail,
             commands::full_images::ensure_transcoded_image,
             commands::power::set_slideshow_inhibit,
+            commands::update::update_installation_info,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
