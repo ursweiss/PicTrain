@@ -228,7 +228,7 @@ PicTrain/
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
-├── plans/                     # gitignored — local plan docs
+├── plans/                     # gitignored — local plan docs (written on main, pre-worktree — see development.md)
 └── tmp/                       # gitignored — design screenshots
 ```
 
@@ -513,26 +513,32 @@ change** — full runbook with approval points, failure paths and
 cleanup: **docs/development.md** (PT-43); model + policy:
 **docs/workflow.md** (PT-30):
 
-1. **Worktree + branch first, before any edit** —
+1. **Plan on `main` first** — write the ticket's plan doc in the main
+   checkout's `plans/` (a rough local log — gitignored, never
+   committed; naming `<UTC timestamp>_<ticket-slug>.md`). Never plan
+   inside a worktree: `git worktree remove` deletes ignored files
+   silently at cleanup (verified 2026-12-20). Tier 0/1 skips planning.
+2. **Worktree + branch, before any edit** —
    `git worktree add ../PicTrain-<topic> -b <branch>` + `npm ci`
    inside. Branch naming: `feat/<topic>`, `fix/<topic>`,
    `agent/<pt-n>`. One worktree = one branch = one unit of work. The
    main checkout stays on clean `main` (the maintainer runs the app
    from it).
-2. **Agents never push to `main`.** The admin direct-push bypass is
+3. **Agents never push to `main`.** The admin direct-push bypass is
    the maintainer's Tier 0/1 fast path — never agent work. A trivial
    change goes straight to `main` only on an explicit maintainer
    instruction.
-3. Implement per the conventions above; verify per the testing tier
-   (CI runs the Fast tier only — E2E/coverage stay local obligations).
-4. Commit (conventional message with the PT ticket, hooks on — never
+4. Implement per the plan and the conventions above; verify per the
+   testing tier (CI runs the Fast tier only — E2E/coverage stay local
+   obligations).
+5. Commit (conventional message with the PT ticket, hooks on — never
    `--no-verify`), push, open the PR with a **conventional title** —
    it becomes the squash-merge commit = the changelog entry, and its
    CI lint is advisory, so get it right at creation.
-5. Wait for the Fast tier green (`gh pr checks <n> --watch`), then
+6. Wait for the Fast tier green (`gh pr checks <n> --watch`), then
    propose the merge: `gh pr merge --squash --delete-branch`
    (squash-only; the remote branch auto-deletes).
-6. Clean up: `git worktree remove`, `git fetch --prune`,
+7. Clean up: `git worktree remove`, `git fetch --prune`,
    `git branch -D` (a squash-merge makes `-d` refuse).
 
 Commit / push / PR / merge / cleanup are approval points: propose and
@@ -549,5 +555,9 @@ propose-and-approve rule as the release process, PT-29 D11).
   the docs/release.md runbook as approved proposals (PT-29 D11). Never
   add or change remotes; never force-push; deletions need a dedicated
   approval.
-- No editing of `plans/` or `tmp/` (gitignored, local only).
+- `plans/` and `tmp/` are gitignored scratch space — agents MAY use
+  them freely (plan docs, progress notes, experiments, screenshots);
+  never commit anything from them and never treat them as part of the
+  codebase. Plan docs are written on `main` before the worktree is
+  created (development.md step 0) so they survive worktree cleanup.
 - No ignoring `Cargo.lock` (this is a binary app — commit the lockfile).

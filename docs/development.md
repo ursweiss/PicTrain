@@ -41,15 +41,43 @@ proceeds. Steps run in order.
 
 | # | Step | Commands / notes | Who |
 |---|---|---|---|
-| 0 | Classify the change | Which testing tier applies (AGENTS.md)? Ticket id? Scope of the work? | agent |
+| 0 | Plan — on `main`, before the worktree | Read the ticket; decide scope and testing tier (AGENTS.md); write/update the plan doc in the **main checkout's** `plans/` — never inside the worktree (see "Plans & local artifacts"). Naming: `<UTC timestamp>_<ticket-slug>.md`. Tier 0/1 skips this step. | agent |
 | 1 | Worktree + branch — **before any edit** | `git worktree add ../PicTrain-<topic> -b <branch>` → `npm ci` inside. Branch naming per [workflow.md](workflow.md): `feat/<topic>`, `fix/<topic>`, `agent/<pt-n>`. Verify: `git branch --show-current` is not `main`. | agent |
-| 2 | Implement | Conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
+| 2 | Implement | Follow the plan; conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
 | 3 | Verify per tier | T1 `test:related` + `test:rust:related` · T2 `test:fast` + `check:clean` · T3 + `test:e2e:viewer` (+ `test:e2e:landing` if the landing screen changed) · T4 full `test:e2e`. All green before committing. | agent |
 | 4 | **[P] — commit** | Conventional Commits, ticket in the subject (`feat(viewer): … (PT-26)`). The hooks run (pre-commit + commit-msg); never `--no-verify`. | agent after approval |
 | 5 | **[P] — push + PR** | `git push -u origin <branch>` → `gh pr create` with the conventional title (= changelog entry) and a what/why body. | agent after approval |
 | 6 | CI gate | `gh pr checks <n> --watch` — "Fast tier" (required; includes the branch-commit lint) and "PR title" (advisory, green by rule) both pass. Red → fix forward on the branch and push again (the stale run auto-cancels). | agent |
 | 7 | **[P] — merge** | `gh pr merge <n> --squash --delete-branch` — or the maintainer merges from the UI and the agent picks up at step 8. | maintainer approves |
 | 8 | Cleanup | `git worktree remove ../PicTrain-<topic>` · `git fetch --prune` · `git branch -D <branch>` (a squash-merge makes `-d` refuse) · confirm `main` contains the change (`git log main --oneline -3`) · report the result. | agent |
+
+## Plans & local artifacts
+
+`plans/` and `tmp/` are gitignored scratch space, local-only — agents
+may use them freely (plan docs, progress notes, experiments,
+screenshots). Nothing in them is ever committed, and nothing there is
+part of the codebase.
+
+**Write plan docs in the main checkout, before creating the
+worktree.** Plans are the maintainer's rough personal log of what a
+ticket set out to do — kept, not referenced later (the PR body is
+written from the change itself). A worktree is deleted at cleanup
+(step 8), and `git worktree remove` takes ignored files with it
+silently: verified 2026-12-20, a gitignored file inside a worktree
+does not block removal and is deleted with the directory — no warning,
+no `--force` needed. A plan written inside a worktree therefore
+vanishes at exactly the moment the runbook expects the agent to clean
+up. The main tree is never removed, so plans made there survive the
+whole lifecycle — and the plan in main *not* being updated at merge
+time is expected and fine.
+
+Existing naming convention: `<UTC timestamp>_<ticket-slug>.md` — e.g.
+`20261219T190738Z_pt30-dev-release-workflow.md`.
+
+Progress notes and experiments in `tmp/` may live in the worktree —
+they are ephemeral by nature. Anything in `tmp/` worth keeping (design
+screenshots, repro notes) goes to the main tree's `tmp/`, or is copied
+out before cleanup.
 
 ## Worktrees
 
@@ -73,7 +101,9 @@ proceeds. Steps run in order.
 Comments, copy, formatting, one-liners may go straight to `main` —
 but only on an **explicit maintainer instruction** ("push this
 straight to main"). An agent never chooses that path on its own.
-Hooks + the CI push-run are the backstop, as workflow.md documents.
+Tier 0/1 changes also skip planning and the worktree — no plan doc,
+no runbook. Hooks + the CI push-run are the backstop, as workflow.md
+documents.
 
 ## Failure paths
 
