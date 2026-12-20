@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0-rc.1] - 2026-12-20
+## [0.2.0] - 2026-12-20
 
 ### Added
 
@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **deps**: Advisory + registry-signature scans in deps:check (PT-36)
 - **updater**: In-app update support — plugins, config, detection (PT-5)
 - **updater**: Update-check settings + update service (PT-5)
+- **updater**: Update UI — Updates tab, banner, badge and service wiring (PT-5)
 
 ### Fixed
 
@@ -31,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the PT-16 code-signing decision (unsigned builds)
 - Document Sigstore artifact provenance (PT-16)
 - Document PT-36 supply-chain detection (advisories, alerts, SBOMs)
+- Document the updater — settings tab, key custody, distribution status (PT-5)
 
 ### Chores
 
