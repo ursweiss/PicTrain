@@ -605,7 +605,7 @@ function modalMarkup(state) {
             <div class="settings-cache-info-line" data-folder="thumbnails">Thumbnails cache: —</div>
             <div class="settings-cache-info-line" data-folder="full">Full images cache: —</div>
           </div>
-          <button type="button" class="btn-secondary settings-clear-cache">Clear cache</button>
+          <button type="button" class="settings-clear-cache">Clear cache</button>
           <p class="settings-cache-error" role="alert" hidden></p>
         </section>
         <section class="settings-pane" data-pane="shortcuts" role="tabpanel" hidden>

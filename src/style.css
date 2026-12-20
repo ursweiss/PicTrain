@@ -1571,6 +1571,32 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
   display: none;
 }
 
+/* In-pane action buttons (Clear cache, Reset all to defaults) — styled like
+   the standard controls (input fields / selects): same border, radius,
+   background and font metrics, so the pane reads as one consistent family
+   (PT-41). The compact Record/Reset row buttons and the highlight-colored
+   update buttons are intentional exceptions. The button classes used to be
+   unstyled orphans here — Clear cache fell back to the UA default button
+   (platform-bright, platform-narrow) and Reset all to defaults used the
+   compact row-button metrics. */
+.settings-clear-cache,
+.settings-reset-all {
+  padding: 0.4rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  color: var(--fg);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.settings-clear-cache:hover,
+.settings-reset-all:hover {
+  border-color: var(--muted);
+}
+
 .settings-clear-cache {
   align-self: flex-start;
 }
@@ -2071,8 +2097,7 @@ html[data-theme="light"] .shortcut-chip.conflict {
 }
 
 .shortcut-capture,
-.shortcut-reset,
-.settings-reset-all {
+.shortcut-reset {
   padding: 0.3rem 0.6rem;
   border-radius: 7px;
   border: 1px solid var(--border);
@@ -2085,8 +2110,7 @@ html[data-theme="light"] .shortcut-chip.conflict {
 }
 
 .shortcut-capture:hover,
-.shortcut-reset:hover,
-.settings-reset-all:hover {
+.shortcut-reset:hover {
   background: var(--control-bg);
   border-color: var(--muted);
 }
