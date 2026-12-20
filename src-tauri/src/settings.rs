@@ -80,6 +80,21 @@ pub enum HoldNavigation {
     Load,
 }
 
+/// Automatic update-check cadence (`updateCheckInterval`, PT-5). The frontend
+/// owns the timer and the manual check; the backend only stores the choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateCheckInterval {
+    /// Never check automatically (the manual "Check for updates" button
+    /// still works).
+    Off,
+    Daily,
+    /// Check once a week. Default — unknown values fall back to this.
+    #[serde(other)]
+    #[default]
+    Weekly,
+}
+
 /// Slideshow order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -351,6 +366,20 @@ pub struct Settings {
     /// command ids are kept for forward compatibility; the frontend is the
     /// authority on known commands and default bindings.
     pub shortcuts: HashMap<String, Vec<String>>,
+    /// Automatic update-check cadence (PT-5). The frontend owns the timer;
+    /// the backend only stores the choice. Unknown values fall back to
+    /// `weekly` via serde's struct-level `default`.
+    pub update_check_interval: UpdateCheckInterval,
+    /// Epoch milliseconds of the last *successful* update check (PT-5) — the
+    /// frontend scheduler's input; `None` means never checked successfully.
+    /// The frontend owns validation; the backend only guarantees structural
+    /// validity.
+    pub last_update_check_at: Option<u64>,
+    /// Whether the user acknowledged the macOS update warning (PT-5, plan
+    /// decision D2): macOS in-place updates stay gated until this is true —
+    /// the frontend enforces the gate in the update service, the backend
+    /// only persists the flag.
+    pub macos_updates_acknowledged: bool,
 }
 
 impl Default for Settings {
@@ -371,6 +400,9 @@ impl Default for Settings {
             folder_handling: FolderHandlingSettings::default(),
             cache_policy: CachePolicy::default(),
             shortcuts: HashMap::new(),
+            update_check_interval: UpdateCheckInterval::Weekly,
+            last_update_check_at: None,
+            macos_updates_acknowledged: false,
         }
     }
 }
@@ -967,5 +999,89 @@ mod tests {
     fn settings_path_uses_pictrain_subfolder() {
         let path = settings_path(Path::new("/data"));
         assert_eq!(path, PathBuf::from("/data/pictrain/settings.json"));
+    }
+
+    #[test]
+    fn update_fields_default_to_documented_values() {
+        let s = Settings::default();
+        assert!(matches!(
+            s.update_check_interval,
+            UpdateCheckInterval::Weekly
+        ));
+        assert_eq!(s.last_update_check_at, None);
+        assert!(!s.macos_updates_acknowledged);
+    }
+
+    #[test]
+    fn update_fields_round_trip_and_merge() {
+        let dir = make_temp_dir("update-fields");
+        let path = dir.join("settings.json");
+
+        // Partial file: the update fields merge, untouched fields keep defaults.
+        fs::write(
+            &path,
+            r#"{"updateCheckInterval":"daily","lastUpdateCheckAt":1734652800000,"macosUpdatesAcknowledged":true}"#,
+        )
+        .expect("write");
+        let loaded = load_settings(&path);
+        assert!(matches!(
+            loaded.update_check_interval,
+            UpdateCheckInterval::Daily
+        ));
+        assert_eq!(loaded.last_update_check_at, Some(1734652800000));
+        assert!(loaded.macos_updates_acknowledged);
+        assert_eq!(loaded.theme, Theme::System);
+
+        // Round trip through save/load preserves the values (camelCase keys).
+        let settings = Settings {
+            update_check_interval: UpdateCheckInterval::Off,
+            last_update_check_at: Some(42),
+            macos_updates_acknowledged: true,
+            ..Default::default()
+        };
+        save_settings(&path, &settings).expect("save");
+        let json = fs::read_to_string(&path).expect("read");
+        assert!(
+            json.contains("\"updateCheckInterval\": \"off\""),
+            "camelCase key expected: {json}"
+        );
+        assert!(
+            json.contains("\"lastUpdateCheckAt\": 42"),
+            "camelCase key expected: {json}"
+        );
+        assert_eq!(load_settings(&path), settings);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn update_check_interval_unknown_falls_back_to_weekly() {
+        let dir = make_temp_dir("update-interval");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"updateCheckInterval":"hourly"}"#).expect("write");
+        let loaded = load_settings(&path);
+        assert!(matches!(
+            loaded.update_check_interval,
+            UpdateCheckInterval::Weekly
+        ));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn update_fields_old_file_without_them_keeps_defaults() {
+        // Settings written before PT-5 lack the update fields — the struct
+        // level serde `default` fills them in; unrelated fields still merge.
+        let dir = make_temp_dir("update-missing");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"theme":"dark"}"#).expect("write");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert!(matches!(
+            loaded.update_check_interval,
+            UpdateCheckInterval::Weekly
+        ));
+        assert_eq!(loaded.last_update_check_at, None);
+        assert!(!loaded.macos_updates_acknowledged);
+        fs::remove_dir_all(&dir).ok();
     }
 }

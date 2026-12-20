@@ -1,0 +1,270 @@
+import { describe, it, expect, vi } from "vitest";
+import { UPDATE_PHASES, intervalMs, checkDue, createUpdateService } from "./updater.js";
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = 1_734_652_800_000; // fixed "now" for the due-math tests
+
+/** A fake plugin Update object with a simulated download. */
+function fakeUpdate({ version = "1.2.0", fail = false } = {}) {
+  return {
+    version,
+    body: "Release notes",
+    date: "2026-12-20T00:00:00Z",
+    downloadAndInstall: vi.fn(async (onEvent) => {
+      if (fail) throw new Error("download exploded");
+      onEvent({ event: "Started", data: { contentLength: 100, chunkLength: 0 } });
+      onEvent({ event: "Progress", data: { contentLength: 100, chunkLength: 40 } });
+      onEvent({ event: "Progress", data: { contentLength: 100, chunkLength: 60 } });
+      onEvent({ event: "Finished", data: {} });
+    }),
+  };
+}
+
+function makeService({
+  settings = {},
+  info = { kind: "appimage", supportsInPlaceUpdate: true, requiresAdminPrompt: false },
+  checkImpl,
+  relaunchImpl,
+  infoImpl,
+} = {}) {
+  const snapshots = [];
+  const persist = vi.fn();
+  const service = createUpdateService({
+    getSettings: () => settings,
+    onStateChanged: (s) => snapshots.push({ ...s }),
+    onLastCheckPersist: persist,
+    checkImpl: checkImpl ?? (async () => null),
+    relaunchImpl: relaunchImpl ?? vi.fn(async () => {}),
+    installationInfoImpl: infoImpl ?? (async () => info),
+  });
+  return { service, snapshots, persist };
+}
+
+describe("intervalMs", () => {
+  it("maps the known intervals and treats anything else as off", () => {
+    expect(intervalMs("off")).toBe(null);
+    expect(intervalMs("daily")).toBe(DAY);
+    expect(intervalMs("weekly")).toBe(7 * DAY);
+    expect(intervalMs("hourly")).toBe(null);
+    expect(intervalMs(undefined)).toBe(null);
+  });
+});
+
+describe("checkDue", () => {
+  it("never checks when off", () => {
+    expect(checkDue({ interval: "off", lastCheckAt: null, now: NOW })).toBe(false);
+    expect(checkDue({ interval: "off", lastCheckAt: 0, now: NOW })).toBe(false);
+  });
+
+  it("checks immediately when no successful check exists", () => {
+    for (const lastCheckAt of [null, undefined, 0, -5, "banana", NaN]) {
+      expect(checkDue({ interval: "daily", lastCheckAt, now: NOW })).toBe(true);
+    }
+  });
+
+  it("respects the elapsed interval", () => {
+    expect(checkDue({ interval: "daily", lastCheckAt: NOW, now: NOW })).toBe(false);
+    expect(checkDue({ interval: "daily", lastCheckAt: NOW - 25 * 60 * 60 * 1000, now: NOW })).toBe(true);
+    expect(checkDue({ interval: "weekly", lastCheckAt: NOW - 2 * DAY, now: NOW })).toBe(false);
+    expect(checkDue({ interval: "weekly", lastCheckAt: NOW - 8 * DAY, now: NOW })).toBe(true);
+  });
+});
+
+describe("createUpdateService — start", () => {
+  it("stops at unsupported installations without ever checking", async () => {
+    const check = vi.fn(async () => null);
+    const { service, snapshots } = makeService({
+      settings: { updateCheckInterval: "weekly", lastUpdateCheckAt: null },
+      info: { kind: "packageManaged", supportsInPlaceUpdate: false, requiresAdminPrompt: false },
+      checkImpl: check,
+    });
+    await service.start();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Unsupported);
+    expect(service.state.kind).toBe("packageManaged");
+    expect(check).not.toHaveBeenCalled();
+    expect(snapshots.at(-1).phase).toBe(UPDATE_PHASES.Unsupported);
+  });
+
+  it("runs the due check on a supported installation and persists the timestamp", async () => {
+    const update = fakeUpdate();
+    const check = vi.fn(async () => update);
+    const { service, persist } = makeService({
+      settings: { updateCheckInterval: "weekly", lastUpdateCheckAt: null },
+      checkImpl: check,
+    });
+    await service.start();
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(service.state.phase).toBe(UPDATE_PHASES.Available);
+    expect(service.state.update).toEqual({ version: "1.2.0", notes: "Release notes", date: "2026-12-20T00:00:00Z" });
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(typeof persist.mock.calls[0][0]).toBe("number");
+  });
+
+  it("skips the check when it is not due yet", async () => {
+    const check = vi.fn(async () => null);
+    const { service } = makeService({
+      settings: { updateCheckInterval: "daily", lastUpdateCheckAt: Date.now() },
+      checkImpl: check,
+    });
+    await service.start();
+    expect(check).not.toHaveBeenCalled();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Idle);
+  });
+
+  it("is idempotent — repeated starts run the info load once", async () => {
+    const infoImpl = vi.fn(async () => ({ kind: "dev", supportsInPlaceUpdate: false }));
+    const { service } = makeService({ infoImpl });
+    await service.start();
+    await service.start();
+    expect(infoImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a failed installation-info load", async () => {
+    const { service } = makeService({
+      infoImpl: async () => {
+        throw new Error("invoke denied");
+      },
+    });
+    await service.start();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Failed);
+    expect(service.state.error).toContain("invoke denied");
+  });
+});
+
+describe("createUpdateService — checkNow", () => {
+  it("lands on upToDate when there is no update", async () => {
+    const { service, persist } = makeService({ checkImpl: async () => null });
+    await service.checkNow();
+    expect(service.state.phase).toBe(UPDATE_PHASES.UpToDate);
+    expect(service.state.update).toBe(null);
+    expect(persist).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not persist a failed check (the next tick retries)", async () => {
+    const { service, persist } = makeService({
+      checkImpl: async () => {
+        throw new Error("endpoint unreachable");
+      },
+    });
+    await service.checkNow();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Failed);
+    expect(service.state.error).toContain("endpoint unreachable");
+    expect(persist).not.toHaveBeenCalled();
+  });
+});
+
+describe("createUpdateService — install", () => {
+  // The real flow always calls start() first (it loads the installation
+  // info the kind gates below depend on) — the tests follow it. A due
+  // settings object makes start() run the first check.
+  const dueSettings = { updateCheckInterval: "daily", lastUpdateCheckAt: null };
+
+  it("downloads with progress, installs, and relaunches on Linux", async () => {
+    const update = fakeUpdate();
+    const relaunch = vi.fn(async () => {});
+    const { service, snapshots } = makeService({
+      settings: dueSettings,
+      checkImpl: async () => update,
+      relaunchImpl: relaunch,
+    });
+    await service.start();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Available);
+    await service.install();
+    expect(update.downloadAndInstall).toHaveBeenCalledTimes(1);
+    expect(service.state.phase).toBe(UPDATE_PHASES.Installed);
+    expect(relaunch).toHaveBeenCalledTimes(1);
+    // The downloading snapshots carried accumulating byte counts.
+    const downloading = snapshots.filter((s) => s.phase === UPDATE_PHASES.Downloading);
+    expect(downloading.at(-1).progress).toEqual({ downloadedBytes: 100, totalBytes: 100 });
+  });
+
+  it("does not relaunch on Windows — the installer restarts the app", async () => {
+    const update = fakeUpdate();
+    const relaunch = vi.fn(async () => {});
+    const { service } = makeService({
+      settings: dueSettings,
+      info: { kind: "windows", supportsInPlaceUpdate: true, requiresAdminPrompt: false },
+      checkImpl: async () => update,
+      relaunchImpl: relaunch,
+    });
+    await service.start();
+    await service.install();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Installed);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
+  it("refuses macOS installs until the warning is acknowledged (D2)", async () => {
+    const update = fakeUpdate();
+    const settings = { ...dueSettings, macosUpdatesAcknowledged: false };
+    const { service } = makeService({
+      settings,
+      info: { kind: "macosUnsigned", supportsInPlaceUpdate: true, requiresAdminPrompt: false },
+      checkImpl: async () => update,
+    });
+    await service.start();
+    await service.install();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Failed);
+    expect(service.state.error).toContain("acknowledg");
+    expect(update.downloadAndInstall).not.toHaveBeenCalled();
+
+    // Acknowledged → the same flow proceeds.
+    settings.macosUpdatesAcknowledged = true;
+    await service.checkNow(); // re-arm the available phase after the failure
+    await service.install();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Installed);
+  });
+
+  it("reports a failed download and never relaunches", async () => {
+    const update = fakeUpdate({ fail: true });
+    const relaunch = vi.fn(async () => {});
+    const { service } = makeService({
+      settings: dueSettings,
+      checkImpl: async () => update,
+      relaunchImpl: relaunch,
+    });
+    await service.start();
+    await service.install();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Failed);
+    expect(service.state.error).toContain("download exploded");
+    expect(service.state.progress).toBe(null);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+
+  it("is a no-op when no update is available", async () => {
+    const relaunch = vi.fn(async () => {});
+    const { service } = makeService({
+      settings: dueSettings,
+      checkImpl: async () => null,
+      relaunchImpl: relaunch,
+    });
+    await service.start();
+    expect(service.state.phase).toBe(UPDATE_PHASES.UpToDate);
+    await service.install();
+    expect(service.state.phase).toBe(UPDATE_PHASES.UpToDate);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+});
+
+describe("createUpdateService — maybeCheck", () => {
+  it("only checks when due and only from quiet phases", async () => {
+    const check = vi.fn(async () => null);
+    const settings = { updateCheckInterval: "daily", lastUpdateCheckAt: null };
+    const { service } = makeService({ settings, checkImpl: check });
+
+    await service.maybeCheck(); // due (never checked) → runs
+    expect(check).toHaveBeenCalledTimes(1);
+
+    settings.lastUpdateCheckAt = Date.now();
+    await service.maybeCheck(); // fresh → skipped
+    expect(check).toHaveBeenCalledTimes(1);
+
+    // An available update is a quiet-enough signal already — no re-check.
+    const update = fakeUpdate();
+    check.mockResolvedValue(update);
+    settings.lastUpdateCheckAt = null;
+    await service.maybeCheck();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Available);
+    await service.maybeCheck(); // already available → no further check
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+});

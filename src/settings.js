@@ -40,6 +40,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     full: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
   }),
   shortcuts: Object.freeze(defaultShortcuts()),
+  // Update service (PT-5): automatic check cadence (the backend stores it,
+  // the frontend owns the timer), the last *successful* check (epoch ms,
+  // null = never), and the macOS update acknowledgment gate (plan D2 —
+  // macOS in-place updates stay gated until acknowledged).
+  updateCheckInterval: "weekly",
+  lastUpdateCheckAt: null,
+  macosUpdatesAcknowledged: false,
 });
 
 const THEMES = ["system", "light", "dark"];
@@ -91,6 +98,20 @@ export const HOLD_NAVIGATION_MODES = Object.freeze(["load", "skip"]);
 
 /** Modifier keys that can switch the wheel function to its opposite while held. */
 export const MOUSE_WHEEL_MODIFIERS = Object.freeze(["ctrl", "shift", "alt"]);
+
+/**
+ * The selectable automatic update-check intervals, in radio order (PT-5).
+ * `weekly` is the default (plan D5). `off` disables automatic checks — the
+ * manual "Check for updates" button always works. The update service
+ * (src/updater.js) maps these values to scheduling intervals.
+ */
+export const UPDATE_CHECK_INTERVALS = Object.freeze([
+  Object.freeze({ value: "off", label: "Off" }),
+  Object.freeze({ value: "daily", label: "Daily" }),
+  Object.freeze({ value: "weekly", label: "Weekly" }),
+]);
+
+const UPDATE_CHECK_INTERVAL_VALUES = UPDATE_CHECK_INTERVALS.map((i) => i.value);
 
 /** Bounds for the keyboard-pan step sizes (pixels, whole numbers). */
 export const PAN_STEP_MIN = 10;
@@ -166,6 +187,19 @@ function asHideOverlayAfterSeconds(value, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n) || n < HIDE_OVERLAY_AFTER_SECONDS_MIN) return fallback;
   return Math.min(Math.floor(n), HIDE_OVERLAY_AFTER_SECONDS_MAX);
+}
+
+/**
+ * Last update-check timestamp (epoch ms, PT-5): positive integers pass
+ * through, an explicit null/absent value keeps the fallback, and anything
+ * invalid becomes null ("never checked") so the scheduler simply retries —
+ * a corrupt timestamp must never block update checks.
+ */
+function asOptionalTimestamp(value, fallback) {
+  if (value === null || value === undefined) return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.floor(n);
 }
 
 function asHexColor(value, fallback) {
@@ -354,6 +388,16 @@ export function mergeSettings(partial = {}) {
     },
     cachePolicy: asCachePolicy(raw.cachePolicy),
     shortcuts: mergeShortcuts(raw.shortcuts),
+    updateCheckInterval: asEnum(
+      raw.updateCheckInterval,
+      UPDATE_CHECK_INTERVAL_VALUES,
+      DEFAULT_SETTINGS.updateCheckInterval,
+    ),
+    lastUpdateCheckAt: asOptionalTimestamp(raw.lastUpdateCheckAt, DEFAULT_SETTINGS.lastUpdateCheckAt),
+    macosUpdatesAcknowledged: asBoolean(
+      raw.macosUpdatesAcknowledged,
+      DEFAULT_SETTINGS.macosUpdatesAcknowledged,
+    ),
   };
 }
 

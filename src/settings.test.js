@@ -52,6 +52,38 @@ describe("holdNavigation validation (PT-26)", () => {
   });
 });
 
+describe("update settings validation (PT-5)", () => {
+  it("defaults to weekly checks, no last check, no macOS acknowledgment", () => {
+    expect(DEFAULT_SETTINGS.updateCheckInterval).toBe("weekly");
+    expect(DEFAULT_SETTINGS.lastUpdateCheckAt).toBe(null);
+    expect(DEFAULT_SETTINGS.macosUpdatesAcknowledged).toBe(false);
+    const merged = mergeSettings();
+    expect(merged.updateCheckInterval).toBe("weekly");
+    expect(merged.lastUpdateCheckAt).toBe(null);
+    expect(merged.macosUpdatesAcknowledged).toBe(false);
+  });
+
+  it("validates the check interval against the known list", () => {
+    expect(mergeSettings({ updateCheckInterval: "off" }).updateCheckInterval).toBe("off");
+    expect(mergeSettings({ updateCheckInterval: "daily" }).updateCheckInterval).toBe("daily");
+    expect(mergeSettings({ updateCheckInterval: "hourly" }).updateCheckInterval).toBe("weekly");
+    expect(mergeSettings({ updateCheckInterval: 42 }).updateCheckInterval).toBe("weekly");
+  });
+
+  it("keeps valid timestamps, floors fractions, rejects the rest", () => {
+    expect(mergeSettings({ lastUpdateCheckAt: 1734652800000 }).lastUpdateCheckAt).toBe(1734652800000);
+    expect(mergeSettings({ lastUpdateCheckAt: 12.7 }).lastUpdateCheckAt).toBe(12);
+    expect(mergeSettings({ lastUpdateCheckAt: -5 }).lastUpdateCheckAt).toBe(null);
+    expect(mergeSettings({ lastUpdateCheckAt: "banana" }).lastUpdateCheckAt).toBe(null);
+    expect(mergeSettings({ lastUpdateCheckAt: null }).lastUpdateCheckAt).toBe(null);
+  });
+
+  it("validates the macOS acknowledgment flag", () => {
+    expect(mergeSettings({ macosUpdatesAcknowledged: true }).macosUpdatesAcknowledged).toBe(true);
+    expect(mergeSettings({ macosUpdatesAcknowledged: "yes" }).macosUpdatesAcknowledged).toBe(false);
+  });
+});
+
 describe("zoomAnchor + pan step validation", () => {
   it("defaults zoomAnchor to mouse and pan steps to the documented values", () => {
     const merged = mergeSettings();
