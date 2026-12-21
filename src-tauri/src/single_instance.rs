@@ -1,13 +1,16 @@
 //! Linux single-instance hand-off (PT-51).
 //!
-//! Why this exists: PT-51 sets `app.enableGTKAppId` so Wayland compositors
-//! can map PicTrain's windows onto the `com.pictrain.viewer.desktop` entry
-//! (correct icon in the app switcher / dock / taskbar grouping). That flag
-//! also makes GApplication register on the session bus, which turns every
-//! launch after the first into a remote "activate" — with the file arguments
-//! lost (the desktop entry passes them as `%F`, and a remote activate carries
-//! no payload). This module restores the "second launch opens a window with
-//! those files" UX *before* the second process ever reaches Tauri/GApplication:
+//! Why this exists: PT-51 introduced it together with `app.enableGTKAppId`,
+//! which was meant to give Wayland compositors a stable app identity. That
+//! flag turned out to be inert on the GTK3 stack — GTK3 never sends
+//! `xdg_toplevel.set_app_id` (verified; see `docs/known-issues.md`, PT-52) —
+//! and was removed again. What PT-51 needed was the single-instance semantics
+//! itself: without a mechanism, every launch after the first would be another
+//! independent process (separate window, separate cache sweeps, duplicate
+//! GApplication identities if the flag ever came back). This module provides
+//! proper single-instance behavior — and keeps the "second launch opens a
+//! window with those files" UX (`%F` hand-off) — *before* the second process
+//! ever reaches Tauri:
 //!
 //! - the first instance binds a unix socket in `$XDG_RUNTIME_DIR` and keeps a
 //!   listener thread;

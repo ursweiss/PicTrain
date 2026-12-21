@@ -181,7 +181,9 @@ PicTrain/
 ├── docs/                      # architecture, settings, shortcuts, testing, performance,
 │                              # distribution, style-guide.md (UI style reference, PT-39),
 │                              # development.md (agent runbook, PT-43),
-│                              # workflow.md (model/policy, PT-30), release.md (PT-29)
+│                              # workflow.md (model/policy, PT-30), release.md (PT-29),
+│                              # known-issues.md (platform limitations + revisit
+│                              # tracking, PT-52)
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
 │   ├── state.js               # pure image-list/index state (wrap-around)
@@ -220,9 +222,9 @@ PicTrain/
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
 │       ├── desktop_integration.rs # user-level .desktop entry for the AppImage (Linux; PT-7)
 │       ├── single_instance.rs   # second-launch hand-off over a $XDG_RUNTIME_DIR
-│       │                        # unix socket so the GTK app id (Wayland icon,
-│       │                        # PT-51) can be set without losing "open a
-│       │                        # folder in a new window" (Linux; PT-51)
+│       │                        # unix socket: single-instance semantics +
+│       │                        # "open a folder in a new window" (Linux;
+│       │                        # PT-51, re-scoped by PT-52)
 │       ├── window_state.rs    # window size/position persistence (pure)
 │       ├── power.rs           # slideshow sleep/lock/screensaver inhibition (PT-33):
 │       │                      # pure hold/release state machine + per-platform
