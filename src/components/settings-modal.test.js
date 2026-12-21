@@ -1637,6 +1637,18 @@ describe("update helpers (PT-5)", () => {
     expect(formatLastCheck(1734652800000, "en-US")).toMatch(/^\d{1,2}\/\d{1,2}\/\d{4}/);
   });
 
+  it("formatLastCheck degrades to the webview default when the locale is unusable (PT-35)", () => {
+    // macOS answers no locale tag on purpose (system_locale.rs — the
+    // webview default follows AppleLocale): null/undefined/empty must not
+    // throw, they format with the default. toLocaleString(null) threw a
+    // TypeError and took the whole modal init down (step-10 finding).
+    expect(formatLastCheck(1734652800000, null)).toContain("2024");
+    expect(formatLastCheck(1734652800000, undefined)).toContain("2024");
+    expect(formatLastCheck(1734652800000, "")).toContain("2024");
+    // A tag the engine rejects (RangeError) degrades to the same default.
+    expect(formatLastCheck(1734652800000, "en_US")).toContain("2024");
+  });
+
   it("updatesPaneMarkup renders the last-check line in the OS locale (PT-40)", () => {
     const update = {
       phase: "idle",

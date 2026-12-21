@@ -102,7 +102,16 @@ export function updateActionState(update, settings) {
 export function formatLastCheck(epochMs, locale) {
   const n = Number(epochMs);
   if (!Number.isFinite(n) || n <= 0) return "never";
-  return new Date(n).toLocaleString(locale);
+  // null/undefined → the webview default: macOS answers no locale tag on
+  // purpose (system_locale.rs — WebKit follows AppleLocale, PT-40), and
+  // toLocaleString(null) would throw. A tag the engine rejects degrades to
+  // the same default instead of taking the pane down with it.
+  const tag = typeof locale === "string" && locale !== "" ? locale : undefined;
+  try {
+    return new Date(n).toLocaleString(tag);
+  } catch {
+    return new Date(n).toLocaleString();
+  }
 }
 
 /**
