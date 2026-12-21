@@ -8,9 +8,10 @@
 // If every state variant is green here, the throw is NOT in the pure modal
 // JS — the loop's verdict redirects the investigation (bridge/engine/backend).
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { readFileSync } from "node:fs";
 import { renderSettingsModal } from "./settings-modal.js";
 import { DEFAULT_SETTINGS } from "../settings.js";
+
+const USER_SETTINGS_JSON = "{\n  \"theme\": \"system\",\n  \"highlightColor\": \"#d97706\",\n  \"mouseWheelFunction\": \"next-previous\",\n  \"zoomAnchor\": \"mouse\",\n  \"panStepSmall\": 250,\n  \"panStepLarge\": 500,\n  \"mouseWheelModifier\": \"ctrl\",\n  \"restoreWindowSizePosition\": true,\n  \"hideOverlayAfterSeconds\": 2,\n  \"holdOverlayWhileHovered\": true,\n  \"holdNavigation\": \"load\",\n  \"slideshow\": {\n    \"interval\": 5,\n    \"transition\": \"simple\",\n    \"transitionDuration\": 0.5,\n    \"order\": \"sequential\",\n    \"repeat\": \"once\"\n  },\n  \"folderHandling\": {\n    \"expandMode\": \"never\",\n    \"replace\": true\n  },\n  \"cachePolicy\": {\n    \"mode\": \"limited\",\n    \"thumbnails\": {\n      \"maxAgeHours\": 168,\n      \"maxSizeBytes\": 268435456\n    },\n    \"full\": {\n      \"maxAgeHours\": 168,\n      \"maxSizeBytes\": 268435456\n    }\n  },\n  \"shortcuts\": {\n    \"panUpLarge\": [\n      \"shift+arrowup\"\n    ],\n    \"prev\": [\n      \"arrowleft\",\n      \"arrowup\"\n    ],\n    \"zoomIn\": [\n      \"+\",\n      \"ctrl+=\"\n    ],\n    \"panLeft\": [\n      \"ctrl+arrowleft\"\n    ],\n    \"panRight\": [\n      \"ctrl+arrowright\"\n    ],\n    \"panLeftLarge\": [\n      \"shift+arrowleft\"\n    ],\n    \"panRightLarge\": [\n      \"shift+arrowright\"\n    ],\n    \"toggleFullscreen\": [\n      \"f\",\n      \"ctrl+f\"\n    ],\n    \"zoomFit\": [\n      \"0\"\n    ],\n    \"settings\": [\n      \"ctrl+,\"\n    ],\n    \"openImportFolder\": [\n      \"ctrl+shift+o\"\n    ],\n    \"unloadImages\": [\n      \"ctrl+backspace\"\n    ],\n    \"next\": [\n      \"arrowright\",\n      \"arrowdown\"\n    ],\n    \"last\": [\n      \"end\"\n    ],\n    \"quit\": [\n      \"ctrl+q\"\n    ],\n    \"panDownLarge\": [\n      \"shift+arrowdown\"\n    ],\n    \"toggleSlideshow\": [\n      \"s\",\n      \"ctrl+s\",\n      \"space\"\n    ],\n    \"toggleZoomLevel\": [\n      \".\"\n    ],\n    \"toggleThumbnails\": [\n      \"t\",\n      \"ctrl+t\"\n    ],\n    \"panDown\": [\n      \"ctrl+arrowdown\"\n    ],\n    \"zoomOriginal\": [\n      \"9\"\n    ],\n    \"zoomOut\": [\n      \"-\",\n      \"ctrl+-\"\n    ],\n    \"openImport\": [\n      \"ctrl+o\"\n    ],\n    \"panUp\": [\n      \"ctrl+arrowup\"\n    ],\n    \"first\": [\n      \"home\"\n    ]\n  },\n  \"updateCheckInterval\": \"weekly\",\n  \"lastUpdateCheckAt\": 1797820139750,\n  \"macosUpdatesAcknowledged\": false\n}";
 
 function makeSettings(overrides = {}) {
   return {
@@ -229,9 +230,7 @@ describe("settings modal on macOS (PT-35 rc.2 finding)", () => {
   // Read from disk for the diagnostic run; the regression test that follows
   // the root cause will embed the minimal trigger.
   it("renders with the user's exact rc.2 settings on macOS", () => {
-    const userSettings = JSON.parse(
-      readFileSync(process.cwd() + "/tmp/debug/settings_1.0.0-rc.2.json", "utf8"),
-    );
+    const userSettings = JSON.parse(USER_SETTINGS_JSON);
     // The real service seeds lastCheckAt from settings.lastUpdateCheckAt
     // (updater.js start()) — the seeded value is what reaches the pane.
     for (const [name, updateState] of Object.entries(UPDATE_STATES)) {
