@@ -25,20 +25,33 @@ Bindings are stored as lowercase strings, modifiers in canonical order:
 
 Examples: `ctrl+shift+f`, `f11`, `space`, `ctrl+,`, `ctrl+-`, `numpad1`.
 
-Matching is **physical** (`event.code`), not character-based: a binding for the
-top-row key fires on that physical key only — pressing the NumPad twin of the
-same character (e.g. `1`) does not fire it, and vice versa. Single-character
-symbols (e.g. `+`) match any event producing that character on a non-NumPad
-physical key, and keep their `shift` implicit (a shifted keypress produces the
-symbol). Letter/digit bindings keep a strict shift rule; all other named keys
-and NumPad tokens match by code. If `event.code` is unavailable (missing or
-unsupported), matching falls back to the produced character — that fallback
-cannot distinguish NumPad from top-row keys.
+Matching is **physical** (`event.code`) for digits, named keys and NumPad
+tokens: a binding for the top-row key fires on that physical key only —
+pressing the NumPad twin of the same character (e.g. `1`) does not fire it,
+and vice versa. **Letters are the exception** (PT-53): they are recorded from,
+and match the **produced character** (`event.key`) on a non-NumPad key, so a
+letter binding fires on the key that produces that letter on your keyboard
+layout — on **any** layout and in **any** script. The physical `event.code`
+names the US key position — on a swapped layout (QWERTZ: `Y`/`Z`; AZERTY:
+`Q`/`A`) the code letter is not the keycap you pressed, which is why a
+Swiss-German `Z` key used to record as `Y`; the same goes for non-Latin
+alphabets (a Russian `Ф` key used to record as the Latin letter of its
+position). Latin-letter bindings — every default is Latin — additionally
+match the US key position when your layout places a **non-Latin** letter
+there, so the defaults stay usable on Russian/Greek/Japanese keyboards.
+Single-character symbols (e.g. `+`) match any event producing that character
+on a non-NumPad physical key, and keep their `shift` implicit (a shifted
+keypress produces the symbol). Letter/digit bindings keep a strict shift rule;
+all other named keys and NumPad tokens match by code. If `event.code` is
+unavailable (missing or unsupported), matching falls back to the produced
+character — that fallback cannot distinguish NumPad from top-row keys.
 
 Display: normal-keyboard keys are shown as the character only (`1`, `+`);
-NumPad keys are shown with a `Num` prefix (`Num 1`, `Num +`). The character is
-US-layout — other layouts may produce a different character for the same
-physical key.
+NumPad keys are shown with a `Num` prefix (`Num 1`, `Num +`). Letters and
+symbols display the character your layout produces, in any script (a
+Swiss-German `Z` key records and shows `Z`, a Russian `Ф` key shows `Ф`).
+Digits and NumPad labels are US-layout — other layouts may produce a
+different character for the same physical key.
 
 ## Modifier keys per OS
 
@@ -57,8 +70,9 @@ and adapts the modifier keys accordingly (PT-38):
 ## Default bindings
 
 All defaults use **normal-keyboard keys** (not NumPad). Bindings recorded via
-Settings → Shortcuts keep that convention; the engine enforces it by matching
-on physical codes — a default can never fire on a NumPad press.
+Settings → Shortcuts keep that convention; the engine enforces it — digits and
+named keys match on physical codes, letters and symbols only on non-NumPad
+keys — a default can never fire on a NumPad press.
 
 | Command | Default binding |
 | --- | --- |
@@ -114,6 +128,30 @@ stopped working after the upgrade, use Settings → Shortcuts → **Reset all to
 defaults** — the macOS defaults are Cmd-based — or rebind the affected
 commands.
 
+### Upgrading from older versions (non-US keyboard layouts)
+
+Before PT-53 letter bindings were keyed by their US-layout physical position,
+so the recorded letter was the US code letter rather than the keycap:
+
+- **Swapped layouts** (QWERTZ `Y`/`Z`, AZERTY `Q`/`A`): pressing the key
+  labeled `Z` on a Swiss-German keyboard stored `ctrl+y` (the code position
+  of the `Z` keycap) and fired on that physical key. Since PT-53 letters fire
+  on the key that *produces* the token's letter, an old `ctrl+y` binding now
+  fires on the key labeled `Y` instead of `Z` (same for `ctrl+z`, and for
+  AZERTY `Q`/`A`). Re-record the affected bindings in Settings → Shortcuts.
+- **Non-Latin layouts** (Russian, Greek, CJK, …): a recorded shortcut stored
+  the Latin letter of the key position (e.g. Ctrl+`Ф` stored `ctrl+a`). Since
+  PT-53 the binding stores the produced character (`ctrl+ф`), so the old
+  Latin token now matches a key producing that Latin letter — which a pure
+  non-Latin layout has none of — and is inert. Re-record the affected
+  bindings.
+
+The defaults need no action. On QWERTZ they are unaffected (no default uses
+`Y`/`Z`). On AZERTY the Quit default `Ctrl+Q` used to fire on the key labeled
+`A` (physical KeyQ); it now fires on the key labeled `Q` — as labeled. On
+non-Latin layouts the Latin defaults keep firing on the same physical keys
+(code-position fallback, see *Binding format*).
+
 ## Pan shortcuts (Ctrl/Shift+Arrow — Cmd/Shift+Arrow on macOS)
 
 The pan commands move the **visible region** toward that direction (the image
@@ -144,13 +182,15 @@ direction is a separate command, so every binding is configurable independently.
   button activates it instead of toggling the slideshow.
 - **NumPad bindings are inert on keyboards without a NumPad** (e.g. laptop
   keyboards) — the key physically cannot be pressed, so such bindings never fire.
-- **Physical matching is layout-independent but US-centric in display**: a
-  binding for the top-row letter key fires on that physical position (the US
-  layout), even if your keyboard produces a different character there — the
-  display shows the US-layout character (e.g. `F`) rather than your layout's
-  produced character. Single-character symbol bindings (e.g. `+`) instead keep
-  the produced character as their token, so they display what was actually
-  pressed.
+- **Letters and symbols are layout-aware; digits and named keys are physical**:
+  a letter binding fires on the key that produces that character on your
+  layout, in any script (PT-53 — a Swiss-German keyboard records `Z` as `Z`,
+  a Russian one records `Ф` as `Ф`), and symbols keep their produced character
+  as their token. The Latin defaults stay usable on non-Latin layouts through
+  the code-position fallback (see *Binding format*). Digit bindings keep the
+  physical top-row identity (NumPad exclusion) and named keys match by
+  physical code, so those remain US-centric where layouts differ. See *Upgrading
+  from older versions* for pre-PT-53 letter bindings.
 - The shortcuts engine replaces the fixed Phase 1 defaults; the keydown
   handler is `src/main.js` and the engine is `src/shortcuts.js`.
 
