@@ -589,6 +589,137 @@ describe("physical codes (event.code) — top row vs numpad", () => {
   });
 });
 
+describe("letter identity — produced character, not the US code letter (PT-53)", () => {
+  // QWERTZ (German/Swiss): the Y/Z positions are swapped vs the US layout
+  // naming — the key labeled "Z" has code KeyY, the key labeled "Y" has code
+  // KeyZ. event.code names the physical position; event.key is what the
+  // user's layout produces. The token must be the keycap the user pressed.
+
+  it("records the produced letter when the code and the character disagree (QWERTZ)", () => {
+    expect(bindingFromEvent(evt("z", { code: "KeyY", ctrlKey: true }))).toBe("ctrl+z");
+    expect(bindingFromEvent(evt("y", { code: "KeyZ", ctrlKey: true }))).toBe("ctrl+y");
+  });
+
+  it("displays the letter the user pressed, not the US code letter", () => {
+    expect(formatBindingForDisplay(bindingFromEvent(evt("z", { code: "KeyY", ctrlKey: true })))).toBe("Ctrl+Z");
+    expect(formatBindingForDisplay(bindingFromEvent(evt("y", { code: "KeyZ", ctrlKey: true })))).toBe("Ctrl+Y");
+  });
+
+  it("matches a letter binding on the key producing it, not on the swapped key", () => {
+    // The QWERTZ key labeled Z (code KeyY, produces "z") fires "ctrl+z"…
+    expect(matchesEvent("ctrl+z", evt("z", { code: "KeyY", ctrlKey: true }))).toBe(true);
+    // …and the key labeled Y (code KeyZ, produces "y") does NOT — no
+    // double-fire across the swapped pair.
+    expect(matchesEvent("ctrl+z", evt("y", { code: "KeyZ", ctrlKey: true }))).toBe(false);
+    expect(matchesEvent("ctrl+y", evt("y", { code: "KeyZ", ctrlKey: true }))).toBe(true);
+    expect(matchesEvent("ctrl+y", evt("z", { code: "KeyY", ctrlKey: true }))).toBe(false);
+  });
+
+  it("covers other swapped layouts (AZERTY A/Q)", () => {
+    expect(bindingFromEvent(evt("a", { code: "KeyQ" }))).toBe("a");
+    expect(matchesEvent("a", evt("a", { code: "KeyQ" }))).toBe(true);
+    expect(matchesEvent("a", evt("q", { code: "KeyA" }))).toBe(false);
+  });
+
+  it("falls back to the code letter when the produced key is not a plain letter", () => {
+    // Some webviews deliver a control character for Ctrl+letter combos (e.g.
+    // Ctrl+I → "\t") — the code letter keeps the binding recordable.
+    expect(bindingFromEvent(evt("\t", { code: "KeyI", ctrlKey: true }))).toBe("ctrl+i");
+    // The binding fires when the key later produces the plain letter, and
+    // still matches the control-character delivery itself (code fallback).
+    expect(matchesEvent("ctrl+i", evt("i", { code: "KeyI", ctrlKey: true }))).toBe(true);
+    expect(matchesEvent("ctrl+i", evt("\t", { code: "KeyI", ctrlKey: true }))).toBe(true);
+  });
+
+  it("keeps the numpad guard for letter tokens", () => {
+    // Numpads never produce letters, but the produced-character path must
+    // not widen to a Numpad code either.
+    expect(matchesEvent("z", evt("z", { code: "NumpadEnter" }))).toBe(false);
+  });
+
+  it("keeps umlauts on the produced-character path (regression guard)", () => {
+    // German ö sits on the US Semicolon position — it already recorded the
+    // produced character and must be unchanged.
+    expect(bindingFromEvent(evt("ö", { code: "Semicolon" }))).toBe("ö");
+    expect(formatBindingForDisplay("ö")).toBe("Ö");
+  });
+
+  it("keeps shift recorded for shifted letters on swapped codes", () => {
+    expect(bindingFromEvent(evt("Z", { code: "KeyY", shiftKey: true }))).toBe("shift+z");
+    expect(matchesEvent("shift+z", evt("Z", { code: "KeyY", shiftKey: true }))).toBe(true);
+    expect(matchesEvent("z", evt("Z", { code: "KeyY", shiftKey: true }))).toBe(false);
+  });
+
+  // The same identity applies to every script — the app is used worldwide,
+  // and the US code letter is never the right display for a non-Latin key.
+
+  it("records letters of any script by the produced character (Russian)", () => {
+    // Russian layout: the key labeled "Ф" sits on the US KeyA position.
+    expect(bindingFromEvent(evt("ф", { code: "KeyA", ctrlKey: true }))).toBe("ctrl+ф");
+    expect(formatBindingForDisplay("ctrl+ф")).toBe("Ctrl+Ф");
+  });
+
+  it("matches a non-Latin letter binding on its own key only", () => {
+    expect(matchesEvent("ctrl+ф", evt("ф", { code: "KeyA", ctrlKey: true }))).toBe(true);
+    // The neighbouring key (Ц on code KeyW) must not fire it.
+    expect(matchesEvent("ctrl+ф", evt("ц", { code: "KeyW", ctrlKey: true }))).toBe(false);
+  });
+
+  it("keeps the shift distinction for non-Latin letters", () => {
+    // Shift+Ф produces "Ф" → normalized "ф" + the shift flag, like Latin.
+    expect(bindingFromEvent(evt("Ф", { code: "KeyA", shiftKey: true }))).toBe("shift+ф");
+    expect(matchesEvent("shift+ф", evt("Ф", { code: "KeyA", shiftKey: true }))).toBe(true);
+    expect(matchesEvent("ф", evt("Ф", { code: "KeyA", shiftKey: true }))).toBe(false);
+    expect(matchesEvent("shift+ф", evt("ф", { code: "KeyA" }))).toBe(false);
+  });
+
+  it("records a letter produced at a non-letter key position (Russian ё on Backquote)", () => {
+    expect(bindingFromEvent(evt("ё", { code: "Backquote" }))).toBe("ё");
+    expect(matchesEvent("ё", evt("ё", { code: "Backquote" }))).toBe(true);
+    expect(formatBindingForDisplay("ё")).toBe("Ё");
+  });
+
+  it("records CJK and Greek letters (any script)", () => {
+    expect(bindingFromEvent(evt("あ", { code: "KeyQ" }))).toBe("あ");
+    expect(formatBindingForDisplay("あ")).toBe("あ");
+    expect(matchesEvent("あ", evt("あ", { code: "KeyQ" }))).toBe(true);
+    expect(bindingFromEvent(evt("β", { code: "KeyB", ctrlKey: true }))).toBe("ctrl+β");
+    expect(matchesEvent("ctrl+β", evt("β", { code: "KeyB", ctrlKey: true }))).toBe(true);
+  });
+
+  it("keeps the legacy no-code path working for non-Latin letters", () => {
+    expect(bindingFromEvent(evt("ф", { code: "" }))).toBe("ф");
+    expect(matchesEvent("ф", evt("ф", { code: "" }))).toBe(true);
+  });
+
+  // The Latin defaults (ctrl+q, ctrl+o, …) must stay usable on layouts that
+  // place a non-Latin letter on the US key positions — the code-position
+  // fallback. It must NOT double-fire where the layout places a different
+  // LATIN letter there (QWERTZ Y/Z, AZERTY Q/A).
+
+  it("keeps the Latin defaults firing on non-Latin layouts (code-position fallback)", () => {
+    // Russian: Й sits on KeyQ and produces "й" — the default ctrl+q fires.
+    expect(matchesEvent("ctrl+q", evt("й", { code: "KeyQ", ctrlKey: true }))).toBe(true);
+    // Greek: σ sits on KeyS and produces "σ" — ctrl+s fires.
+    expect(matchesEvent("ctrl+s", evt("σ", { code: "KeyS", ctrlKey: true }))).toBe(true);
+    // The strict shift rule still applies to the fallback.
+    expect(matchesEvent("ctrl+q", evt("й", { code: "KeyQ", ctrlKey: true, shiftKey: true }))).toBe(false);
+  });
+
+  it("never double-fires the code-position fallback across a Latin swap", () => {
+    // QWERTZ: the Y keycap has code KeyZ but produces the LATIN letter "y" —
+    // a "z" binding must not fire on it via the code position.
+    expect(matchesEvent("ctrl+z", evt("y", { code: "KeyZ", ctrlKey: true }))).toBe(false);
+    // AZERTY: the Q keycap has code KeyA but produces the LATIN letter "q".
+    expect(matchesEvent("ctrl+a", evt("q", { code: "KeyA", ctrlKey: true }))).toBe(false);
+  });
+
+  it("applies the fallback only to ASCII Latin tokens", () => {
+    // A non-Latin token has no code-position meaning (KeyФ is not a code).
+    expect(matchesEvent("ф", evt("й", { code: "KeyQ" }))).toBe(false);
+  });
+});
+
 describe("capture behavior changes (symbols record no shift state)", () => {
   it("captures Shift+= as the symbol token (not shift++)", () => {
     expect(bindingFromEvent(evt("+", { shiftKey: true, code: "Equal" }))).toBe("+");

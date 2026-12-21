@@ -12,10 +12,21 @@
 // A binding is stored normalized (lowercase, modifiers in a canonical
 // order) so conflict detection is exact.
 //
-// Matching uses the PHYSICAL key (event.code), not the character produced:
-//   - top row letters/digits keep single-char tokens ("f", "1") — matched
-//     by their physical codes (KeyF / Digit1), so they never fire on a
-//     numpad press.
+// Matching uses the PHYSICAL key (event.code) for digits, named keys and
+// numpad tokens; LETTERS use the produced character (event.key) — the
+// physical code names the US key position, and on swapped layouts (QWERTZ:
+// the key labeled "Z" has code KeyY; AZERTY: the key labeled "A" has code
+// KeyQ) or non-Latin alphabets (Russian: the key labeled "Ф" has code KeyA)
+// the code letter is not the keycap the user pressed (PT-53):
+//   - letters keep single-char tokens ("f", "z", "ф", "あ") — recorded from
+//     the produced character when it is a letter of ANY script, matched by
+//     the event's produced character on a NON-numpad key: a letter binding
+//     fires on the key labeled with that letter on the user's layout. Latin
+//     tokens additionally match the US key position when the layout places a
+//     NON-Latin letter there, so the Latin defaults stay usable on e.g.
+//     Russian/Greek/Japanese keyboards.
+//   - digits keep single-char tokens ("1") — matched by their physical codes
+//     (Digit1), so they never fire on a numpad press.
 //   - numpad keys carry explicit tokens ("numpad1", "numpadadd", …) matched
 //     by their Numpad* codes — a numpad press can never fire a top-row binding.
 //   - single-char symbols keep produced-character tokens ("+", ".") — the
@@ -144,9 +155,16 @@ export function normalizeKey(key) {
 // --- Code-based key identity ------------------------------------------------
 // Physical codes (event.code) are layout-independent: "Digit1" is the key in
 // the top row producing "1" on a US keyboard, while "Numpad1" is its numpad
-// twin. Bindings are keyed by physical code so a top-row binding can never
-// fire on the numpad, and vice versa. Tokens are stored as canonical strings:
-//   - letters/digits keep single-char tokens ("f", "1") — top row only
+// twin. Digit/named/numpad bindings are keyed by physical code so a top-row
+// binding can never fire on the numpad, and vice versa. Letters are the
+// exception (PT-53): the code names the US key position, so on swapped
+// layouts (QWERTZ Y/Z, AZERTY Q/A) or non-Latin alphabets the code letter
+// is not the pressed keycap — letter tokens carry the produced character
+// instead (any script). Tokens are stored as canonical strings:
+//   - letters keep single-char tokens ("f", "z", "ф", "あ") — the produced
+//     character when it is a letter of any script, else the code's US letter
+//     (fallback)
+//   - digits keep single-char tokens ("1") — top row only, by code
 //   - symbols keep produced-character tokens ("+", ".") — the symbol is a
 //     shifted keypress (e.g. "+" is Shift+=), so the shift state is implicit
 //   - numpad keys keep their full code token ("numpad1", "numpadadd")
@@ -154,13 +172,35 @@ export function normalizeKey(key) {
 // Keys with an empty event.code (missing/unsupported) fall back to the legacy
 // produced-character path for robustness.
 
+/**
+ * A single-letter token — any script (Latin, Cyrillic, Greek, Armenian,
+ * CJK, …). PT-53: letters are identified by their produced character, on any
+ * keyboard layout — the code names the US key position, which is not the
+ * keycap a non-US layout (or a non-Latin alphabet) puts there.
+ */
+function isLetterToken(token) {
+  return typeof token === "string" && /^[\p{L}]$/u.test(token);
+}
+
+/** A single LATIN-script letter (ASCII or accented — ß, å, đ, …). */
+function isLatinLetterToken(token) {
+  return typeof token === "string" && /^[\p{Script=Latin}]$/u.test(token);
+}
+
 function isSymbolToken(token) {
-  return token.length === 1 && !/[a-z0-9]/.test(token);
+  return token.length === 1 && !/[a-z0-9]/.test(token) && !isLetterToken(token);
 }
 
 /**
  * Derives the binding token for an event from its PHYSICAL code (event.code):
- *   - letters → lowercase letter char (KeyA–KeyZ) — top row/letter block
+ *   - letters → the PRODUCED character when it is a letter of ANY script
+ *     (KeyA–KeyZ), else the code's US letter. The code names the US key
+ *     position: on a swapped layout (QWERTZ: the key labeled "Z" is KeyY;
+ *     AZERTY: the key labeled "A" is KeyQ) or a non-Latin alphabet (Russian:
+ *     the key labeled "Ф" is KeyA) the code letter is not the pressed keycap,
+ *     so the produced character defines the token (PT-53). The code letter is
+ *     the fallback for events whose key is not a letter (Ctrl combos that
+ *     deliver control characters, dead keys, missing event.key).
  *   - digits → the digit char (Digit0–Digit9) — top row only; a shifted digit
  *     produces a symbol (e.g. Shift+2 → "@"), recorded as the produced
  *     character instead (symbols carry no shift state — it is implicit).
@@ -170,7 +210,11 @@ function isSymbolToken(token) {
  * Returns null for unsupported/unknown codes (e.g. modifier-only keys).
  */
 function tokenFromCode(event, code) {
-  if (/^Key[A-Z]$/.test(code)) return code.charAt(3).toLowerCase();
+  if (/^Key[A-Z]$/.test(code)) {
+    const produced = normalizeKey(event.key ?? "");
+    if (produced && isLetterToken(produced)) return produced;
+    return code.charAt(3).toLowerCase();
+  }
   if (/^Digit[0-9]$/.test(code)) {
     const produced = normalizeKey(event.key ?? "");
     if (produced && !/^[0-9]$/.test(produced)) return produced; // shifted digit → symbol
@@ -179,6 +223,9 @@ function tokenFromCode(event, code) {
   if (code.startsWith("Numpad")) return code.toLowerCase();
   const produced = normalizeKey(event.key ?? "");
   if (!produced || MODIFIER_KEYS.has(produced)) return null;
+  // A letter at any position (e.g. Russian ё on the US Backquote key) —
+  // letters are recordable wherever the layout produces them (PT-53).
+  if (isLetterToken(produced)) return produced;
   if (isSymbolToken(produced)) return produced;
   if (code.toLowerCase() === produced && KNOWN_KEYS.has(produced)) return produced;
   return null;
@@ -192,20 +239,49 @@ function tokenFromCode(event, code) {
 function legacyTokenFromKey(event) {
   const produced = normalizeKey(event.key ?? "");
   if (!produced || MODIFIER_KEYS.has(produced)) return null;
-  if (isSymbolToken(produced) || /^[a-z0-9]$/.test(produced)) return produced;
+  if (isSymbolToken(produced) || isLetterToken(produced) || /^[0-9]$/.test(produced)) return produced;
   if (KNOWN_KEYS.has(produced)) return produced;
   return null;
 }
 
 /**
- * Returns true when the binding `token` matches this event. Physical codes are
- * authoritative; when event.code is missing the legacy produced-character
- * path is used (the same comparison as before this change).
+ * Returns true when the binding `token` matches this event. Letters match by
+ * their PRODUCED character on a non-numpad key — the same identity they are
+ * recorded with (PT-53), so a letter binding fires on the key labeled with
+ * that letter on the user's layout, not on a fixed physical position. Latin
+ * letter tokens additionally match the US key position when the layout places
+ * a NON-Latin letter there, so the Latin default bindings stay usable on
+ * e.g. Russian/Greek/Japanese keyboards. Digits, named keys and numpad
+ * tokens are matched by physical code; when event.code is missing the legacy
+ * produced-character path is used for everything.
  */
 function tokenMatchesEvent(token, event) {
   const code = typeof event.code === "string" ? event.code : "";
   if (!code) return normalizeKey(event.key ?? "") === token;
-  if (/^[a-z]$/.test(token)) return code === `Key${token.toUpperCase()}`;
+  if (isLetterToken(token)) {
+    // Produced-character identity (PT-53). Numpad keys never produce letters,
+    // but the guard keeps the top-row/numpad distinction airtight.
+    const produced = normalizeKey(event.key ?? "");
+    if (produced) {
+      if (produced === token && !code.startsWith("Numpad")) return true;
+      // Code-position fallback: the default bindings are Latin letters and
+      // must keep firing on the US key position when the user's layout puts a
+      // NON-Latin letter there (Russian Й on KeyQ, Greek σ on KeyS — without
+      // this the Latin defaults would be dead on those keyboards). Where the
+      // layout puts a different LATIN letter there (QWERTZ Y/Z swap, AZERTY
+      // Q/A), produced-character identity is exclusive — the fallback must
+      // never double-fire the swapped key.
+      if (
+        /^[a-z]$/.test(token) &&
+        code === `Key${token.toUpperCase()}` &&
+        !isLatinLetterToken(produced)
+      ) {
+        return true;
+      }
+      return false;
+    }
+    return code === `Key${token.toUpperCase()}`; // no usable produced key (pathological)
+  }
   if (/^[0-9]$/.test(token)) return code === `Digit${token}`;
   if (isSymbolToken(token)) {
     const produced = normalizeKey(event.key ?? "");
@@ -339,9 +415,13 @@ export function bindingFromEvent(event, platform) {
  * fold is kept: "ctrl" matches Ctrl and the meta key (Super/Win); a "meta"
  * binding still matches the meta key exactly (off macOS it can only arrive
  * via a settings file copied from a Mac — nothing records it there).
- * Matching uses the physical key (event.code): letters/digits are matched by
- * their top-row codes (KeyF / Digit1) and never fire on a numpad press;
- * single-character symbols match any event producing that character, on a
+ * Letters are matched by their produced character on a non-numpad key — the
+ * key labeled with that letter on the user's layout (PT-53); Latin tokens
+ * additionally match the US key position when the layout puts a non-Latin
+ * letter there, so the Latin defaults stay usable on non-Latin keyboards.
+ * Digits and named keys use the physical key (event.code): Digit1 / Enter
+ * never fire on a numpad press. Single-character symbols match any event
+ * producing that character, on a
  * NON-numpad physical key (the symbol is produced by a shifted keypress, so
  * the shift state is implicit in the symbol itself); named keys and numpad
  * tokens match by code equality. Only single-character symbols are exempt
