@@ -1389,9 +1389,24 @@ export async function bootstrap() {
 
   if (startupPaths.length > 0) {
     await openOsPaths(startupPaths);
-    return;
+  } else {
+    await showLanding();
   }
-  await showLanding();
+
+  // PT-51 single instance: tell the backend this window's frontend is up and
+  // its listeners wired. A hand-off window (second launch forwarded to the
+  // running instance) receives its `file-opened` event only after this —
+  // until then the emit could be missed. Fire-and-forget outside a webview.
+  await announceReady();
+}
+
+async function announceReady() {
+  try {
+    const { emit } = await import("@tauri-apps/api/event");
+    await emit("window-ready");
+  } catch {
+    // Not inside a Tauri webview — no backend is waiting for the signal.
+  }
 }
 
 // Test-only handle for vitest (not used by the app itself).
@@ -1403,6 +1418,12 @@ export function __getViewer() {
 // isolated from each other (not used by the app itself).
 export function __resetOsOpenedPaths() {
   osOpenedPaths.clear();
+}
+
+// Test-only handle for vitest: resets the OS file-open listener wiring flag so
+// a test observes a cold bootstrap (not used by the app itself).
+export function __resetFileOpenWired() {
+  fileOpenWired = false;
 }
 
 // Test-only handle for vitest: resets the held-key throttle state (rate

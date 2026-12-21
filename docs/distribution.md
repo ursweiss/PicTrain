@@ -107,6 +107,45 @@ and refreshes a **user-level** desktop entry — no root required:
 To undo the registration: delete the two files above (or disable it by
 removing the entry — PicTrain re-creates it on the next AppImage launch).
 
+## Linux Wayland: app id and single instance (PT-51)
+
+Wayland compositors (KWin, GNOME Shell) show the icon of a window in the app
+switcher (Alt+Tab / Overview) and group windows in docks/taskbars by matching
+the xdg `app_id` of the surface against installed `.desktop` files
+(`<app_id>.desktop`). Tauri only sends the bundle identifier as the GtkApplication
+id — and therefore as the Wayland `app_id` — when `app.enableGTKAppId` is set in
+`tauri.conf.json`; without it the `app_id` falls back to the program name
+(`pictrain`), which matches no desktop file, and the compositor shows its generic
+Wayland fallback icon (the orange "W") while the titlebar/menu icons stay
+correct.
+
+PicTrain sets `enableGTKAppId: true`, so the `app_id` is `com.pictrain.viewer` —
+exactly the entry the registration above (and the deb/rpm packages) install.
+X11 is unaffected: GTK3 takes `WM_CLASS` from the program name, not from the
+application id, so `StartupWMClass=pictrain` keeps working.
+
+The flag has one side effect: GApplication then registers PicTrain on the session
+bus, which makes a **second launch** a remote "activate" of the first instance —
+and the file arguments of the second launch (`%F` from the desktop entry) would
+be lost. `src-tauri/src/single_instance.rs` restores the old UX before the second
+process reaches GTK/Tauri:
+
+- the first instance binds a unix socket in `$XDG_RUNTIME_DIR`
+  (`pictrain-single-instance.sock`, debug builds use a `-debug` suffix);
+- a second launch hands its startup paths to the running instance over that
+  socket and exits;
+- the running instance opens a new window (`main-2`, `main-3`, …) and delivers
+  the paths to its frontend through the existing `file-opened` event — so
+  "open a folder/file while PicTrain is running" keeps opening a window with
+  those images, now inside one process.
+
+Degraded modes are safe: no `$XDG_RUNTIME_DIR`, a bind conflict with a live
+primary, or the E2E test builds (`TAURI_WEBDRIVER_PORT`) disable the hand-off
+and PicTrain behaves like before PT-51 (one process per launch). Closing the
+last window exits the app, as before; closing one of several only releases that
+window's resources (saved window state belongs to the main window, the cache is
+cleared on exit only with the last window, sleep inhibition is per window).
+
 ## PicTrain never sets itself as the default
 
 On every platform PicTrain only makes itself a **candidate** for the

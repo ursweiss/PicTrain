@@ -219,6 +219,10 @@ PicTrain/
 │       ├── full_images.rs     # full-size HEIC transcode cache (pure; PT-23)
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
 │       ├── desktop_integration.rs # user-level .desktop entry for the AppImage (Linux; PT-7)
+│       ├── single_instance.rs   # second-launch hand-off over a $XDG_RUNTIME_DIR
+│       │                        # unix socket so the GTK app id (Wayland icon,
+│       │                        # PT-51) can be set without losing "open a
+│       │                        # folder in a new window" (Linux; PT-51)
 │       ├── window_state.rs    # window size/position persistence (pure)
 │       ├── power.rs           # slideshow sleep/lock/screensaver inhibition (PT-33):
 │       │                      # pure hold/release state machine + per-platform

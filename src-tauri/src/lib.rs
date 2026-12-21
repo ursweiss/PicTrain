@@ -17,6 +17,12 @@ pub(crate) mod settings;
 pub(crate) mod cache_policy;
 #[cfg(target_os = "linux")]
 mod desktop_integration;
+// Linux single-instance hand-off (PT-51): a second launch forwards its
+// startup paths to the running instance over a runtime-dir unix socket and
+// exits, so the app id (Wayland icon fix) can be set without losing the
+// "open a folder/file in a new window" UX.
+#[cfg(target_os = "linux")]
+mod single_instance;
 // HEIC support (PT-23): decoder init/helpers + the full-size transcode cache.
 pub(crate) mod full_images;
 pub(crate) mod heic;
@@ -87,31 +93,123 @@ pub fn merge_startup_paths(argv: Vec<String>, opened: &[String]) -> Vec<String> 
 /// `pointer-left-window` / `pointer-entered-window` events so the frontend can
 /// hide (and later re-show) the chrome instantly and without flicker.
 ///
-/// Note: this is intentionally best-effort. If the window is not found or the
-/// GTK signals cannot be connected, the frontend simply falls back to its
-/// DOM-level leave/blur handling.
+/// Note: this is intentionally best-effort. If the GTK signals cannot be
+/// connected, the frontend simply falls back to its DOM-level leave/blur
+/// handling.
 #[cfg(target_os = "linux")]
-fn wire_pointer_leave(app: &tauri::App) {
+fn wire_pointer_leave(window: &tauri::WebviewWindow) {
     use gtk::prelude::*;
     use tauri::Emitter;
 
-    let Some(window) = app.get_webview_window("main") else {
-        return;
-    };
     let Ok(gtk_window) = window.gtk_window() else {
         return;
     };
 
-    let app_handle = app.handle().clone();
+    // Per-window events: an app-wide `emit` would broadcast the pointer
+    // movement to every open window (PT-51 multi-window).
+    let leave_label = window.label().to_string();
+    let app_handle = window.app_handle().clone();
     gtk_window.connect_leave_notify_event(move |_, _| {
-        let _ = app_handle.emit("pointer-left-window", ());
+        let _ = app_handle.emit_to(&leave_label, "pointer-left-window", ());
         gtk::glib::Propagation::Proceed
     });
 
-    let app_handle = app.handle().clone();
+    let enter_label = window.label().to_string();
+    let app_handle = window.app_handle().clone();
     gtk_window.connect_enter_notify_event(move |_, _| {
-        let _ = app_handle.emit("pointer-entered-window", ());
+        let _ = app_handle.emit_to(&enter_label, "pointer-entered-window", ());
         gtk::glib::Propagation::Proceed
+    });
+}
+
+/// The label for an additional window: `main-2`, `main-3`, … skipping every
+/// label already taken. The main window keeps the plain `main` label.
+pub fn next_webview_label(existing: &[String]) -> String {
+    let mut n = 2;
+    loop {
+        let candidate = format!("main-{n}");
+        if !existing.contains(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
+/// Opens an extra window for a single-instance hand-off (PT-51): a second
+/// launch handed its startup paths to this process over the unix socket; the
+/// new window opens them through the frontend's existing `file-opened` path.
+///
+/// Runs on the main thread (the socket listener hops here via
+/// `run_on_main_thread`). Best effort throughout — a failed window is logged,
+/// never fatal.
+#[cfg(target_os = "linux")]
+fn spawn_handoff_window(app: &tauri::AppHandle, paths: Vec<String>) {
+    use tauri::{Emitter, Listener};
+
+    let mut config = match app.config().app.windows.first().cloned() {
+        Some(config) => config,
+        None => return,
+    };
+    let existing: Vec<String> = app.webview_windows().keys().cloned().collect();
+    // Multi-window pattern from the tauri docs: clone the window config and
+    // give the clone its own label (labels must be unique).
+    config.label = next_webview_label(&existing);
+    let builder = match tauri::WebviewWindowBuilder::from_config(app, &config) {
+        Ok(builder) => builder,
+        Err(e) => {
+            eprintln!("single instance: cannot build hand-off window: {e}");
+            return;
+        }
+    };
+    let window = match builder.visible(false).build() {
+        Ok(window) => window,
+        Err(e) => {
+            eprintln!("single instance: cannot create hand-off window: {e}");
+            return;
+        }
+    };
+    set_app_icon(&window);
+    webkit::configure_webview(&window);
+    wire_pointer_leave(&window);
+    if let Err(e) = window.show() {
+        eprintln!("single instance: cannot show hand-off window: {e}");
+    }
+    if paths.is_empty() {
+        return;
+    }
+    // The frontend announces `window-ready` once its listeners are wired —
+    // only then can this emit not be missed. (Main-window cold opens go
+    // through the startup-argv path instead and never reach this.)
+    let target = window.clone();
+    let _ = window.listen("window-ready", move |_| {
+        let _ = target.emit("file-opened", &paths);
+    });
+}
+
+/// Binds the single-instance listener and wires incoming hand-offs to new
+/// windows (PT-51). Linux only; called from setup after the main window
+/// exists. A bind failure degrades to "no hand-off" (today's multi-process
+/// behavior) and is logged.
+#[cfg(target_os = "linux")]
+fn wire_single_instance(app: &tauri::App) {
+    let Some(path) = single_instance::handoff_socket_path() else {
+        return;
+    };
+    let listener = match single_instance::bind_listener(&path) {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!(
+                "single instance: cannot bind {} — running without hand-off: {e}",
+                path.display()
+            );
+            return;
+        }
+    };
+    let handle = app.handle().clone();
+    single_instance::serve(listener, move |paths| {
+        let runner = handle.clone();
+        let spawn_handle = handle.clone();
+        let _ = runner.run_on_main_thread(move || spawn_handoff_window(&spawn_handle, paths));
     });
 }
 
@@ -299,11 +397,15 @@ fn save_window_state_on_close(window: &tauri::Window) {
 /// mid-flight (a microsecond window), the release is skipped; the OS releases
 /// the hold on process exit and any later release call clears it.
 fn release_inhibit_on_close(window: &tauri::Window) {
-    let state = window.state::<tokio::sync::Mutex<Option<crate::power::Handle>>>();
-    let locked = state.try_lock();
-    if let Ok(mut slot) = locked {
-        // Dropping the handle releases the OS resource.
-        *slot = None;
+    let holds = window.app_handle().state::<
+        tokio::sync::Mutex<std::collections::HashMap<String, Option<crate::power::Handle>>>,
+    >();
+    let locked = holds.try_lock();
+    if let Ok(mut holds) = locked {
+        // Dropping the handle releases the OS resource. Per window label:
+        // closing one window must not release another window's hold
+        // (PT-51 multi-window).
+        holds.remove(window.label());
     }
 }
 
@@ -336,6 +438,15 @@ fn handle_opened_urls(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Linux single instance (PT-51): when another instance is already running,
+    // hand this launch's startup paths to it and exit — before GTK/Tauri (and
+    // GApplication) are involved, so the second process never registers on the
+    // session bus. No-op elsewhere and in E2E test builds.
+    #[cfg(target_os = "linux")]
+    if single_instance::forward_if_another_instance_is_running() {
+        return;
+    }
+
     // HEIC decoding (PT-23): register the heifer hooks with the `image` crate
     // before anything can decode — idempotent, called once here.
     heic::init();
@@ -364,9 +475,13 @@ pub fn run() {
         // Paths opened via OS file-open events (macOS `RunEvent::Opened`)
         // until the frontend reads them — see `get_startup_paths`.
         .manage(std::sync::Mutex::new(Vec::<String>::new()))
-        // Slideshow sleep inhibition hold (PT-33) — None when not held.
-        // tokio mutex: the command holds its guard across the async acquire.
-        .manage(tokio::sync::Mutex::new(None::<crate::power::Handle>))
+        // Slideshow sleep inhibition holds (PT-33), one slot per window label
+        // (PT-51 multi-window): None when not held. tokio mutex: the command
+        // holds its guard across the async acquire.
+        .manage(tokio::sync::Mutex::new(std::collections::HashMap::<
+            String,
+            Option<crate::power::Handle>,
+        >::new()))
         .setup(|app| {
             // Apply the cache policy (age/size sweeps, or a full clear in
             // neverCache mode) before the window exists — nothing is in use yet.
@@ -408,15 +523,20 @@ pub fn run() {
                 // outcome to <data_dir>/pictrain/webkit.log.
                 #[cfg(target_os = "linux")]
                 webkit::configure_webview(&window);
+                // Linux: connect to the main window's native leave-notify-event
+                // signal. The webview does not reliably fire pointer-leave events
+                // when the pointer moves outside the window, so the frontend
+                // listens for this signal instead — it hides the chrome instantly
+                // when the pointer leaves the window. The frontend falls back to
+                // DOM-level events on platforms without the native signal.
+                #[cfg(target_os = "linux")]
+                wire_pointer_leave(&window);
             }
-            // Linux: connect to the main window's native leave-notify-event
-            // signal. The webview does not reliably fire pointer-leave events
-            // when the pointer moves outside the window, so the frontend
-            // listens for this signal instead — it hides the chrome instantly
-            // when the pointer leaves the window. The frontend falls back to
-            // DOM-level events on platforms without the native signal.
+            // Linux: single-instance hand-off listener (PT-51) — a second
+            // launch forwards its startup paths here and exits; this instance
+            // opens the window for them.
             #[cfg(target_os = "linux")]
-            wire_pointer_leave(app);
+            wire_single_instance(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -438,8 +558,16 @@ pub fn run() {
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
-                save_window_state_on_close(window);
-                clear_cache_on_exit();
+                // The saved window state belongs to the main window; extra
+                // hand-off windows (PT-51) must not overwrite it.
+                if window.label() == "main" {
+                    save_window_state_on_close(window);
+                }
+                // PT-51 multi-window: while any window lives the cache is in
+                // use — only the last close clears it (onExit mode).
+                if window.app_handle().webview_windows().len() <= 1 {
+                    clear_cache_on_exit();
+                }
                 release_inhibit_on_close(window);
             }
         })
