@@ -142,8 +142,18 @@ pub async fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Vec<Imag
 /// (macOS Finder "Open With" delivers files as events, not argv — the event
 /// can land while the webview is still loading). Duplicates are dropped,
 /// argument order is kept.
+///
+/// Only the main window gets these: extra windows from the single-instance
+/// hand-off (PT-51) receive their paths through the `file-opened` event and
+/// must not re-open the first launch's argv.
 #[tauri::command]
-pub fn get_startup_paths(opened: tauri::State<'_, std::sync::Mutex<Vec<String>>>) -> Vec<String> {
+pub fn get_startup_paths(
+    window: tauri::Window,
+    opened: tauri::State<'_, std::sync::Mutex<Vec<String>>>,
+) -> Vec<String> {
+    if window.label() != "main" {
+        return Vec::new();
+    }
     let argv = crate::parse_startup_paths(std::env::args().skip(1));
     let pending = opened.lock().unwrap_or_else(|e| e.into_inner());
     crate::merge_startup_paths(argv, &pending)

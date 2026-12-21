@@ -58,14 +58,25 @@ vi.mock("@tauri-apps/api/webview", () => {
 
 vi.mock("@tauri-apps/api/event", () => {
   const handlers = {};
+  // Ordered record of listen/emit calls — lets tests assert the ordering the
+  // PT-51 hand-off relies on (file-opened listener wired before window-ready).
+  const calls = [];
   return {
     listen: async (event, h) => {
       handlers[event] = h;
+      calls.push({ kind: "listen", event });
       return () => {};
+    },
+    emit: async (event, payload) => {
+      calls.push({ kind: "emit", event, payload });
     },
     __getPointerLeftHandler: () => handlers["pointer-left-window"] ?? null,
     __getPointerEnteredHandler: () => handlers["pointer-entered-window"] ?? null,
     __getFileOpenedHandler: () => handlers["file-opened"] ?? null,
+    __getEventCalls: () => calls,
+    __resetEventCalls: () => {
+      calls.length = 0;
+    },
   };
 });
 
@@ -119,7 +130,13 @@ vi.mock("@tauri-apps/api/window", () => {
   };
 });
 
-const { bootstrap, __getViewer, __resetOsOpenedPaths, __resetNavThrottle } = await import("./main.js");
+const {
+  bootstrap,
+  __getViewer,
+  __resetOsOpenedPaths,
+  __resetNavThrottle,
+  __resetFileOpenWired,
+} = await import("./main.js");
 const { __getDragDropHandler } = await import("@tauri-apps/api/webview");
 
 // Settings raw reset after every test — a test that opts into non-default
@@ -134,6 +151,8 @@ const {
   __getPointerLeftHandler,
   __getPointerEnteredHandler,
   __getFileOpenedHandler,
+  __getEventCalls,
+  __resetEventCalls,
 } = await import("@tauri-apps/api/event");
 const { open } = await import("@tauri-apps/plugin-dialog");
 const { invoke, __setSettingsRaw } = await import("@tauri-apps/api/core");
@@ -161,6 +180,21 @@ describe("bootstrap", () => {
     expect(document.querySelector(".landing")).toBeTruthy();
     expect(document.querySelector(".landing-open")).toBeTruthy();
     expect(document.querySelector(".landing-drop")).toBeTruthy();
+  });
+
+  it("announces window-ready only after the file-opened listener is wired (PT-51)", async () => {
+    __resetEventCalls();
+    __resetFileOpenWired();
+    await bootstrap();
+    const calls = __getEventCalls();
+    const readyIndex = calls.findIndex(
+      (call) => call.kind === "emit" && call.event === "window-ready",
+    );
+    const fileOpenedIndex = calls.findIndex(
+      (call) => call.kind === "listen" && call.event === "file-opened",
+    );
+    expect(fileOpenedIndex).toBeGreaterThanOrEqual(0);
+    expect(readyIndex).toBeGreaterThan(fileOpenedIndex);
   });
 
   it("opens images through the file dialog and renders the viewer", async () => {
