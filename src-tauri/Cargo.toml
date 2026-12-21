@@ -1,6 +1,6 @@
 [package]
 name = "pictrain"
-version = "1.0.0-rc.3"
+version = "1.0.0-rc.4"
 description = "PicTrain — a cross-platform image and slideshow viewer"
 authors = ["PicTrain contributors"]
 license = "Apache-2.0"

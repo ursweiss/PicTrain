@@ -5,16 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0-rc.3] - 2026-12-21
+## [1.0.0-rc.4] - 2026-12-21
 
 ### Added
 
 - **shortcuts**: Make modifier keys OS-aware — distinct Cmd/Ctrl on macOS (PT-38) (#7)
+- **linux**: Set the Wayland app id + single-instance hand-off (PT-51) (#12)
 
 ### Fixed
 
 - **locale**: Format update-check dates in the OS region format (PT-40)
 - **settings**: FormatLastCheck degrades when the locale tag is unusable (PT-35)
+- **viewer**: Hide the mouse pointer when the app opens with the chrome already hidden (PT-48) (#9)
+- **window**: Force full-frame repaints on Linux — transparent window could open invisible (PT-49) (#10)
+- **thumbnails**: Sniff image format from content, not file extension (PT-50) (#11)
+- **linux**: Drop the dead GTK app-id flag, document the Wayland icon limitation (PT-52) (#13)
+- **shortcuts**: Record and match letters by produced character, any script (PT-53) (#14)
 
 ### Dependencies
 
@@ -32,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **settings**: Match in-pane action buttons to the control style (PT-41)
 - **thumb_worker**: Replace flaky timing ratio with in-flight peak assertion (#6)
 - **release**: Attest macOS bundles and pacman source files (PT-35) (#8)
+- **settings**: Embed the rc.2 settings in the macOS matrix (PT-35)
 
 ## [0.2.0] - 2026-12-20
 
