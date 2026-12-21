@@ -65,6 +65,11 @@ gtk = { version = "0.19", features = ["v3_24"] }
 # line, default features) — declaring it directly adds no new build weight.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+# PT-49: direct access to the webview's WebKitSettings (webkit.rs). The crate
+# is already in the tree via wry — same 3.1.0, and the v2_40 feature matches
+# the existing union (v2_38 + v2_40 via wry's linux-body), so this adds no
+# build weight and does not change the linked library (webkit2gtk-4.1).
+webkit2gtk = { version = "3", features = ["v2_40"] }
 
 # Windows: SetThreadExecutionState lives in Win32_System_Power (PT-33) and
 # GetUserDefaultLocaleName (the user's region-format locale, PT-40) in
