@@ -240,6 +240,7 @@ async function showViewer() {
 
   renderCurrent();
   applyUpdateBadge();
+  await seedCursorHidden();
 }
 
 function destroyViewer() {
@@ -321,6 +322,30 @@ async function toggleWindowMaximize() {
 
 async function closeCurrentWindow() {
   try { await (await currentWindowApi()).close(); } catch {}
+}
+
+// PT-48: seeds the native window cursor hidden — called when the viewer
+// opens, whose chrome is hidden by default and whose cinema-mode CSS hides
+// the cursor too (`.viewer:not(.overlay-visible) … { cursor: none }`). The
+// webview only pushes a cursor to the OS once it has seen a real mouse
+// event (WebKit gates cursor updates on a known mouse position), so a window
+// opened under a stationary pointer — double-clicking an image in the file
+// browser, for example — shows the default arrow until the first move. The
+// seed closes that gap: on Linux the blank cursor reaches the compositor
+// (KWin sends a pointer enter when the window maps under the pointer, which
+// arms the serial the cursor push needs). After the first pointer move the
+// webview's own DOM-based cursor takes over, so the chrome show/hide cycle
+// keeps working unchanged — no restore call is needed. Best effort: a
+// failure is logged and never blocks the viewer. (Windows/macOS: tao's
+// set_cursor_visible is a known no-op there — tauri#10231 — so the seed is
+// harmless until upstream fixes it; the CSS path keeps working as before.)
+async function seedCursorHidden() {
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setCursorVisible(false);
+  } catch (err) {
+    console.error("could not seed the hidden cursor:", err);
+  }
 }
 
 /**

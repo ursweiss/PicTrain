@@ -74,7 +74,9 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 // The window API is mocked with a fake that records calls, so tests can
-// assert what the fullscreen buttons and the quit shortcut do.
+// assert what the fullscreen buttons, the quit shortcut and the PT-48
+// cursor seed do. `__getFakeWindow` exposes the raw fakes for one-shot
+// behaviors (e.g. a rejected seed).
 vi.mock("@tauri-apps/api/window", () => {
   const calls = {
     setFullscreen: [],
@@ -84,6 +86,7 @@ vi.mock("@tauri-apps/api/window", () => {
     toggleMaximize: 0,
     startDragging: 0,
     isMaximized: false,
+    setCursorVisible: [],
   };
   const fakeWindow = {
     setFullscreen: vi.fn(async (value) => {
@@ -105,10 +108,14 @@ vi.mock("@tauri-apps/api/window", () => {
     startDragging: vi.fn(async () => {
       calls.startDragging += 1;
     }),
+    setCursorVisible: vi.fn(async (value) => {
+      calls.setCursorVisible.push(value);
+    }),
   };
   return {
     getCurrentWindow: () => fakeWindow,
     __getWindowCalls: () => calls,
+    __getFakeWindow: () => fakeWindow,
   };
 });
 
@@ -130,7 +137,7 @@ const {
 } = await import("@tauri-apps/api/event");
 const { open } = await import("@tauri-apps/plugin-dialog");
 const { invoke, __setSettingsRaw } = await import("@tauri-apps/api/core");
-const { __getWindowCalls } = await import("@tauri-apps/api/window");
+const { __getWindowCalls, __getFakeWindow } = await import("@tauri-apps/api/window");
 
 function tick(ms = 30) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -555,6 +562,90 @@ describe("Fullscreen buttons", () => {
     await tick();
     expect(calls.setFullscreen).toEqual([true, false]);
     expect(btn.innerHTML).toContain('data-icon="fullscreen"');
+  });
+});
+
+describe("Cursor seed on viewer open (PT-48)", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="app"></div>';
+    open.mockClear();
+    open.mockResolvedValue(["/photos/a.jpg"]);
+    invoke.mockClear();
+    // Reset the implementation.
+    invoke.mockImplementation(async (name, args) => {
+      if (name === "get_settings") return {};
+      if (name === "get_startup_paths") return [];
+      if (name === "save_settings") return undefined;
+      if (name === "open_images") {
+        return [
+          { path: "/photos/a.jpg", name: "a.jpg" },
+          { path: "/photos/b.jpg", name: "b.jpg" },
+          { path: "/photos/c.jpg", name: "c.jpg" },
+        ];
+      }
+      if (name === "ensure_thumbnail") return { path: `/thumbs/${(args?.path ?? "img.jpg").split("/").pop()}` };
+      if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
+      if (name === "clear_cache") return { removedBytes: 0, files: 0 };
+      if (name === "cleanup_cache") return { removedBytes: 0, files: 0 };
+      // About-tab external links (PT-22) — the opener plugin command.
+      if (name === "plugin:opener|open_url") return undefined;
+      throw new Error(`unexpected command ${name}`);
+    });
+    __getWindowCalls().setCursorVisible.length = 0;
+  });
+
+  it("seeds the native cursor hidden when the viewer opens — and not on the landing screen", async () => {
+    await bootstrap();
+    // Landing: the cursor stays visible (the landing has buttons).
+    expect(__getWindowCalls().setCursorVisible).toEqual([]);
+
+    document.querySelector(".landing-open").click();
+    await tick();
+
+    expect(document.querySelector(".viewer")).toBeTruthy();
+    expect(__getWindowCalls().setCursorVisible).toEqual([false]);
+  });
+
+  it("seeds again when a new open rebuilds the viewer", async () => {
+    await bootstrap();
+    document.querySelector(".landing-open").click();
+    await tick();
+    expect(__getWindowCalls().setCursorVisible).toEqual([false]);
+
+    // A drop replaces the list and rebuilds the viewer — the seed runs again
+    // (idempotent; it also covers keyboard-only sessions where the webview
+    // never saw a mouse event and the native cursor was never armed).
+    __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos"] } });
+    await tick();
+
+    expect(__getWindowCalls().setCursorVisible).toEqual([false, false]);
+  });
+
+  it("a failing seed is logged and never blocks the viewer", async () => {
+    const fake = __getFakeWindow();
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Queue the failure for the seed that follows the first viewer open.
+    fake.setCursorVisible.mockRejectedValueOnce(new Error("not allowed"));
+    try {
+      await bootstrap();
+      document.querySelector(".landing-open").click();
+      await tick();
+
+      // The viewer renders regardless — the seed is best effort, the failure
+      // is logged (no banner, no crash).
+      expect(document.querySelector(".viewer")).toBeTruthy();
+      expect(errSpy).toHaveBeenCalled();
+      expect(
+        errSpy.mock.calls.some((args) => String(args[0]).includes("cursor")),
+      ).toBe(true);
+
+      // The one-shot rejection is consumed — the next open seeds normally.
+      __getDragDropHandler()({ payload: { type: "drop", paths: ["/photos"] } });
+      await tick();
+      expect(__getWindowCalls().setCursorVisible).toEqual([false]);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });
 
