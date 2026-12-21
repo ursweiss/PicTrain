@@ -73,17 +73,36 @@ fn encode_jpeg(img: &image::DynamicImage) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+/// Decodes `source` with the format determined by the file's content, not its
+/// extension (PT-50).
+///
+/// `image::open` dispatches purely on the extension, so a file saved with a
+/// mismatched extension — real-world case: WebP bytes in a `.jpeg`, from sites
+/// that serve WebP at `.jpeg` URLs — goes to the wrong decoder and fails, even
+/// though the payload is perfectly valid (the webview renders such files fine,
+/// so only thumbnails were missing). `with_guessed_format` reads up to 16 magic
+/// bytes and prefers a known format over the extension; when the magic matches
+/// nothing it keeps the extension-derived format, so genuinely corrupt files
+/// still fail to decode exactly as before.
+fn decode_source(source: &Path) -> Result<image::DynamicImage, String> {
+    image::ImageReader::open(source)
+        .and_then(|reader| reader.with_guessed_format())
+        .map_err(image::ImageError::from)
+        .and_then(|reader| reader.decode())
+        .map_err(|e| format!("cannot decode image {}: {e}", source.display()))
+}
+
 /// Decodes `source` and scales it to the target thumbnail size (never upscaled),
 /// returning JPEG bytes. Shared by both disk and in-memory generation paths so
 /// both apply identical rules. Pure: no I/O beyond the source read.
 pub fn generate_thumbnail(source: &Path) -> Result<Vec<u8>, String> {
     // HEIC family (PT-23): decode through heifer (embedded-`thmb` preference,
     // full-decode fallback — `heic::thumbnail_source`); everything else keeps
-    // the `image`-crate path.
+    // the `image`-crate path, decoded by content (PT-50 — see `decode_source`).
     let img = if crate::heic::is_heic_family(source) {
         crate::heic::thumbnail_source(source)?
     } else {
-        image::open(source).map_err(|e| format!("cannot decode image {}: {e}", source.display()))?
+        decode_source(source)?
     };
     let (w, h) = (img.width(), img.height());
     if w == 0 || h == 0 {
@@ -322,6 +341,58 @@ mod tests {
         let dir = make_temp_dir("gen-bad");
         let src = dir.join("notes.txt");
         fs::write(&src, b"not an image").expect("file");
+
+        let err = generate_thumbnail(&src).unwrap_err();
+        assert!(!err.is_empty());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Writes a small valid WebP to `path` — the bytes are WebP whatever the
+    /// extension says (PT-50 fixtures are mislabeled on purpose).
+    fn make_webp(path: &Path, w: u32, h: u32) {
+        let img = image::DynamicImage::new_rgb8(w, h);
+        let mut bytes: Vec<u8> = Vec::new();
+        {
+            let writer: &mut dyn std::io::Write = &mut bytes;
+            img.write_with_encoder(image::codecs::webp::WebPEncoder::new_lossless(writer))
+                .expect("WebP should be encoded");
+        }
+        fs::write(path, bytes).expect("file");
+    }
+
+    #[test]
+    fn generate_thumbnail_decodes_content_over_extension() {
+        // PT-50: WebP bytes in a `.jpeg` file — sites serving WebP at `.jpeg`
+        // URLs produce exactly this. The extension says JPEG, the content says
+        // WebP; the content must win (regression: before PT-50 the JPEG decoder
+        // got the WebP bytes and failed with "Illegal start bytes").
+        let dir = make_temp_dir("gen-mislabeled");
+        let src = dir.join("photo.jpeg");
+        make_webp(&src, 400, 300);
+
+        let bytes = generate_thumbnail(&src).expect("mislabeled WebP should thumbnail");
+        let img = image::load_from_memory(&bytes).expect("output should be a JPEG");
+        assert!(
+            img.height() <= THUMB_HEIGHT,
+            "height must be <= {THUMB_HEIGHT}"
+        );
+        let (w, h) = (img.width() as u64, img.height() as u64);
+        assert!(
+            w >= h,
+            "landscape image keeps its aspect ratio ({}x{})",
+            w,
+            h
+        );
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn generate_thumbnail_errors_on_corrupt_content_with_image_extension() {
+        // Guessing finds no magic → falls back to the extension → the JPEG
+        // decoder rejects the garbage. Corrupt files must keep erroring.
+        let dir = make_temp_dir("gen-corrupt");
+        let src = dir.join("broken.jpg");
+        fs::write(&src, b"this is not an image at all").expect("file");
 
         let err = generate_thumbnail(&src).unwrap_err();
         assert!(!err.is_empty());
