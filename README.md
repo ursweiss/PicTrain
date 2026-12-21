@@ -86,9 +86,9 @@ vanilla-JS frontend — no frameworks, no TypeScript.
 
 - **Node.js** `^20.19.0` or `>=22.12.0` (Vite 8)
 - **Rust** (stable, ≥ 1.77.2) with Cargo
-- **Tauri CLI** `2.13.0` (pinned):
+- **Tauri CLI** `2.13.1` (pinned):
   ```bash
-  cargo install tauri-cli --version 2.13.0 --locked
+  cargo install tauri-cli --version 2.13.1 --locked
   ```
 - Platform webview/build dependencies (GTK/WebKit on Linux, WebView2 on
   Windows, WKWebView on macOS) — see the

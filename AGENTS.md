@@ -5,11 +5,11 @@ Performance-first, keyboard-driven. No editing.
 
 ## Stack
 
-- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.0"`), `tauri-plugin-dialog`, `tauri-plugin-opener` (external links, About tab — PT-22), `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23)
+- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.1"`), `tauri-plugin-dialog`, `tauri-plugin-opener` (external links, About tab — PT-22), `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23)
 - **Frontend**: Vanilla JS (plain ES modules) + Vite 8 — **no framework, no TypeScript**
 - **Frontend tests**: vitest + jsdom + v8 coverage (`vitest run --coverage`)
 - **Backend tests**: cargo test (unit + integration); coverage via `cargo-llvm-cov` (installed, pinned — see below)
-- **CLI**: `tauri-cli` 2.13.0 (pinned, via `cargo install tauri-cli --version 2.13.0 --locked`)
+- **CLI**: `tauri-cli` 2.13.1 (pinned, via `cargo install tauri-cli --version 2.13.1 --locked`)
 - **GUI E2E tests**: `@wdio/tauri-service` (embedded WebDriver) + `tauri-plugin-wdio-webdriver` (debug/test only, `wdio` cargo feature) + `mocha` — see "GUI testing" below
 
 ## Commands
@@ -202,7 +202,7 @@ PicTrain/
 │   ├── style.css              # light/dark/system themes, --highlight variable
 │   └── *.test.js              # vitest suites
 ├── src-tauri/
-│   ├── Cargo.toml             # tauri =2.13.0 (pinned) + dialog plugin
+│   ├── Cargo.toml             # tauri =2.13.1 (pinned) + dialog plugin
 │   │                          # + wdio feature (embedded WebDriver, test only)
 │   ├── tauri.conf.json        # productName "PicTrain", 1280x800, asset protocol
 │   ├── build.rs
@@ -463,7 +463,7 @@ The report is automatic, the change never is (PT-29 D7):
   worktree removed. The main tree is never touched. Do not run concurrently
   with other builds (it shares the cargo target dir).
 - **Updates happen only on explicit instruction**, as `chore(deps): …` commits.
-  Exact pins (`tauri = "=2.13.0"`, `heifer = "=1.7.0"`, …) change only with a
+  Exact pins (`tauri = "=2.13.1"`, `heifer = "=1.7.0"`, …) change only with a
   dedicated instruction and re-validation (e.g. heifer fixture + corpus tests).
 - Dependabot stays `github-actions`-only (SHA-pin updates); it never touches
   cargo/npm dependencies. **Dependabot *alerts* are enabled** (repo

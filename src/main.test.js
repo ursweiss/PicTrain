@@ -1614,7 +1614,11 @@ describe("Theme quick-cycle", () => {
   it("cycles the theme from the landing button, persists and applies it", async () => {
     await bootstrap();
     expect(document.querySelector(".landing")).toBeTruthy();
-    expect(document.documentElement.getAttribute("data-theme")).toBe("system");
+    // jsdom ≥ 31.1 provides window.matchMedia with a fixed "light"
+    // preference (it never reads the host OS), so the default system
+    // theme resolves to light here. The unresolved "system" attribute
+    // (matchMedia unavailable) stays covered in settings.test.js.
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
 
     document.querySelector(".landing-theme").click();
     await tick();
