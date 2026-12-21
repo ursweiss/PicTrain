@@ -43,6 +43,12 @@ pub(crate) mod thumbnails;
 // Installation-type detection for in-app updates (PT-5): pure classification
 // of what the running PicTrain is, so the frontend can gate the update UI.
 pub(crate) mod update_support;
+// WebKitGTK rendering workaround (Linux only, PT-49): disables the 2.54
+// damaged-region compositing — on a transparent window it could skip the
+// full-frame paint, leaving the app as an invisible, click-swallowing window
+// after launch (julyx10/lap#554, rayburst#650/#705).
+#[cfg(target_os = "linux")]
+mod webkit;
 pub(crate) mod window_state;
 
 #[cfg(test)]
@@ -396,6 +402,12 @@ pub fn run() {
             // creates directly (the `create` flag, e.g. the E2E background mode).
             if let Some(window) = app.get_webview_window("main") {
                 set_app_icon(&window);
+                // PT-49: disable WebKitGTK's damaged-region compositing before
+                // the page paints — see the module docs. Best effort: the
+                // dispatch is queued on the event loop and logs its own
+                // outcome to <data_dir>/pictrain/webkit.log.
+                #[cfg(target_os = "linux")]
+                webkit::configure_webview(&window);
             }
             // Linux: connect to the main window's native leave-notify-event
             // signal. The webview does not reliably fire pointer-leave events
