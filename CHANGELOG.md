@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0-rc.1] - 2026-12-21
+
+### Added
+
+- **shortcuts**: Make modifier keys OS-aware — distinct Cmd/Ctrl on macOS (PT-38) (#7)
+
+### Fixed
+
+- **locale**: Format update-check dates in the OS region format (PT-40)
+
+### Dependencies
+
+- **deps**: Tauri 2.13.1 pin + lockfile/npm updates (v1.0.0 release prep)
+
+### Documentation
+
+- Agent development runbook — worktree-first PR flow (PT-43)
+- Plan-first rule — plans written on main before the worktree (PT-43)
+- Worktree reads the plan from the main checkout (PT-43)
+- **style**: Add UI style guide and consolidate design tokens (PT-39) (#5)
+
+### Chores
+
+- **settings**: Match in-pane action buttons to the control style (PT-41)
+- **thumb_worker**: Replace flaky timing ratio with in-flight peak assertion (#6)
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
@@ -46,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **release**: Add Sigstore build-provenance attestations (PT-16)
 - **release**: Attach CycloneDX SBOMs as attested release assets (PT-36)
 - **release**: Wire updater signing + manifest generation (PT-5)
+- **updater**: Copy button — borderless ghost, corner-aligned, 2px optical offset (PT-5)
 
 ### Other
 
