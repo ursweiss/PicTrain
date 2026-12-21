@@ -17,10 +17,11 @@ pub(crate) mod settings;
 pub(crate) mod cache_policy;
 #[cfg(target_os = "linux")]
 mod desktop_integration;
-// Linux single-instance hand-off (PT-51): a second launch forwards its
-// startup paths to the running instance over a runtime-dir unix socket and
-// exits, so the app id (Wayland icon fix) can be set without losing the
-// "open a folder/file in a new window" UX.
+// Linux single-instance hand-off (PT-51, re-scoped by PT-52): a second launch
+// forwards its startup paths to the running instance over a runtime-dir unix
+// socket and exits — proper single-instance semantics plus the
+// "open a folder/file in a new window" UX, independent of any GTK/app-id
+// mechanism (the app-id flag PT-51 tried was inert on GTK3 and is gone).
 #[cfg(target_os = "linux")]
 mod single_instance;
 // HEIC support (PT-23): decoder init/helpers + the full-size transcode cache.
@@ -438,10 +439,10 @@ fn handle_opened_urls(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Linux single instance (PT-51): when another instance is already running,
-    // hand this launch's startup paths to it and exit — before GTK/Tauri (and
-    // GApplication) are involved, so the second process never registers on the
-    // session bus. No-op elsewhere and in E2E test builds.
+    // Linux single instance (PT-51, re-scoped by PT-52): when another instance
+    // is already running, hand this launch's startup paths to it and exit —
+    // before GTK/Tauri init, so the second process never becomes a second full
+    // app instance. No-op elsewhere and in E2E test builds.
     #[cfg(target_os = "linux")]
     if single_instance::forward_if_another_instance_is_running() {
         return;

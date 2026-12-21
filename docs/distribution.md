@@ -107,27 +107,13 @@ and refreshes a **user-level** desktop entry — no root required:
 To undo the registration: delete the two files above (or disable it by
 removing the entry — PicTrain re-creates it on the next AppImage launch).
 
-## Linux Wayland: app id and single instance (PT-51)
+## Linux: single instance and the Wayland switcher icon (PT-51, PT-52)
 
-Wayland compositors (KWin, GNOME Shell) show the icon of a window in the app
-switcher (Alt+Tab / Overview) and group windows in docks/taskbars by matching
-the xdg `app_id` of the surface against installed `.desktop` files
-(`<app_id>.desktop`). Tauri only sends the bundle identifier as the GtkApplication
-id — and therefore as the Wayland `app_id` — when `app.enableGTKAppId` is set in
-`tauri.conf.json`; without it the `app_id` falls back to the program name
-(`pictrain`), which matches no desktop file, and the compositor shows its generic
-Wayland fallback icon (the orange "W") while the titlebar/menu icons stay
-correct.
+### Single instance and the `%F` hand-off
 
-PicTrain sets `enableGTKAppId: true`, so the `app_id` is `com.pictrain.viewer` —
-exactly the entry the registration above (and the deb/rpm packages) install.
-X11 is unaffected: GTK3 takes `WM_CLASS` from the program name, not from the
-application id, so `StartupWMClass=pictrain` keeps working.
-
-The flag has one side effect: GApplication then registers PicTrain on the session
-bus, which makes a **second launch** a remote "activate" of the first instance —
-and the file arguments of the second launch (`%F` from the desktop entry) would
-be lost. `src-tauri/src/single_instance.rs` restores the old UX before the second
+Launching PicTrain a second time (opening a folder or file while it is running)
+opens a new window **inside the running instance** instead of starting a second
+process. `src-tauri/src/single_instance.rs` implements this before the second
 process reaches GTK/Tauri:
 
 - the first instance binds a unix socket in `$XDG_RUNTIME_DIR`
@@ -145,6 +131,28 @@ and PicTrain behaves like before PT-51 (one process per launch). Closing the
 last window exits the app, as before; closing one of several only releases that
 window's resources (saved window state belongs to the main window, the cache is
 cleared on exit only with the last window, sleep inhibition is per window).
+
+### The switcher icon on Wayland: a known stack limitation (PT-52)
+
+KDE's app switcher (Alt+Tab / Overview) shows PicTrain's window with the
+generic orange "W" Wayland fallback icon instead of the app icon. This is
+**not fixable on the current window stack** (Tauri 2.13 / tao 0.38 / GTK3) and
+is tracked with full evidence and revisit conditions in
+[known-issues.md](known-issues.md). Short version:
+
+- KWin resolves the switcher icon in this precedence: a client-provided icon
+  via the `xdg_toplevel_icon_v1` protocol → the icon of the `.desktop` file
+  matched by the surface's xdg `app_id` → the themed `wayland` fallback.
+- Our stack can provide neither of the first two: GTK3 (3.24) never sends
+  `xdg_toplevel.set_app_id` — verified with `WAYLAND_DEBUG=1` on a build that
+  had `app.enableGTKAppId` active (the flag registers GApplication on the
+  session bus but produces no app_id) — and GTK3 exposes no icon-protocol API.
+  Tauri's `enableGTKAppId` flag was therefore removed again in PT-52: on this
+  stack it only added a session-bus registration and bought nothing.
+- The titlebar icon, the menu entry and "Open with" are unaffected — they use
+  the desktop entry and the GTK window icon directly.
+- Toolkits that set their own Wayland identity (Qt, Chromium/Electron) do not
+  hit this; PicTrain's stack does.
 
 ## PicTrain never sets itself as the default
 
