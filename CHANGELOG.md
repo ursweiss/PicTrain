@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0-rc.2] - 2026-12-21
+## [1.0.0-rc.3] - 2026-12-21
 
 ### Added
 
@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **locale**: Format update-check dates in the OS region format (PT-40)
+- **settings**: FormatLastCheck degrades when the locale tag is unusable (PT-35)
 
 ### Dependencies
 
