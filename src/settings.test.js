@@ -82,6 +82,17 @@ describe("update settings validation (PT-5)", () => {
     expect(mergeSettings({ macosUpdatesAcknowledged: true }).macosUpdatesAcknowledged).toBe(true);
     expect(mergeSettings({ macosUpdatesAcknowledged: "yes" }).macosUpdatesAcknowledged).toBe(false);
   });
+
+  it("defaults to the stable release channel and validates it (PT-54)", () => {
+    expect(DEFAULT_SETTINGS.updateChannel).toBe("stable");
+    expect(mergeSettings().updateChannel).toBe("stable");
+    expect(mergeSettings({ updateChannel: "stable" }).updateChannel).toBe("stable");
+    expect(mergeSettings({ updateChannel: "preRelease" }).updateChannel).toBe("preRelease");
+    // Unknown values degrade to stable — the same as the interval validation.
+    expect(mergeSettings({ updateChannel: "beta" }).updateChannel).toBe("stable");
+    expect(mergeSettings({ updateChannel: 42 }).updateChannel).toBe("stable");
+    expect(mergeSettings({ updateChannel: null }).updateChannel).toBe("stable");
+  });
 });
 
 describe("zoomAnchor + pan step validation", () => {

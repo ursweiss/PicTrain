@@ -1320,6 +1320,7 @@ describe("Updates tab (PT-5)", () => {
       error: null,
       failedAction: null,
       errorKind: null,
+      channel: "stable",
       ...overrides,
     };
   }
@@ -1345,14 +1346,15 @@ describe("Updates tab (PT-5)", () => {
   });
 
   it("uses the standard settings-field boxes (legend on the border) for every state", () => {
-    // Full pane: status box + interval box, both standard fieldsets with the
-    // legend as a direct child (the CSS positions it on the border).
+    // Full pane: status box + channel box (PT-54) + interval box, all standard
+    // fieldsets with the legend as a direct child (the CSS positions it on
+    // the border).
     const full = openWithUpdater({ getState: () => updateState({ phase: "available", update: { version: "1.2.0" } }) });
     const fullPane = full.root.querySelector('[data-pane="updates"]');
     const boxes = [...fullPane.querySelectorAll("fieldset.settings-field")];
-    expect(boxes.length).toBe(2);
+    expect(boxes.length).toBe(3);
     const legends = boxes.map((b) => b.querySelector(":scope > .settings-label")?.textContent);
-    expect(legends).toEqual(["Update status", "Check for updates automatically"]);
+    expect(legends).toEqual(["Update status", "Receive updates from", "Check for updates automatically"]);
     // The status content + the Update action live inside the first box.
     expect(boxes[0].textContent).toContain("PicTrain 1.2.0 is available.");
     expect(boxes[0].querySelector(".settings-update-install")).toBeTruthy();
@@ -1575,6 +1577,75 @@ describe("Updates tab (PT-5)", () => {
     daily.checked = true;
     daily.dispatchEvent(new Event("change", { bubbles: true }));
     expect(modal.getSettings().updateCheckInterval).toBe("daily");
+  });
+
+  it("wires the release-channel radios: local edit + immediate re-check (PT-54 D2)", () => {
+    const channelChanged = vi.fn();
+    const { root, modal } = openWithUpdater({ getState: () => updateState(), channelChanged });
+    const pane = root.querySelector('[data-pane="updates"]');
+    const radios = [...pane.querySelectorAll('input[name="updateChannel"]')];
+    expect(radios.map((r) => r.value)).toEqual(["stable", "preRelease"]);
+    // Default: stable checked.
+    expect(radios.map((r) => r.checked)).toEqual([true, false]);
+    // The D3 explanation sits in the same fieldset.
+    const box = radios[0].closest("fieldset");
+    expect(box.querySelector(":scope > .settings-label")?.textContent).toBe("Receive updates from");
+    expect(box.textContent).toContain("final releases only");
+    expect(box.textContent).toContain("release candidates");
+    // Switching records the modal-local edit AND re-checks immediately with
+    // the new channel — nothing is saved here (Apply/OK persists the edit).
+    const pre = pane.querySelector('input[name="updateChannel"][value="preRelease"]');
+    pre.checked = true;
+    pre.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(modal.getSettings().updateChannel).toBe("preRelease");
+    expect(channelChanged).toHaveBeenCalledTimes(1);
+    expect(channelChanged).toHaveBeenCalledWith("preRelease");
+  });
+
+  it("checks the configured channel from the settings (PT-54)", () => {
+    const { root } = openWithUpdater(
+      { getState: () => updateState() },
+      makeSettings({ updateChannel: "preRelease" }),
+    );
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.querySelector('input[name="updateChannel"][value="stable"]').checked).toBe(false);
+    expect(pane.querySelector('input[name="updateChannel"][value="preRelease"]').checked).toBe(true);
+  });
+
+  it("labels an update offered by the pre-release channel (PT-54 D4)", () => {
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "available", channel: "preRelease", update: { version: "1.2.0-rc.1" } }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("Offered by the pre-release channel");
+    const banner = root.querySelector('[data-role="update-banner"]');
+    expect(banner.textContent).toContain("PicTrain 1.2.0-rc.1 is available (pre-release channel).");
+  });
+
+  it("keeps the stable offer unlabelled (PT-54 D4)", () => {
+    const { root } = openWithUpdater({
+      getState: () => updateState({ phase: "available", channel: "stable", update: { version: "1.2.0" } }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.querySelector(".settings-update-status").textContent).not.toContain("pre-release");
+    const banner = root.querySelector('[data-role="update-banner"]');
+    expect(banner.textContent).toContain("PicTrain 1.2.0 is available.");
+    expect(banner.textContent).not.toContain("(pre-release channel)");
+  });
+
+  it("words the API rate-limit failure (PT-54)", () => {
+    const { root } = openWithUpdater({
+      getState: () =>
+        updateState({
+          phase: "failed",
+          failedAction: "check",
+          errorKind: "rateLimit",
+          error: "GitHub API rate limit reached — it resets at 12:00:00",
+        }),
+    });
+    const pane = root.querySelector('[data-pane="updates"]');
+    expect(pane.textContent).toContain("rate limit is reached");
+    expect(pane.textContent).toContain("60/hour");
   });
 
   it("shows the last-check time in the idle state", () => {

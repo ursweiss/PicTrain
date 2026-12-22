@@ -35,6 +35,7 @@ moves through the three themes and persists the choice immediately.
 | `cachePolicy` | object | see below | — | Cache cleanup policy (mode + per-folder age/size limits) |
 | `shortcuts` | object | `{}` | — | Command id → list of bindings (see below) |
 | `updateCheckInterval` | string | `"weekly"` | `"off"`, `"daily"`, `"weekly"` | How often the app checks for updates automatically (PT-5, see Updates below); the manual check always works |
+| `updateChannel` | string | `"stable"` | `"stable"`, `"preRelease"` | Which release channel update checks run on (PT-54): `"stable"` = final releases only; `"preRelease"` = also release candidates (see Updates below) |
 | `lastUpdateCheckAt` | number (epoch ms) or null | `null` | positive integer, or null = never | When the last successful update check ran — written by the update service, shown in the Updates tab |
 | `macosUpdatesAcknowledged` | boolean | `false` | — | One-time acknowledgment of the macOS update warning (unsigned builds); macOS updates stay gated until `true` (PT-5) |
 
@@ -297,6 +298,15 @@ The **Updates tab** (between Shortcuts and About) and the update service
   available update shows as a red dot on the settings buttons (viewer and
   landing) and a banner in the General tab — never a popup or overlay on
   startup.
+- **Release channel** (PT-54) — `updateChannel` (`stable` / `preRelease`,
+  default stable), selectable in the Updates tab. Stable checks the
+  stable-release feed (final releases only — GitHub's "latest" excludes
+  pre-releases); pre-release discovers the newest published release of any
+  kind (RCs and finals) via the GitHub releases API at check time and checks
+  that release's own manifest. Selecting a channel discards an offered
+  update and re-checks immediately on the new channel — the re-check fires
+  at selection; the setting itself is persisted by Apply/OK like any other
+  edit. Details: [release.md](release.md) ("Update channels").
 - **Manual check** — the "Check for updates" button in the Updates tab runs
   a check at any time, including while the interval is `off`.
 - **Install** — only via the Update button (no auto-download). The download
@@ -317,8 +327,7 @@ The **Updates tab** (between Shortcuts and About) and the update service
   a manual "Open Anyway" approval in System Settings → Privacy & Security
   after an update.
 - Every bundle is minisign-verified and version-bound before it is
-  installed, from the stable-release feed
-  (`releases/latest/download/latest.json`) — see
+  installed, from the selected channel's feed — see
   [distribution.md](distribution.md) and [release.md](release.md).
 
 ## Backend model vs. frontend model

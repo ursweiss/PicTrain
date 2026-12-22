@@ -141,6 +141,39 @@ Custody rules:
 - Verification cannot be disabled, and every bundle is version-bound
   (`requireSignedVersion`) — see [distribution.md](distribution.md).
 
+## Update channels (PT-54)
+
+The updater offers two release channels, selectable in Settings → Updates
+(default: **Stable**):
+
+- **Stable** — final releases only. The app checks
+  `releases/latest/download/latest.json`; GitHub's "latest" excludes
+  pre-releases, so RC builds never reach stable-channel installations.
+- **Pre-release** — the newest published release of any kind (RCs *and*
+  finals). At check time the app discovers the tag via the GitHub releases
+  API (`api.github.com/repos/ursweiss/PicTrain/releases`, unauthenticated —
+  one request per check, well inside the 60/h rate limit), skipping drafts
+  and releases without a `latest.json` asset, then checks that release's own
+  manifest (`releases/download/<tag>/latest.json`). When the newest release
+  is final, the pre-release channel offers exactly what stable offers.
+
+No feed is maintained by the project: every release already publishes a
+self-contained `latest.json` (asset-ID URLs + minisign signatures), and the
+channels only differ in which manifest the app reads. Consequence for the
+release flow: **nothing changes** — but the pre-release channel depends on
+every published release carrying its `latest.json` asset (a release without
+it is skipped by discovery, falling back to the previous one with a
+manifest).
+
+Checks run through the `update_check_channel` command
+(`src-tauri/src/commands/update.rs`), which overrides the plugin's endpoint
+per check (`UpdaterBuilder::endpoints`) — the plugin's manifest fetch,
+version comparison and minisign verification are unchanged, and the install
+path is the plugin's unchanged `download_and_install`. The endpoint
+configured in `tauri.conf.json` remains the stable-channel fallback. The
+command validates the discovered tag strictly (`vX.Y.Z[-rc.N]`) and builds
+the URL from a hardcoded repo — the frontend can never steer it elsewhere.
+
 ## Tooling reference
 
 | What | Command / file |

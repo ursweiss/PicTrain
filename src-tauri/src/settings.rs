@@ -114,6 +114,24 @@ pub enum UpdateCheckInterval {
     Weekly,
 }
 
+/// Update release channel (`updateChannel`, PT-54). The frontend owns the
+/// check behavior (the pre-release channel discovers the newest published
+/// release via the GitHub releases API); the backend only stores the choice.
+/// camelCase renames — the wire values are the frontend's settings values
+/// (`"stable"` / `"preRelease"`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    /// Also receives release candidates (RCs): newest published release of
+    /// any kind, discovered at check time.
+    PreRelease,
+    /// Final releases only — the "latest" endpoint (GitHub excludes
+    /// pre-releases from it). Default — unknown values fall back to this.
+    #[serde(other)]
+    #[default]
+    Stable,
+}
+
 /// Slideshow order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -391,6 +409,11 @@ pub struct Settings {
     /// the backend only stores the choice. Unknown values fall back to
     /// `weekly` via serde's struct-level `default`.
     pub update_check_interval: UpdateCheckInterval,
+    /// Update release channel (PT-54): `stable` (final releases only — the
+    /// default) or `preRelease` (also release candidates). The frontend owns
+    /// the check behavior; the backend only stores the choice. Unknown values
+    /// fall back to `stable` via serde's struct-level `default`.
+    pub update_channel: UpdateChannel,
     /// Epoch milliseconds of the last *successful* update check (PT-5) — the
     /// frontend scheduler's input; `None` means never checked successfully.
     /// The frontend owns validation; the backend only guarantees structural
@@ -422,6 +445,7 @@ impl Default for Settings {
             cache_policy: CachePolicy::default(),
             shortcuts: HashMap::new(),
             update_check_interval: UpdateCheckInterval::Weekly,
+            update_channel: UpdateChannel::Stable,
             last_update_check_at: None,
             macos_updates_acknowledged: false,
         }
@@ -1082,6 +1106,7 @@ mod tests {
             s.update_check_interval,
             UpdateCheckInterval::Weekly
         ));
+        assert!(matches!(s.update_channel, UpdateChannel::Stable));
         assert_eq!(s.last_update_check_at, None);
         assert!(!s.macos_updates_acknowledged);
     }
@@ -1138,6 +1163,41 @@ mod tests {
             loaded.update_check_interval,
             UpdateCheckInterval::Weekly
         ));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn update_channel_round_trips_and_falls_back_to_stable() {
+        let dir = make_temp_dir("update-channel");
+        let path = dir.join("settings.json");
+
+        // Default: stable.
+        assert_eq!(Settings::default().update_channel, UpdateChannel::Stable);
+
+        // "preRelease" round-trips through save/load as the camelCase value
+        // (the frontend's settings vocabulary — not "prerelease").
+        let settings = Settings {
+            update_channel: UpdateChannel::PreRelease,
+            ..Default::default()
+        };
+        save_settings(&path, &settings).expect("save");
+        let json = fs::read_to_string(&path).expect("read");
+        assert!(
+            json.contains("\"updateChannel\": \"preRelease\""),
+            "camelCase value expected: {json}"
+        );
+        assert_eq!(load_settings(&path), settings);
+
+        // Unknown values fall back to stable.
+        fs::write(&path, r#"{"updateChannel":"beta"}"#).expect("write");
+        assert_eq!(load_settings(&path).update_channel, UpdateChannel::Stable);
+
+        // Old files without the field keep the default; unrelated fields merge.
+        fs::write(&path, r#"{"theme":"dark"}"#).expect("write");
+        let loaded = load_settings(&path);
+        assert_eq!(loaded.update_channel, UpdateChannel::Stable);
+        assert_eq!(loaded.theme, Theme::Dark);
+
         fs::remove_dir_all(&dir).ok();
     }
 
