@@ -222,9 +222,16 @@ jobs:
           releaseDraft: true # the pre-created release is a draft (D1)
           # PT-5: generate + upload latest.json (the updater manifest). The
           # matrix jobs merge their platform entries into the one asset —
-          # the action reads the existing asset, merges, re-uploads. URLs
-          # point at releases/latest/download/… (releaseId without tagName)
-          # → stable releases only; RC pre-releases are never served.
+          # the action reads the existing asset, merges, re-uploads. The
+          # manifest is self-contained and tag-independent: platform URLs
+          # are immutable asset-ID URLs (api.github.com/.../releases/
+          # assets/<id>), so EVERY release — RC or final — carries a working
+          # manifest (verified against v1.0.0-rc.4). What excludes RCs is
+          # the *endpoint*, not the manifest: the app's stable channel fetches
+          # releases/latest/download/latest.json, and GitHub's "latest" is
+          # the newest non-prerelease. The pre-release channel reaches RC
+          # manifests directly via releases/download/<tag>/latest.json (the
+          # tag is discovered through the releases API — PT-54).
           uploadUpdaterJson: true
           # The generic windows-x86_64 key gets the NSIS bundle (the common,
           # per-user install); the installer-specific keys route MSI installs.

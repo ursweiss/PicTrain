@@ -554,6 +554,7 @@ pub fn run() {
             commands::full_images::ensure_transcoded_image,
             commands::power::set_slideshow_inhibit,
             commands::update::update_installation_info,
+            commands::update::update_check_channel,
             commands::locale::system_locale,
             commands::platform::get_platform,
         ])

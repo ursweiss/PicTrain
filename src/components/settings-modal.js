@@ -17,7 +17,7 @@ import { icon } from "../icons.js";
 // PT-38: platform-aware modifier naming — Cmd on macOS, Ctrl elsewhere; the
 // wheel-modifier options include Cmd only on macOS.
 import { isMacOS, primaryModifierName } from "../platform.js";
-import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, UPDATE_CHECK_INTERVALS, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
+import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, UPDATE_CHECK_INTERVALS, UPDATE_CHANNELS, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
 // The About tab reuses the landing hero (the app-icon brand art, light + dark
 // variants — exactly one shows per theme via CSS, like the landing screen).
 import heroLightMarkup from "../assets/icons/landing-hero-light.svg?raw";
@@ -117,15 +117,17 @@ export function formatLastCheck(epochMs, locale) {
 /**
  * The General-tab update banner (pure, testable): empty string unless an
  * in-place update is available. D5 — indicator only, inside settings;
- * unsupported installs get their note in the Updates pane instead.
+ * unsupported installs get their note in the Updates pane instead. PT-54 D4:
+ * an update offered by the pre-release channel is labelled as such.
  */
 export function updateBannerMarkup(update, settings) {
   if (!update || update.phase !== "available" || !update.supportsInPlaceUpdate) return "";
   const action = updateActionState(update, settings);
   const version = update.update?.version ?? "";
+  const channelSuffix = update.channel === "preRelease" ? " (pre-release channel)" : "";
   return `
       <div class="settings-update-banner" role="status">
-        <span class="settings-update-banner-text">PicTrain ${version} is available.</span>
+        <span class="settings-update-banner-text">PicTrain ${version} is available${channelSuffix}.</span>
         <button type="button" class="settings-update-btn settings-update-banner-action" ${action.canInstall ? "" : "disabled"} title="${action.gated || "Download and install the update"}">Update</button>
       </div>`;
 }
@@ -193,6 +195,9 @@ export function updatesPaneMarkup(settings, update, locale) {
       status = `
         <p class="settings-update-status">PicTrain ${version} is available.</p>
         <a href="${UPDATE_RELEASES_URL}" data-link="release-notes" class="settings-update-notes">View release notes</a>`;
+      if (update.channel === "preRelease") {
+        status += `<p class="settings-idle-hint">Offered by the pre-release channel — release candidates and finals, published for testing.</p>`;
+      }
       if (update.requiresAdminPrompt) {
         status += `<p class="settings-idle-hint">Installs with administrator rights — a system password prompt appears.</p>`;
       }
@@ -231,6 +236,7 @@ export function updatesPaneMarkup(settings, update, locale) {
       // genuinely serious cases: install failures and signature rejections.
       const headlines = {
         noFeed: "No update feed published yet.",
+        rateLimit: "GitHub's API rate limit is reached — try again later.",
         network: "Network problem — the update server couldn't be reached.",
         signature: "The update was rejected — its signature didn't verify.",
         malformed: "The update server returned an unreadable response.",
@@ -239,6 +245,7 @@ export function updatesPaneMarkup(settings, update, locale) {
       };
       const hints = {
         noFeed: "The update feed appears at the stable release channel once the first update-enabled version ships — until then, update checks cannot succeed. This is expected; your installation is unaffected.",
+        rateLimit: "The pre-release channel discovers releases through GitHub's API, which limits unauthenticated requests per network (60/hour). The limit resets within the hour — checks retry on their own.",
         network: "Check your connection or proxy settings and try again — this is usually transient.",
         signature: "The downloaded file was modified or corrupted. Nothing was installed; official releases verify cleanly.",
         malformed: "The response could not be parsed as an update manifest. Try again later.",
@@ -274,6 +281,9 @@ export function updatesPaneMarkup(settings, update, locale) {
   const interval = UPDATE_CHECK_INTERVALS.some((i) => i.value === settings?.updateCheckInterval)
     ? settings.updateCheckInterval
     : DEFAULT_SETTINGS.updateCheckInterval;
+  const channel = UPDATE_CHANNELS.some((c) => c.value === settings?.updateChannel)
+    ? settings.updateChannel
+    : DEFAULT_SETTINGS.updateChannel;
 
   return `
       <h3 class="settings-group-title">Update</h3>
@@ -282,6 +292,15 @@ export function updatesPaneMarkup(settings, update, locale) {
         ${status}
         ${actionBlock}
         ${installedLine}
+      </fieldset>
+      <h3 class="settings-group-title">Release channel</h3>
+      <fieldset class="settings-field">
+        <legend class="settings-label">Receive updates from</legend>
+        ${UPDATE_CHANNELS.map(
+          (c) =>
+            `<label class="settings-radio"><input type="radio" name="updateChannel" value="${c.value}" ${channel === c.value ? "checked" : ""} /> ${c.label}</label>`,
+        ).join("")}
+        <p class="settings-idle-hint">Stable: final releases only. Pre-release: also release candidates (RCs) — for testing before the final ships.</p>
       </fieldset>
       <h3 class="settings-group-title">Automatic checks</h3>
       <fieldset class="settings-field">
@@ -806,6 +825,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
       hideOverlayAfterSeconds: state.settings.hideOverlayAfterSeconds,
       holdOverlayWhileHovered: state.settings.holdOverlayWhileHovered,
       updateCheckInterval: state.settings.updateCheckInterval,
+      updateChannel: state.settings.updateChannel,
       slideshow: { ...state.settings.slideshow },
       folderHandling: { ...state.settings.folderHandling },
       cachePolicy: cloneCachePolicy(state.settings.cachePolicy),
@@ -822,7 +842,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function isDirty() {
     const cur = snapshotSettings();
-    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "mouseWheelModifier", "zoomAnchor", "panStepSmall", "panStepLarge", "restoreWindowSizePosition", "hideOverlayAfterSeconds", "holdOverlayWhileHovered", "updateCheckInterval"]) {
+    for (const key of ["theme", "highlightColor", "mouseWheelFunction", "mouseWheelModifier", "zoomAnchor", "panStepSmall", "panStepLarge", "restoreWindowSizePosition", "hideOverlayAfterSeconds", "holdOverlayWhileHovered", "updateCheckInterval", "updateChannel"]) {
       if (cur[key] !== initialSettings[key]) return true;
     }
     if (JSON.stringify(cur.slideshow) !== JSON.stringify(initialSettings.slideshow)) return true;
@@ -882,6 +902,17 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     for (const radio of updatesPane.querySelectorAll('input[name="updateCheckInterval"]')) {
       radio.addEventListener("change", () => {
         state.settings.updateCheckInterval = radio.value;
+      });
+    }
+    // PT-54: the channel is a modal-local edit — Apply/OK persists it like
+    // any other setting — but the re-check (D2) fires immediately on the
+    // selection, without waiting for the save. The channel is passed
+    // explicitly: the settings the service reads are not updated until
+    // Apply/OK.
+    for (const radio of updatesPane.querySelectorAll('input[name="updateChannel"]')) {
+      radio.addEventListener("change", () => {
+        state.settings.updateChannel = radio.value;
+        updater?.channelChanged?.(radio.value);
       });
     }
     const checkBtn = updatesPane.querySelector(".settings-update-check");

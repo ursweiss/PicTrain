@@ -43,8 +43,12 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Update service (PT-5): automatic check cadence (the backend stores it,
   // the frontend owns the timer), the last *successful* check (epoch ms,
   // null = never), and the macOS update acknowledgment gate (plan D2 —
-  // macOS in-place updates stay gated until acknowledged).
+  // macOS in-place updates stay gated until acknowledged). PT-54 adds the
+  // release channel: `stable` (final releases only, the default) or
+  // `preRelease` (also release candidates — discovered via the GitHub
+  // releases API at check time).
   updateCheckInterval: "weekly",
+  updateChannel: "stable",
   lastUpdateCheckAt: null,
   macosUpdatesAcknowledged: false,
 });
@@ -115,6 +119,21 @@ export const UPDATE_CHECK_INTERVALS = Object.freeze([
 ]);
 
 const UPDATE_CHECK_INTERVAL_VALUES = UPDATE_CHECK_INTERVALS.map((i) => i.value);
+
+/**
+ * The selectable update release channels, in radio order (PT-54). `stable`
+ * is the default: final releases only (GitHub's "latest" — the channel's
+ * unchanged endpoint). `preRelease` also receives release candidates (RCs):
+ * the update service discovers the newest published release of any kind via
+ * the GitHub releases API at check time and checks that release's own update
+ * manifest — so finals appear here too, once published.
+ */
+export const UPDATE_CHANNELS = Object.freeze([
+  Object.freeze({ value: "stable", label: "Stable" }),
+  Object.freeze({ value: "preRelease", label: "Pre-release" }),
+]);
+
+const UPDATE_CHANNEL_VALUES = UPDATE_CHANNELS.map((c) => c.value);
 
 /** Bounds for the keyboard-pan step sizes (pixels, whole numbers). */
 export const PAN_STEP_MIN = 10;
@@ -400,6 +419,11 @@ export function mergeSettings(partial = {}, platform) {
       raw.updateCheckInterval,
       UPDATE_CHECK_INTERVAL_VALUES,
       DEFAULT_SETTINGS.updateCheckInterval,
+    ),
+    updateChannel: asEnum(
+      raw.updateChannel,
+      UPDATE_CHANNEL_VALUES,
+      DEFAULT_SETTINGS.updateChannel,
     ),
     lastUpdateCheckAt: asOptionalTimestamp(raw.lastUpdateCheckAt, DEFAULT_SETTINGS.lastUpdateCheckAt),
     macosUpdatesAcknowledged: asBoolean(

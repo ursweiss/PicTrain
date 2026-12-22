@@ -1,5 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
-import { UPDATE_PHASES, intervalMs, checkDue, createUpdateService, classifyUpdateError } from "./updater.js";
+import {
+  UPDATE_PHASES,
+  intervalMs,
+  checkDue,
+  createUpdateService,
+  classifyUpdateError,
+  normalizeUpdateChannel,
+  pickLatestReleaseTag,
+} from "./updater.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_734_652_800_000; // fixed "now" for the due-math tests
@@ -24,6 +32,7 @@ function makeService({
   settings = {},
   info = { kind: "appimage", supportsInPlaceUpdate: true, requiresAdminPrompt: false },
   checkImpl,
+  latestTagImpl,
   relaunchImpl,
   infoImpl,
 } = {}) {
@@ -34,6 +43,9 @@ function makeService({
     onStateChanged: (s) => snapshots.push({ ...s }),
     onLastCheckPersist: persist,
     checkImpl: checkImpl ?? (async () => null),
+    // Defaulted so a test that never expects discovery can never reach the
+    // real fetch — an unexpected discovery fails loudly instead.
+    latestTagImpl: latestTagImpl ?? vi.fn(async () => "v0.0.0-test"),
     relaunchImpl: relaunchImpl ?? vi.fn(async () => {}),
     installationInfoImpl: infoImpl ?? (async () => info),
   });
@@ -207,6 +219,8 @@ describe("classifyUpdateError (PT-5)", () => {
     expect(classifyUpdateError("missing field `platforms`")).toBe("malformed");
     expect(classifyUpdateError("the platform `linux-x86_64` was not found in the response `platforms` object")).toBe("noTarget");
     expect(classifyUpdateError("Updater does not have any endpoints set.")).toBe("config");
+    // PT-54: the pre-release channel's discovery can hit the API rate limit.
+    expect(classifyUpdateError("GitHub API rate limit reached — it resets at 12:00:00")).toBe("rateLimit");
   });
 
   it("falls back to unknown for empty or unrecognizable messages", () => {
@@ -331,5 +345,201 @@ describe("createUpdateService — maybeCheck", () => {
     expect(service.state.phase).toBe(UPDATE_PHASES.Available);
     await service.maybeCheck(); // already available → no further check
     expect(check).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("normalizeUpdateChannel (PT-54)", () => {
+  it("keeps preRelease and falls back to stable for anything else", () => {
+    expect(normalizeUpdateChannel("preRelease")).toBe("preRelease");
+    expect(normalizeUpdateChannel("stable")).toBe("stable");
+    expect(normalizeUpdateChannel(undefined)).toBe("stable");
+    expect(normalizeUpdateChannel(null)).toBe("stable");
+    expect(normalizeUpdateChannel("beta")).toBe("stable");
+    expect(normalizeUpdateChannel(42)).toBe("stable");
+  });
+});
+
+describe("pickLatestReleaseTag (PT-54)", () => {
+  const release = (tag, extra = {}) => ({
+    tag_name: tag,
+    draft: false,
+    prerelease: false,
+    published_at: "2026-12-20T00:00:00Z",
+    created_at: "2026-12-19T00:00:00Z",
+    assets: [{ name: "latest.json" }, { name: "PicTrain_1.0.0_amd64.deb" }],
+    ...extra,
+  });
+
+  it("picks the newest published release — pre-releases included", () => {
+    const releases = [
+      release("v1.0.0", { published_at: "2026-12-20T00:00:00Z" }),
+      release("v1.1.0-rc.1", { published_at: "2026-12-21T00:00:00Z", prerelease: true }),
+      release("v1.1.0-rc.2", { published_at: "2026-12-22T00:00:00Z", prerelease: true }),
+    ];
+    expect(pickLatestReleaseTag(releases)).toBe("v1.1.0-rc.2");
+  });
+
+  it("returns a final when it is the newest — pre contains finals", () => {
+    const releases = [
+      release("v1.1.0-rc.4", { published_at: "2026-12-21T00:00:00Z", prerelease: true }),
+      release("v1.1.0", { published_at: "2026-12-23T00:00:00Z" }),
+    ];
+    expect(pickLatestReleaseTag(releases)).toBe("v1.1.0");
+  });
+
+  it("skips drafts and releases without a manifest asset (D6)", () => {
+    const releases = [
+      release("v2.0.0", { draft: true, published_at: "2026-12-25T00:00:00Z" }),
+      release("v1.1.0-rc.5", { published_at: "2026-12-24T00:00:00Z", assets: [{ name: "PicTrain.deb" }] }),
+      release("v1.1.0-rc.4", { published_at: "2026-12-21T00:00:00Z", prerelease: true }),
+    ];
+    expect(pickLatestReleaseTag(releases)).toBe("v1.1.0-rc.4");
+  });
+
+  it("falls back to created_at when published_at is missing or invalid", () => {
+    const releases = [
+      { tag_name: "v1.0.0", draft: false, created_at: "2026-12-21T00:00:00Z", assets: [{ name: "latest.json" }] },
+      { tag_name: "v0.9.0", draft: false, created_at: "not-a-date", published_at: "2026-12-30T00:00:00Z", assets: [{ name: "latest.json" }] },
+    ];
+    // v0.9.0's published_at is valid and newer → it wins despite the junk
+    // created_at on the other entry.
+    expect(pickLatestReleaseTag(releases)).toBe("v0.9.0");
+    const both = [
+      { tag_name: "v1.0.0", draft: false, created_at: "2026-12-21T00:00:00Z", assets: [{ name: "latest.json" }] },
+      { tag_name: "v0.9.0", draft: false, created_at: "2026-12-19T00:00:00Z", assets: [{ name: "latest.json" }] },
+    ];
+    expect(pickLatestReleaseTag(both)).toBe("v1.0.0");
+  });
+
+  it("returns null for junk or empty input", () => {
+    expect(pickLatestReleaseTag(null)).toBe(null);
+    expect(pickLatestReleaseTag(undefined)).toBe(null);
+    expect(pickLatestReleaseTag([])).toBe(null);
+    expect(pickLatestReleaseTag([null, {}, { tag_name: "" }, { tag_name: "v1.0.0", draft: false, assets: null }])).toBe(null);
+  });
+});
+
+describe("createUpdateService — release channels (PT-54)", () => {
+  const dueSettings = { updateCheckInterval: "daily", lastUpdateCheckAt: null };
+
+  it("discovers the tag for the pre-release channel and passes it to the check", async () => {
+    const latestTag = vi.fn(async () => "v1.1.0-rc.2");
+    const check = vi.fn(async () => null);
+    const { service } = makeService({
+      settings: { ...dueSettings, updateChannel: "preRelease" },
+      checkImpl: check,
+      latestTagImpl: latestTag,
+    });
+    await service.checkNow();
+    expect(latestTag).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledWith({ channel: "preRelease", tag: "v1.1.0-rc.2" });
+    expect(service.state.channel).toBe("preRelease");
+  });
+
+  it("never discovers on the stable channel", async () => {
+    const latestTag = vi.fn(async () => "v1.1.0-rc.2");
+    const check = vi.fn(async () => null);
+    const { service } = makeService({ settings: dueSettings, checkImpl: check, latestTagImpl: latestTag });
+    await service.checkNow();
+    expect(latestTag).not.toHaveBeenCalled();
+    expect(check).toHaveBeenCalledWith({ channel: "stable", tag: null });
+    expect(service.state.channel).toBe("stable");
+  });
+
+  it("treats an unknown channel value as stable", async () => {
+    const check = vi.fn(async () => null);
+    const { service } = makeService({
+      settings: { ...dueSettings, updateChannel: "beta" },
+      checkImpl: check,
+    });
+    await service.checkNow();
+    expect(check).toHaveBeenCalledWith({ channel: "stable", tag: null });
+  });
+
+  it("fails the check when discovery hits the API rate limit", async () => {
+    const { service } = makeService({
+      settings: { ...dueSettings, updateChannel: "preRelease" },
+      latestTagImpl: async () => {
+        throw new Error("GitHub API rate limit reached — it resets at 12:00:00");
+      },
+    });
+    await service.checkNow();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Failed);
+    expect(service.state.errorKind).toBe("rateLimit");
+    expect(service.state.failedAction).toBe("check");
+    expect(service.state.channel).toBe("preRelease");
+  });
+
+  it("channelChanged discards the offered update and re-checks on the new channel", async () => {
+    const offered = fakeUpdate();
+    offered.close = vi.fn(async () => {});
+    let calls = 0;
+    const check = vi.fn(async () => (++calls === 1 ? offered : null));
+    // The settings stay on stable — channelChanged carries the new channel
+    // explicitly (the settings file is not written when the radio fires).
+    const settings = { ...dueSettings };
+    const { service } = makeService({ settings, checkImpl: check });
+    await service.start();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Available);
+
+    await service.channelChanged("preRelease");
+    // The old channel's offered update was released, and the re-check ran on
+    // the passed channel (with discovery) — not on the settings value.
+    expect(offered.close).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(check.mock.calls[1][0]).toEqual({ channel: "preRelease", tag: "v0.0.0-test" });
+    expect(settings.updateChannel).toBe(undefined);
+    expect(service.state.phase).toBe(UPDATE_PHASES.UpToDate);
+    expect(service.state.update).toBe(null);
+    expect(service.state.channel).toBe("preRelease");
+  });
+
+  it("channelChanged is a no-op on unsupported installations", async () => {
+    const check = vi.fn(async () => null);
+    const { service } = makeService({
+      info: { kind: "packageManaged", supportsInPlaceUpdate: false, requiresAdminPrompt: false },
+      checkImpl: check,
+    });
+    await service.start();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Unsupported);
+    await service.channelChanged("preRelease");
+    expect(check).not.toHaveBeenCalled();
+    expect(service.state.phase).toBe(UPDATE_PHASES.Unsupported);
+  });
+
+  it("closes the previously offered update when a check replaces it", async () => {
+    const first = fakeUpdate();
+    first.close = vi.fn(async () => {});
+    const second = fakeUpdate({ version: "1.3.0" });
+    second.close = vi.fn(async () => {});
+    let calls = 0;
+    const check = vi.fn(async () => (++calls === 1 ? first : second));
+    const { service } = makeService({ settings: dueSettings, checkImpl: check });
+    await service.checkNow();
+    expect(first.close).not.toHaveBeenCalled(); // nothing offered yet
+    await service.checkNow(); // manual re-check while the update is offered
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(service.state.update.version).toBe("1.3.0");
+  });
+
+  it("discards a check that a channel switch superseded (generation guard)", async () => {
+    const resolvers = [];
+    const check = vi.fn(() => new Promise((resolve) => resolvers.push(resolve)));
+    const settings = { updateCheckInterval: "off", lastUpdateCheckAt: null };
+    const { service } = makeService({ settings, checkImpl: check });
+    await service.start(); // supported, Idle — no check (off)
+
+    const firstCheck = service.checkNow(); // check 1 in flight
+    const changed = service.channelChanged("preRelease"); // supersedes check 1; check 2 in flight
+
+    resolvers[0](null); // the stale check completes first
+    await firstCheck;
+    expect(service.state.phase).toBe(UPDATE_PHASES.Checking); // its result was discarded
+
+    resolvers[1](null); // the newer check completes
+    await changed;
+    expect(service.state.phase).toBe(UPDATE_PHASES.UpToDate);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(check.mock.calls[1][0].channel).toBe("preRelease");
   });
 });

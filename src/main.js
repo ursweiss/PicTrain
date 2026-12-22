@@ -1235,6 +1235,10 @@ function openSettingsModal() {
           getState: () => updateService.state,
           check: () => updateService.checkNow(),
           install: () => updateService.install(),
+          // PT-54 D2: the channel radio re-checks immediately on selection —
+          // with the newly selected channel (the settings file is not written
+          // until Apply/OK).
+          channelChanged: (channel) => updateService.channelChanged(channel),
           acknowledge: (acknowledged) => persistUpdateSetting("macosUpdatesAcknowledged", acknowledged),
         }
       : null,
