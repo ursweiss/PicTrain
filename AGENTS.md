@@ -51,6 +51,10 @@ npm run check
 # Clean build: Rust clippy (warnings = errors) + vite build output scan
 npm run check:clean
 
+# Disk hygiene (cargo never GCs target/ — see docs/development.md "Disk hygiene")
+npm run disk                     # fast read-only size check vs the 25 GiB limit
+npm run clean:target             # full `cargo clean` — rare; preview + confirm first
+
 # Changelog (git-cliff — dev-only tool, see note below; regenerates
 # CHANGELOG.md from Conventional Commits, PT-29)
 npm run changelog
