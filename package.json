@@ -13,6 +13,8 @@
     "check": "bash .githooks/pre-commit all",
     "check:clean": "node scripts/check-clean.mjs",
     "check:versions": "node scripts/check-versions.mjs",
+    "disk": "node scripts/disk-check.mjs",
+    "clean:target": "cargo clean --manifest-path src-tauri/Cargo.toml",
     "release:version": "node scripts/bump-version.mjs",
     "deps:check": "node scripts/deps-check.mjs",
     "deps:dry-run": "bash scripts/deps-dry-run.sh",

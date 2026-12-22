@@ -101,6 +101,7 @@ as the runbook proceeds.
 | 12 | **P5 — final release** | proposal: commit `chore(release): vX.Y.Z`, tag `vX.Y.Z`, push | user approves → agent executes |
 | 13 | Review + publish | CI draft → review body + assets (checklists) → publish proposal | user approves → agent publishes |
 | 14 | Post-release sanity | the published release is downloadable; artifact version strings correct; every artifact passes `gh attestation verify <file> -R ursweiss/PicTrain` (PT-16) | agent (Linux) / user (other OSes) |
+| 15 | Post-release disk cleanup | **final** release published → `npm run clean:target` (full `cargo clean`, regardless of size); after an **RC** → `npm run disk`, clean only if over the limit. Details: [development.md](development.md) "Disk hygiene". | agent |
 
 ## Failure paths
 

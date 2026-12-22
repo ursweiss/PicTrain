@@ -107,6 +107,37 @@ out before cleanup.
   manage worktrees through the orchestration skill (same
   one-worktree-one-branch rule; the orchestrator merges in sequence).
 
+## Disk hygiene
+
+`cargo` never garbage-collects `src-tauri/target/`: stale build dirs
+from feature/profile combinations and lockfile drift accumulate over
+time — this once reached ~100G and filled the disk. The crate-type
+slim-down cut the per-build footprint ~8x, but growth still happens,
+so `target/` is kept bounded by an explicit routine. There is no cron
+and no background job; the check is tied to the work.
+
+- **Check — `npm run disk`** (read-only, fast): measures
+  `src-tauri/target` against a 25 GiB limit and exits non-zero when
+  over. It only walks the tree — no build, no deletion. Run it at the
+  quality gate and after heavy build sessions (E2E, bundle builds).
+  Tune the limit with `PICTRAIN_DISK_LIMIT_GIB` or the constant in
+  `scripts/disk-check.mjs` if the trend warrants it.
+- **Cleanup — `npm run clean:target`** (rare, confirmed): a full
+  `cargo clean` of `src-tauri/target`; the next build recompiles
+  (~1–2 min here). It throws the warm cache away, so it is never run
+  unilaterally — `npm run disk` reporting OVER LIMIT means the agent
+  asks the maintainer first. Preview with
+  `cargo clean --manifest-path src-tauri/Cargo.toml --dry-run`.
+- **After a release** ([release.md](release.md)): once a **final**
+  release is published, run `npm run clean:target` regardless of size —
+  release/bundle work leaves the largest artifacts behind, and a final
+  release is the natural reset point. For **RCs**, run `npm run disk`
+  and clean only if over the limit: RCs can be frequent, and the check
+  catches real growth without a forced clean (and rebuild) each time.
+- **Worktrees:** each worktree has its own `target/`; `npm run disk`
+  measures the current checkout's. Merged worktrees are removed by the
+  runbook (step 8), taking their `target/` with them.
+
 ## Trivial changes (Tier 0/1)
 
 Comments, copy, formatting, one-liners may go straight to `main` —
@@ -149,6 +180,8 @@ runbook for its own branch; merges happen one at a time.
 | CI wait | `gh pr checks <n> --watch` |
 | Merge | `gh pr merge <n> --squash --delete-branch` |
 | Cleanup | `git fetch --prune` · `git branch -D <branch>` |
+| Disk size check | `npm run disk` (see "Disk hygiene") |
+| Target cleanup | `npm run clean:target` (full `cargo clean`) |
 | Test tiers | AGENTS.md "Testing tiers" |
 | Model & policy | [workflow.md](workflow.md) |
 | Release procedure | [release.md](release.md) |
