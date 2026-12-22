@@ -1,6 +1,6 @@
 {
   "name": "pictrain",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0-rc.6",
   "private": true,
   "type": "module",
   "description": "PicTrain — a cross-platform image and slideshow viewer",
