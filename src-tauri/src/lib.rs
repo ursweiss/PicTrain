@@ -15,6 +15,12 @@ pub(crate) mod settings;
 // module is intentionally not wired into any Tauri command yet — suppress
 // the dead-code warnings only for non-test builds where it is unused.
 pub(crate) mod cache_policy;
+// Canonical AppImage filename (PT-55): the app renames its own AppImage to
+// `PicTrain-<arch>.AppImage` at startup and relaunches from the new path, so
+// the versioned name from the initial download can never go stale across
+// in-app updates. Linux-only, like desktop_integration.
+#[cfg(target_os = "linux")]
+mod appimage_naming;
 #[cfg(target_os = "linux")]
 mod desktop_integration;
 // Linux single-instance hand-off (PT-51, re-scoped by PT-52): a second launch
@@ -439,6 +445,17 @@ fn handle_opened_urls(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Canonical AppImage name (PT-55): an AppImage whose file is not named
+    // `PicTrain-<arch>.AppImage` is renamed and relaunched from the new path
+    // — this process is disposable and exits. Before everything else, the
+    // single-instance hand-off included: the disposable process must not
+    // participate in any of it. Best effort — every failure path continues
+    // normal startup (module docs).
+    #[cfg(target_os = "linux")]
+    if appimage_naming::relaunch_under_canonical_name_if_needed() {
+        return;
+    }
+
     // Linux single instance (PT-51, re-scoped by PT-52): when another instance
     // is already running, hand this launch's startup paths to it and exit —
     // before GTK/Tauri init, so the second process never becomes a second full

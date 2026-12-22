@@ -107,6 +107,27 @@ and refreshes a **user-level** desktop entry — no root required:
 To undo the registration: delete the two files above (or disable it by
 removing the entry — PicTrain re-creates it on the next AppImage launch).
 
+## Canonical AppImage filename (Linux, PT-55)
+
+The Tauri updater replaces an AppImage **in place** — the file the app runs
+from is overwritten with the new version — so a versioned download name
+(`PicTrain_1.0.0-rc.4_amd64.AppImage`) would survive every update forever.
+
+PicTrain therefore gives its AppImage a canonical, version-free name:
+`PicTrain-<arch>.AppImage` — `PicTrain-amd64.AppImage` on x86_64 (the same
+architecture token the AppImage/deb release assets use),
+`PicTrain-aarch64.AppImage` on ARM64. On the first launch of a build that
+carries this, a stale-named AppImage is renamed and the app relaunches once
+from the new path (no visible double-start, just a slightly longer first
+launch); every later launch keeps the name. The rename never replaces an
+existing file of the canonical name, skips symlinked launch paths, and every
+failure path just logs and continues — the app always starts, under whatever
+name its file currently has.
+
+Release asset names are produced by tauri-bundler and keep its conventions
+(`PicTrain_<version>_amd64.AppImage`); only the *installed* file gets the
+canonical name.
+
 ## Linux: single instance and the Wayland switcher icon (PT-51, PT-52)
 
 ### Single instance and the `%F` hand-off
