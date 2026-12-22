@@ -5,12 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0-rc.4] - 2026-12-21
+## [1.0.0-rc.5] - 2026-12-22
 
 ### Added
 
 - **shortcuts**: Make modifier keys OS-aware — distinct Cmd/Ctrl on macOS (PT-38) (#7)
 - **linux**: Set the Wayland app id + single-instance hand-off (PT-51) (#12)
+- **updater**: Release channels — Stable / Pre-release (PT-54) (#17)
 
 ### Fixed
 
@@ -39,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **thumb_worker**: Replace flaky timing ratio with in-flight peak assertion (#6)
 - **release**: Attest macOS bundles and pacman source files (PT-35) (#8)
 - **settings**: Embed the rc.2 settings in the macOS matrix (PT-35)
+- Drop unused staticlib/cdylib crate types (~1.5G less per build) (#15)
+- Add disk-hygiene tooling (target size check + cleanup command) (#16)
 
 ## [0.2.0] - 2026-12-20
 
