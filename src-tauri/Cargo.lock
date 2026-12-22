@@ -3037,7 +3037,7 @@ dependencies = [
 
 [[package]]
 name = "pictrain"
-version = "1.0.0-rc.6"
+version = "1.0.0"
 dependencies = [
  "core-foundation",
  "dirs",
