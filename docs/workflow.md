@@ -38,8 +38,10 @@ verification and a squash-only merge policy.
 ## Branch conventions
 
 - **Naming**: `feat/<topic>`, `fix/<topic>`, `agent/<ticket-slug>` —
-  kebab-case topic, ticket slug where one exists (the ticket prefix is
-  not part of the convention — it may change).
+  kebab-case topic; where a ticket exists it is a Tuff task, and the
+  slug derives from its handle `PIC-<n>` (AGENTS.md "Task management
+  (Tuff)" — the prefix itself is not part of the convention; it may
+  change).
 - **Lifetime**: short — ideally merged within a day. Work that lives
   longer gets split; that is a signal to split the work, not to
   introduce a second permanent branch.

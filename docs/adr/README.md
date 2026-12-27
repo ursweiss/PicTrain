@@ -63,3 +63,4 @@ An ADR **may** name the chosen technology; it **must not** name versions — ver
 | [00009](00009-no-new-tauri-plugins-without-approval.md) | No new Tauri plugins without approval | Accepted | Minimal, capability-scoped plugin surface |
 | [00010](00010-main-only-branch-tag-driven-releases.md) | main-only branch, tag-driven releases | Accepted | `main` releasable at any time; releases tag-driven; git writes need approval |
 | [00011](00011-planning-is-openspec.md) | Planning is OpenSpec | Accepted | Spec-driven planning: changes via OpenSpec, decisions in ADRs, `plans/` retired |
+| [00012](00012-tuff-internal-task-management.md) | Tuff is the internal task tracker | Accepted | `PIC-<n>` handles; postponed work → Tuff task; availability = MCP presence, fail-soft |

@@ -548,6 +548,35 @@ Rules of thumb:
   else is jsdom/cargo — do not substitute the E2E with unit tests, and do
   not add E2E tests for logic that unit tests already cover.
 
+## Task management (Tuff)
+
+**Tuff is PicTrain's internal task tracker** (ADR-00012). Work that is
+decided-but-not-now, postponed or "someday" becomes a Tuff task (Backlog
+list) when the decision is made — not a note in chat or a side doc.
+GitHub issues are not the tracker; a future sync will import them into
+Tuff.
+
+- **Identifiers**: instance `whity.mooo.com:8787`, workspace `dev`,
+  project **PicTrain** (id `01a2b831-563b-732f-a06a-7d144e12eaf0`), task
+  handles **`PIC-<n>`**. Use these directly — never hunt for the project.
+- **Availability — one cheap check, no probing**: Tuff is internal-only.
+  Tuff MCP tools present in your tool catalog = Tuff available. Absent
+  (public clone, contributor, agent without the MCP configured) = skip
+  every Tuff step silently — no probing, no retries, no asking. If a
+  first Tuff call fails with auth/not-found, Tuff is effectively
+  unavailable for that session: skip it and note that where the work is
+  reported (task comment / PR body).
+- **`PIC-<n>` means a Tuff task** — in a prompt, a commit subject, a PR
+  title/body, or a `docs/known-issues.md` tracking line. Read it with
+  `read_task` before acting on it.
+- **When planning a change** (workflow step 2), check Tuff for related
+  open tasks and cite the handles found in the proposal — never
+  duplicate a Backlog item.
+- **Keep status where the work lives**: a task you start moves to In
+  Progress; comment what you changed, how you checked it and the PR
+  link, then move it to In Review. Create tasks for decided or
+  postponed work — not for trivia.
+
 ## Workflow
 
 `main` is the only long-lived branch — releasable at any time,
@@ -584,9 +613,11 @@ approval points and failure paths live in docs/development.md):
    on an explicit maintainer instruction.
 2. **Plan as an OpenSpec change, in the worktree** —
    `openspec-propose`: proposal, spec deltas, design, tasks. A change
-   may carry spec deltas for more than one capability. **The plan
-   review is an approval point**: the maintainer approves before any
-   implementation. The design consults the ADRs
+   may carry spec deltas for more than one capability. While planning,
+   check Tuff for related open tasks and cite the handles found in the
+   proposal — skip when Tuff is unavailable ("Task management (Tuff)"
+   above). **The plan review is an approval point**: the maintainer
+   approves before any implementation. The design consults the ADRs
    (`docs/adr/README.md`) and states whether a new or superseding ADR
    is needed. Changes are committed artifacts that travel with the
    branch — nothing vanishes at worktree cleanup (the reason the old
