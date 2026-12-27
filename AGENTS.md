@@ -384,6 +384,9 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
 - **Testing**: every code change ships with tests. Which tests to run is
   **tiered by change size** (see below) — the full suite is not required for
   every tweak. Tests must pass before a phase is declared done.
+- **Spec drift**: any commit that changes behavior — including Tier 0/1
+  direct-to-main commits — updates the affected capability spec
+  (`openspec/specs/`) in the same commit. Specs must not lag the code.
 - **Quality gate**: no phase starts without explicit user approval. After
   each phase, the user runs the app and approves; only then does the next
   phase begin. Tests passing is necessary but not sufficient.

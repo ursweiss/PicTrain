@@ -134,7 +134,9 @@ but only on an **explicit maintainer instruction** ("push this
 straight to main"). An agent never chooses that path on its own.
 Tier 0/1 changes also skip planning and the worktree — no OpenSpec
 change, no runbook. Hooks + the CI push-run are the backstop, as
-workflow.md documents.
+workflow.md documents. A trivial change that alters behavior still
+updates the affected capability spec (`openspec/specs/`) in the same
+commit — AGENTS.md Conventions, "Spec drift".
 
 ## Failure paths
 

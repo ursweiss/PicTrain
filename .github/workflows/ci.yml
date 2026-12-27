@@ -60,6 +60,13 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      # Spec gate: the behavior contracts (and, on PR branches, the
+      # in-flight change's artifacts) must be structurally valid before
+      # anything expensive runs. Same invocation pattern as the
+      # commitlint step below — the binary comes from the lockfile.
+      - name: OpenSpec validation (specs + change artifacts)
+        run: node_modules/.bin/openspec validate --all
+
       # Cheap checks first (seconds), then tests, then the clean
       # build — a failure anywhere is visible within ~1-2 min warm.
       - name: Version consistency (four-file check)

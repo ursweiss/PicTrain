@@ -17,7 +17,10 @@ How to use it:
 - **Re-checking**: when tao/tauri/wry/GTK/Qt/Electron or a compositor gets
   updated (or a stack migration is considered), walk the OPEN entries and run
   their *re-check recipe*. If the recipe now passes, the entry can be closed
-  and the fix implemented; if not, record the new evidence.
+  and the fix implemented; if not, record the new evidence. Three mechanisms
+  need re-validation on any stack upgrade even when no entry is touched — the
+  hidden-window E2E override, the single-instance socket hand-off, and the
+  E2E command-latency assumption (checklist: release.md "Dependency review").
 - **Statuses**: `OPEN` (understood, workaround-free limitation), `MITIGATED`
   (a partial workaround exists and is documented), `CLOSED` (fixed or no
   longer applicable — keep the entry, it is history).
