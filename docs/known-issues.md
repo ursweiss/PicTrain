@@ -24,7 +24,7 @@ How to use it:
 
 ---
 
-## KI-1 — Wayland app switcher shows the generic "W" icon (OPEN, PT-51/PT-52)
+## KI-1 — Wayland app switcher shows the generic "W" icon (OPEN, PIC-2)
 
 **Affected**: Linux + Wayland (verified on KDE Plasma 6.8 / KWin; the mechanism
 is compositor-independent — GNOME Shell matches the same way). Not X11, not
@@ -42,7 +42,7 @@ icon, menu entry and "Open with" are correct.
 3. themed `wayland` fallback icon. There is no path from xdg activation
    tokens / startup notification to the window icon.
 
-**Why not fixable on this stack** (all verified 2026-12-21, PT-52):
+**Why not fixable on this stack** (all verified 2026-12-21):
 
 - GTK3 never sends `xdg_toplevel.set_app_id`: `WAYLAND_DEBUG=1` on a build
   with `app.enableGTKAppId: true` active shows `set_parent`/`set_title` only;
@@ -62,9 +62,9 @@ icon, menu entry and "Open with" are correct.
   Chromium/Electron) do not hit this — they are not alternatives for PicTrain,
   only evidence the limitation is stack-specific.
 
-**What was tried and rejected**: `app.enableGTKAppId: true` (PT-51) — inert
+**What was tried and rejected**: `app.enableGTKAppId: true` — inert
 for the app_id on GTK3, added a session-bus registration and a race where a
-forwarded activate re-runs setup and opened a blank window; removed in PT-52.
+forwarded activate re-runs setup and opened a blank window; removed.
 Single-instance semantics and the `%F` hand-off live in
 `src-tauri/src/single_instance.rs` and are independent of any of this.
 Per-user KWin window rules/scripts — not product-grade. Raw FFI — see above.
@@ -92,9 +92,88 @@ WAYLAND_DEBUG=1 ./src-tauri/target/release/pictrain 2>&1 \
 If step 1 prints a `set_app_id("com.pictrain.viewer")` (or an icon request),
 the limitation is gone: re-add the identity mechanism and close this entry.
 
-**Evidence / links**: PT-51 plan + PR #12; PT-52 plan; KWin `XdgToplevelWindow`
+**Tracking**: Tuff PIC-2: https://whity.mooo.com:8787/dev/pictrain/tasks/2
+(Wayland app-switcher icon — revisit per the conditions above).
+
+**Evidence / links**: KWin `XdgToplevelWindow`
 (`handleAppIdChanged`, `updateIcon`); wayland-protocols
 `xdg-toplevel-icon-management`; RUSTSEC-2024-0415.
+
+---
+
+## KI-2 — zbus D-Bus connection-cutting advisory tolerated until opener adopts zbus 6 (OPEN, PIC-1)
+
+**Affected**: Linux only — zbus is `cfg(target_os = "linux")` and the advisory
+lives in the shipped Linux binary. Stack: zbus 5.19.0 (Cargo.lock), pulled in
+two ways: as a direct dep (`zbus = "5"` in src-tauri/Cargo.toml, used by
+`power.rs` for sleep/screensaver inhibition) and by tauri-plugin-opener 2.7.3
+(the latest opener release).
+
+**Symptom**: none in normal operation. If triggered: a D-Bus message carrying
+an unknown header field cuts our zbus connection off → sleep/screensaver
+inhibition fails → the slideshow may sleep or lock mid-show. Availability
+only — no RCE, no data exposure. RUSTSEC-2026-0724, medium (CVSS 5.5),
+published 2026-12-26.
+
+**Mechanism**: zbus <6.9.0 mishandles D-Bus messages with unknown header
+fields and drops the connection; fixed in zbus ≥6.9.0 (the cargo audit
+solution line). The lockfile carries 5.19.0 → flagged.
+
+**Why not fixable now** (all verified 2026-12-27):
+
+- The fix is a **major migration** (zbus 5 → 6: connection + zvariant API
+  changes in `power.rs`), not a version bump.
+- **Full clearance is blocked upstream**: tauri-plugin-opener 2.7.3 — the
+  latest release (cargo outdated, 2026-12-27) — still depends on zbus 5, so
+  the vulnerable copy stays in the lockfile no matter what we change on our
+  side; cargo audit keeps flagging the tree until opener ships on zbus ≥6.9.
+- zbus is also our direct dep, so a **partial** migration (our copy only) is
+  technically possible — deliberately rejected (maintainer, 2026-12-27):
+  disproportionate for a medium, availability-only, Linux-only finding. The
+  same-day decision on the 7 npm Dependabot alerts (dismissed, dev-only) set
+  the policy this follows: never force parent/major updates ourselves; track
+  upstream and revisit on a trigger.
+- cargo-audit 0.23 has no config-file ignore (its help lists only the CLI
+  `--ignore` flag; the binary contains no `audit.toml` reference; a
+  repo-root `audit.toml` was tested and ignored). `npm run deps:check`
+  therefore keeps reporting this loudly — deliberate (project policy:
+  findings are report material, never auto-suppressed). This entry is the standing answer.
+
+**Revisit conditions** (any one reopens the question):
+
+- tauri-plugin-opener (or tauri) ships a release using zbus ≥6.9 → then, as
+  an instructed `chore(deps)`: bump our direct `zbus` to 6, migrate
+  `power.rs`, re-validate sleep inhibition on Linux, drop the zbus 5 copy,
+  and close this entry;
+- a newer/superseding zbus advisory lands — re-triage from zero;
+- any release dependency review (docs/release.md) — re-confirm the
+  tolerance still holds.
+
+**Re-check recipe**:
+
+```bash
+# 1. Who pulls zbus in, at which versions?
+cargo tree -i zbus --manifest-path src-tauri/Cargo.toml
+# 2. Is the advisory still flagged against the committed lockfile?
+cargo audit --file src-tauri/Cargo.lock 2>&1 \
+  | grep -A6 "RUSTSEC-2026-0724" || echo "not flagged anymore"
+# 3. Has a new opener/tauri release appeared that could carry zbus 6?
+cargo info tauri-plugin-opener | grep -m1 "^version"
+# Note: `cargo update --dry-run` will NEVER show zbus 6 — it is a major,
+# outside the "5" range; the move must come via an opener/tauri release
+# and/or an instructed bump of our direct dep.
+```
+
+**Tracking**: Tuff PIC-1: https://whity.mooo.com:8787/dev/pictrain/tasks/1
+(zbus 6 migration — the instructed work starts when the revisit conditions
+above fire).
+
+**Evidence / links**: RUSTSEC-2026-0724
+(https://rustsec.org/advisories/RUSTSEC-2026-0724); deps:check §6 output
+2026-12-27; `cargo tree -i zbus` (direct dep + tauri-plugin-opener 2.7.3);
+same-day Option-A dismissal of Dependabot alerts #1–3, #7, #9, #12, #13
+(npm, dev-only E2E/test toolchain) — policy: track upstream, never force
+majors.
 
 ---
 
