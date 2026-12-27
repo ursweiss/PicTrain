@@ -6,7 +6,8 @@ compositor changes, there is a ready-made checklist of what to re-test and
 what the answer was — instead of re-investigating from zero. It is also the
 place where future "we noticed X on platform Y" findings land first, with
 status and revisit conditions, so nothing is only in someone's head or in a
-closed ticket.
+closed ticket. Platform mechanisms with durable decisions are recorded in
+[adr/](adr/README.md) — e.g. ADR-00008 (single-instance socket hand-off).
 
 How to use it:
 

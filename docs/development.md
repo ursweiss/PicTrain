@@ -1,12 +1,14 @@
 # PicTrain — Development process
 
 The canonical runbook for getting a change onto `main`: worktrees,
-branches, tests, commits, PRs, CI gates, merges, cleanup (PT-43).
-Audience: the maintainer and the AI agents assisting them — the
-development-side twin of [release.md](release.md). The underlying
-model (why `main` is the only long-lived branch, branch protection,
-squash-only policy) lives in [workflow.md](workflow.md); this file is
-the procedure.
+branches, planning (an OpenSpec change), tests, commits, PRs, CI
+gates, merges, cleanup (PT-43). Audience: the maintainer and the AI
+agents assisting them — the development-side twin of
+[release.md](release.md). The underlying model (why `main` is the only
+long-lived branch, branch protection, squash-only policy) lives in
+[workflow.md](workflow.md); this file is the procedure. Planning
+itself is OpenSpec — `openspec/specs/` records how the system behaves
+today; the skill-per-step mapping lives in AGENTS.md "Workflow".
 
 ## Principles
 
@@ -14,6 +16,11 @@ the procedure.
   by creating a worktree + branch (runbook step 1) — never by editing
   the main tree. The main checkout stays on `main`, clean, and is what
   the maintainer runs the app from (`npm run tauri dev`).
+- **Plan as an OpenSpec change.** Inside the worktree, the plan is an
+  OpenSpec change (proposal, spec deltas, design, tasks —
+  `openspec-propose`), reviewed and approved by the maintainer before
+  any implementation (runbook step 2). There is no plan doc in
+  `plans/` anymore — that flow is retired ("Planning artifacts").
 - **Agents never push to `main`.** Branch protection's admin bypass
   (`enforce_admins: false`) is a deliberate fast path for the
   maintainer's own Tier 0/1 changes — never for agent work. When in
@@ -41,54 +48,36 @@ proceeds. Steps run in order.
 
 | # | Step | Commands / notes | Who |
 |---|---|---|---|
-| 0 | Plan — on `main`, before the worktree | Read the ticket; decide scope and testing tier (AGENTS.md); write/update the plan doc in the **main checkout's** `plans/` — never inside the worktree (see "Plans & local artifacts"). Naming: `<UTC timestamp>_<ticket-slug>.md`. Tier 0/1 skips this step. | agent |
-| 1 | Worktree + branch — **before any edit** | `git worktree add ../PicTrain-<topic> -b <branch>` → `npm ci` inside. Branch naming per [workflow.md](workflow.md): `feat/<topic>`, `fix/<topic>`, `agent/<pt-n>`. Verify: `git branch --show-current` is not `main`. | agent |
-| 2 | Implement | Follow the plan — the worktree does **not** contain it (gitignored): read it from the main checkout at `../PicTrain/plans/<file>` (the sibling naming guarantees the path; see "Plans & local artifacts"). Conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
-| 3 | Verify per tier | T1 `test:related` + `test:rust:related` · T2 `test:fast` + `check:clean` · T3 + `test:e2e:viewer` (+ `test:e2e:landing` if the landing screen changed) · T4 full `test:e2e`. All green before committing. | agent |
-| 4 | **[P] — commit** | Conventional Commits, ticket in the subject (`feat(viewer): … (PT-26)`). The hooks run (pre-commit + commit-msg); never `--no-verify`. | agent after approval |
-| 5 | **[P] — push + PR** | `git push -u origin <branch>` → `gh pr create` with the conventional title (= changelog entry) and a what/why body. | agent after approval |
-| 6 | CI gate | `gh pr checks <n> --watch` — "Fast tier" (required; includes the branch-commit lint) and "PR title" (advisory, green by rule) both pass. Red → fix forward on the branch and push again (the stale run auto-cancels). | agent |
-| 7 | **[P] — merge** | `gh pr merge <n> --squash --delete-branch` — or the maintainer merges from the UI and the agent picks up at step 8. | maintainer approves |
-| 8 | Cleanup | `git worktree remove ../PicTrain-<topic>` · `git fetch --prune` · `git branch -D <branch>` (a squash-merge makes `-d` refuse) · confirm `main` contains the change (`git log main --oneline -3`) · report the result. | agent |
+| 1 | Worktree + branch — **before any edit** | `git worktree add ../PicTrain-<topic> -b <branch>` → `npm ci` inside. Branch naming per [workflow.md](workflow.md): `feat/<topic>`, `fix/<topic>`, `agent/<ticket-slug>`. Verify: `git branch --show-current` is not `main`. | agent |
+| 2 | **Plan — OpenSpec change** (**[P]** review) | `openspec-propose` in the worktree: proposal, spec deltas, design, tasks in `openspec/changes/<name>/`. Design consults `docs/adr/README.md` and states the ADR impact (the config rules enforce both). **The maintainer approves the plan before implementation.** Tier 0/1 skips this step. | agent → maintainer approves |
+| 3 | Implement | `openspec-apply-change` per the change's tasks. Conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
+| 4 | Verify per tier | T1 `test:related` + `test:rust:related` · T2 `test:fast` + `check:clean` · T3 + `test:e2e:viewer` (+ `test:e2e:landing` if the landing screen changed) · T4 full `test:e2e`. All green before committing. | agent |
+| 5 | Verify vs change + archive — **on the branch** | Manual verify (no verify skill installed): check the code against the change's specs + tasks; `openspec validate <change>`. Then `openspec-archive-change`: spec deltas merge into `openspec/specs/`, the change moves to `openspec/changes/archive/`. ADRs added/superseded + index updated in the same commit. **Before the PR — never after merge.** | agent |
+| 6 | **[P] — commit** | Conventional Commits, ticket in the subject (`feat(viewer): … (PT-26)`). The hooks run (pre-commit + commit-msg); never `--no-verify`. | agent after approval |
+| 7 | **[P] — push + PR** | `git push -u origin <branch>` → `gh pr create` with the conventional title (= changelog entry) and a what/why body. | agent after approval |
+| 8 | CI gate | `gh pr checks <n> --watch` — "Fast tier" (required; includes the branch-commit lint) and "PR title" (advisory, green by rule) both pass. Red → fix forward on the branch and push again (the stale run auto-cancels). | agent |
+| 9 | **[P] — merge** | `gh pr merge <n> --squash --delete-branch` — or the maintainer merges from the UI and the agent picks up at step 10. | maintainer approves |
+| 10 | Cleanup | `git worktree remove ../PicTrain-<topic>` · `git fetch --prune` · `git branch -D <branch>` (a squash-merge makes `-d` refuse) · confirm `main` contains the change (`git log main --oneline -3`) · report the result. | agent |
 
-## Plans & local artifacts
+## Planning artifacts
 
-`plans/` and `tmp/` are gitignored scratch space, local-only — agents
-may use them freely (plan docs, progress notes, experiments,
-screenshots). Nothing in them is ever committed, and nothing there is
-part of the codebase.
+**The plan is an OpenSpec change.** Non-trivial work is planned as a
+change under `openspec/changes/<name>/` (proposal, spec deltas, design,
+tasks), created in the worktree (step 2), approved before
+implementation, and archived on the branch (step 5) — the archived
+change and the updated `openspec/specs/` land on `main` with the
+squash-merge. Changes are committed artifacts: they travel with the
+branch and survive worktree cleanup. (The retired `plans/` flow had to
+plan on `main` first because `git worktree remove` silently deletes
+gitignored files — verified 2026-12-20 — a constraint that no longer
+applies to committed files.)
 
-**Write plan docs in the main checkout, before creating the
-worktree.** Plans are the maintainer's rough personal log of what a
-ticket set out to do — kept, not referenced later (the PR body is
-written from the change itself). A worktree is deleted at cleanup
-(step 8), and `git worktree remove` takes ignored files with it
-silently: verified 2026-12-20, a gitignored file inside a worktree
-does not block removal and is deleted with the directory — no warning,
-no `--force` needed. A plan written inside a worktree therefore
-vanishes at exactly the moment the runbook expects the agent to clean
-up. The main tree is never removed, so plans made there survive the
-whole lifecycle — and the plan in main *not* being updated at merge
-time is expected and fine.
+**`plans/` is retired.** The legacy plan docs (gitignored, local-only)
+stay as they are: history, never a workflow step, never committed.
 
-**The worktree does not contain the plan — read it from the main
-checkout.** `git worktree add` checks out tracked content only, and
-`plans/` is ignored, so a fresh worktree has no `plans/` directory
-(verified 2026-12-20). That is a feature: the main tree's copy stays
-the single source of truth. Work in a worktree reads the plan at
-`../PicTrain/plans/` — the `../PicTrain-<topic>` naming convention
-guarantees that relative path (tools that place worktrees elsewhere:
-resolve the main checkout with `git worktree list`). Progress updates
-to a plan go to that same main-tree copy — never create a second copy
-inside the worktree.
-
-Existing naming convention: `<UTC timestamp>_<ticket-slug>.md` — e.g.
-`20261219T190738Z_pt30-dev-release-workflow.md`.
-
-Progress notes and experiments in `tmp/` may live in the worktree —
-they are ephemeral by nature. Anything in `tmp/` worth keeping (design
-screenshots, repro notes) goes to the main tree's `tmp/`, or is copied
-out before cleanup.
+**`tmp/` remains scratch space** (experiments, screenshots). It may
+live in the worktree — anything worth keeping (design screenshots, repro
+notes) goes to the main tree's `tmp/`, or is copied out before cleanup.
 
 ## Worktrees
 
@@ -136,16 +125,16 @@ and no background job; the check is tied to the work.
   catches real growth without a forced clean (and rebuild) each time.
 - **Worktrees:** each worktree has its own `target/`; `npm run disk`
   measures the current checkout's. Merged worktrees are removed by the
-  runbook (step 8), taking their `target/` with them.
+  runbook (step 10), taking their `target/` with them.
 
 ## Trivial changes (Tier 0/1)
 
 Comments, copy, formatting, one-liners may go straight to `main` —
 but only on an **explicit maintainer instruction** ("push this
 straight to main"). An agent never chooses that path on its own.
-Tier 0/1 changes also skip planning and the worktree — no plan doc,
-no runbook. Hooks + the CI push-run are the backstop, as workflow.md
-documents.
+Tier 0/1 changes also skip planning and the worktree — no OpenSpec
+change, no runbook. Hooks + the CI push-run are the backstop, as
+workflow.md documents.
 
 ## Failure paths
 
@@ -167,7 +156,8 @@ documents.
 
 The runbook above is the single-agent path. For parallel work, the
 orchestration skill fans changes out across Orca workers — each in
-its own worktree/branch, the orchestrator merging in sequence
+its own worktree/branch, **one OpenSpec change each**, the
+orchestrator merging in sequence
 (workflow.md "Branch conventions"). Every worker still follows this
 runbook for its own branch; merges happen one at a time.
 
@@ -183,5 +173,7 @@ runbook for its own branch; merges happen one at a time.
 | Disk size check | `npm run disk` (see "Disk hygiene") |
 | Target cleanup | `npm run clean:target` (full `cargo clean`) |
 | Test tiers | AGENTS.md "Testing tiers" |
+| OpenSpec status | `openspec list` · `openspec list --specs` · `openspec view` |
+| OpenSpec validation | `openspec validate <change>` · `openspec validate --specs` |
 | Model & policy | [workflow.md](workflow.md) |
 | Release procedure | [release.md](release.md) |

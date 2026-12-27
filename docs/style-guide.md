@@ -349,6 +349,9 @@ detail (0.8rem `--muted` lh 1.4) in a `.settings-option` grid row.
 
 ## 9. Icons
 
+The rule itself — SVG files, never font glyphs — is a durable decision:
+[ADR-00006](adr/00006-svg-icons-not-font-glyphs.md).
+
 ### 9.1 File convention
 
 Every UI icon is an **SVG file** in `src/assets/icons/*.svg`, imported as

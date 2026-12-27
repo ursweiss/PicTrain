@@ -4,7 +4,10 @@ The canonical runbook for cutting a release: versioning rules, the RC
 cycle, dependency review, changelog and publish gates (PT-29). Audience:
 the maintainer and the agents assisting them. What gets built per OS and
 the per-OS verification checklists live in
-[distribution.md](distribution.md); this file is the procedure.
+[distribution.md](distribution.md); this file is the procedure. Process
+decisions: [ADR-00005](adr/00005-conventional-commits-squash-merge.md)
+(commits → changelog), [ADR-00010](adr/00010-main-only-branch-tag-driven-releases.md)
+(tag-driven releases, approval-gated git writes).
 
 ## Principles
 

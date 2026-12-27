@@ -1,7 +1,9 @@
 # Distribution & file-type registration
 
 What PicTrain ships per OS, how each artifact is built, and how each one makes
-PicTrain selectable for image files ("Open with …").
+PicTrain selectable for image files ("Open with …"). Dependency/update
+policy: [ADR-00002](adr/00002-exact-pin-dependency-policy.md); the release
+path: [ADR-00010](adr/00010-main-only-branch-tag-driven-releases.md).
 
 ## Artifacts per OS
 

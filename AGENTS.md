@@ -5,8 +5,8 @@ Performance-first, keyboard-driven. No editing.
 
 ## Stack
 
-- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.1"`), `tauri-plugin-dialog`, `tauri-plugin-opener` (external links, About tab — PT-22), `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23)
-- **Frontend**: Vanilla JS (plain ES modules) + Vite 8 — **no framework, no TypeScript**
+- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.1"`), plugins: `tauri-plugin-dialog`, `tauri-plugin-opener` (external links, About tab — PT-22), `tauri-plugin-updater` + `tauri-plugin-process` (update delivery — PT-5/PT-54; ADR-00009), `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23; ADR-00007)
+- **Frontend**: Vanilla JS (plain ES modules) + Vite 8 — **no framework, no TypeScript** (ADR-00001)
 - **Frontend tests**: vitest + jsdom + v8 coverage (`vitest run --coverage`)
 - **Backend tests**: cargo test (unit + integration); coverage via `cargo-llvm-cov` (installed, pinned — see below)
 - **CLI**: `tauri-cli` 2.13.1 (pinned, via `cargo install tauri-cli --version 2.13.1 --locked`)
@@ -116,9 +116,31 @@ npm run test:e2e:foreground  # visible window — for debugging
 
 ## Skills
 
-Four skills are installed globally (user-level, via the `skills` CLI). Load
-them with the `skill` tool when the task matches — do not re-derive their
-content:
+Skills are installed globally (user-level). Load them with the `skill` tool
+when the task matches — do not re-derive their content.
+
+**OpenSpec — the planning workflow (see "Workflow" below). Use the skill
+that matches the step:**
+
+- **`openspec`** — entry router: status, next steps, which workflow skill
+  applies. Start here for any OpenSpec question.
+- **`openspec-explore`** — think a change through before deciding what to
+  build.
+- **`openspec-propose`** — create a change's full plan: proposal, spec
+  deltas, design, tasks.
+- **`openspec-update-change`** — revise an existing change's plan.
+- **`openspec-apply-change`** — implement a change's tasks.
+- **`openspec-sync-specs`** — update main specs from a change without
+  archiving.
+- **`openspec-archive-change`** — finish and archive a change (spec deltas
+  merge into `openspec/specs/`, the change moves to
+  `openspec/changes/archive/`).
+
+The verify step has **no installed skill** (the only OpenSpec profile is
+`core`): verification is a manual step before archive — check the code
+against the change's specs + tasks (`openspec validate <change>`).
+
+**Testing / language:**
 
 - **`vitest`** (`antfu/skills`) — Vitest unit testing: config, CLI, test API,
   mocking, snapshots, coverage, test filtering, fixtures. Use when writing,
@@ -187,7 +209,8 @@ PicTrain/
 │                              # development.md (agent runbook, PT-43),
 │                              # workflow.md (model/policy, PT-30), release.md (PT-29),
 │                              # known-issues.md (platform limitations + revisit
-│                              # tracking, PT-52)
+│                              # tracking, PT-52), adr/ (architecture decision
+│                              # records — index: docs/adr/README.md)
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
 │   ├── state.js               # pure image-list/index state (wrap-around)
@@ -239,7 +262,11 @@ PicTrain/
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
 ├── tests/e2e/                 # embedded-WebDriver E2E specs + fixture generator
 ├── wdio.conf.js / wdio.landing.conf.js  # E2E configs (release binary)
-├── plans/                     # gitignored — local plan docs (written on main, pre-worktree — see development.md)
+├── openspec/                  # OpenSpec — specs/ (behavior contracts per
+│                              # capability), changes/ (proposals → archive),
+│                              # config.yaml (artifact rules + ADR awareness)
+├── plans/                     # gitignored — legacy plan docs (retired: planning
+│                              # is an OpenSpec change; files stay local, never committed)
 └── tmp/                       # gitignored — design screenshots
 ```
 
@@ -267,12 +294,12 @@ portal-gated — no skill or workaround can reliably "click this pixel" or
 assert on the window. Do **not** keep trying Orca/AT-SPI/screenshots for
 webview verification; it is a structural limitation, not a missing tool.
 
-**What works: the official embedded-WebDriver route.** The app is launched as
-a real window on the live desktop; an embedded WebDriver HTTP server runs
-**inside** the app (`tauri-plugin-wdio-webdriver`, debug/test only) and the
-driver talks to that server over localhost HTTP — it never touches the
-display. This is fully Wayland-agnostic and needs no X11, no external driver
-binary and no display access.
+**What works: the official embedded-WebDriver route** (ADR-00004). The app
+is launched as a real window on the live desktop; an embedded WebDriver HTTP
+server runs **inside** the app (`tauri-plugin-wdio-webdriver`, debug/test
+only) and the driver talks to that server over localhost HTTP — it never
+touches the display. This is fully Wayland-agnostic and needs no X11, no
+external driver binary and no display access.
 
 ### How it works
 
@@ -353,7 +380,8 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
   `invoke` calls are wrapped in try/catch with a user-visible fallback.
   No silent failures — errors are logged and surfaced.
 - **Module layout**: one concern per module; pure logic (sorting, slideshow
-  order/repeat, settings) stays free of Tauri/I/O so it is unit-testable.
+  order/repeat, settings) stays free of Tauri/I/O so it is unit-testable
+  (ADR-00003).
 - **Testing**: every code change ships with tests. Which tests to run is
   **tiered by change size** (see below) — the full suite is not required for
   every tweak. Tests must pass before a phase is declared done.
@@ -361,14 +389,19 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
   each phase, the user runs the app and approves; only then does the next
   phase begin. Tests passing is necessary but not sufficient.
 - **Scope**: do not add frameworks, TypeScript, or build tooling beyond this
-  stack without explicit approval.
+  stack without explicit approval (ADR-00001).
+- **Architectural decisions**: durable decisions live in `docs/adr/`
+  (index: `docs/adr/README.md`) — five-digit numbered, supersede-never-
+  edit, **no versions in ADRs** (current pins live in the maintained
+  files: this file, Cargo.toml, package.json). Per-change decisions live
+  in the change's `design.md` (OpenSpec).
 - **License**: Apache-2.0 — see `LICENSE` (official, unmodified text). New
   source files inherit the project license; never add content under
   different terms without explicit approval.
 
 ## Commit messages
 
-**Conventional Commits** (PT-29), enforced by the `commit-msg` hook
+**Conventional Commits** (PT-29; ADR-00005), enforced by the `commit-msg` hook
 (`.githooks/commit-msg` → commitlint; rules in `commitlint.config.js`):
 
 ```
@@ -401,10 +434,10 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
 Every UI icon is an **SVG file** in `src/assets/icons/*.svg`, registered in
 `src/icons.js` (`ICONS` / `icon(name)`) and carrying a stable
 `data-icon="<name>"` marker — tests and consumers assert on that marker,
-never on glyph codepoints. **Never render an icon as a font glyph** (the
-pre-commit hook blocks the migrated glyphs: ▶ ⏸ ❚ ⚙ ‹ › ⛶ ☀ ☾ ◐ and their
-entities); plain text stays plain text — only icons are SVGs. Full
-convention — file format, size slots, brand/art exceptions —
+never on glyph codepoints (ADR-00006). **Never render an icon as a font
+glyph** (the pre-commit hook blocks the migrated glyphs: ▶ ⏸ ❚ ⚙ ‹ › ⛶ ☀ ☾ ◐
+and their entities); plain text stays plain text — only icons are SVGs.
+Full convention — file format, size slots, brand/art exceptions —
 **[docs/style-guide.md](docs/style-guide.md)** (PT-39).
 
 ## Pre-commit hygiene
@@ -454,7 +487,7 @@ see "GUI testing" for the (unfixable-for-now) E2E WARN lines.
 
 ## Dependency updates
 
-The report is automatic, the change never is (PT-29 D7):
+The report is automatic, the change never is (PT-29 D7; ADR-00002):
 
 - `npm run deps:check` — read-only report: `npm outdated`, `cargo outdated`
   (dev-only, pinned install), every exact `=`-pinned crate and the pinned dev
@@ -514,38 +547,66 @@ Rules of thumb:
 ## Workflow
 
 `main` is the only long-lived branch — releasable at any time,
-releases stay tag-driven (PT-29 runbook). **How an agent implements a
-change** — full runbook with approval points, failure paths and
-cleanup: **docs/development.md** (PT-43); model + policy:
-**docs/workflow.md** (PT-30):
+releases stay tag-driven (PT-29 runbook). **Planning is an OpenSpec
+change**: `openspec/specs/` records how the system behaves today, and
+every non-trivial change is proposed, reviewed, implemented, verified and
+archived through OpenSpec. The retired `plans/` flow is history — its
+files stay local, untouched. Full runbook with approval points, failure
+paths and cleanup: **docs/development.md** (PT-43); model + policy:
+**docs/workflow.md** (PT-30).
 
-1. **Plan on `main` first** — write the ticket's plan doc in the main
-   checkout's `plans/` (a rough local log — gitignored, never
-   committed; naming `<UTC timestamp>_<ticket-slug>.md`). Never plan
-   inside a worktree: `git worktree remove` deletes ignored files
-   silently at cleanup (verified 2026-12-20). Tier 0/1 skips planning.
-2. **Worktree + branch, before any edit** —
+Use the OpenSpec skill that matches the step — never re-derive the
+workflow by hand (the Skills section lists what each skill does):
+
+| Step | Skill |
+| --- | --- |
+| Think a change through before deciding | `openspec-explore` |
+| Propose (proposal + spec deltas + design + tasks) | `openspec-propose` |
+| Revise an existing plan | `openspec-update-change` |
+| Implement the change's tasks | `openspec-apply-change` |
+| Update main specs without archiving | `openspec-sync-specs` |
+| Archive a finished change | `openspec-archive-change` |
+| Status / routing / "where do I stand?" | `openspec` |
+
+The change flow:
+
+1. **Worktree + branch, before any edit** —
    `git worktree add ../PicTrain-<topic> -b <branch>` + `npm ci`
    inside. Branch naming: `feat/<topic>`, `fix/<topic>`,
-   `agent/<pt-n>`. One worktree = one branch = one unit of work. The
-   main checkout stays on clean `main` (the maintainer runs the app
-   from it).
-3. **Agents never push to `main`.** The admin direct-push bypass is
+   `agent/<ticket-slug>`. One worktree = one branch = one unit of
+   work. The main checkout stays on clean `main` (the maintainer runs
+   the app from it). Tier 0/1 skips planning and the worktree — only
+   on an explicit maintainer instruction.
+2. **Plan as an OpenSpec change, in the worktree** —
+   `openspec-propose`: proposal, spec deltas, design, tasks. **The plan
+   review is an approval point**: the maintainer approves before any
+   implementation. The design consults the ADRs
+   (`docs/adr/README.md`) and states whether a new or superseding ADR
+   is needed. Changes are committed artifacts that travel with the
+   branch — nothing vanishes at worktree cleanup (the reason the old
+   gitignored `plans/` flow had to plan on `main` first no longer
+   applies).
+3. **Implement** (`openspec-apply-change`) per the change's tasks and
+   the conventions above — verify per the testing tier (CI runs the
+   Fast tier only — E2E/coverage stay local obligations).
+4. **Verify + archive on the branch** — check the code against the
+   change (`openspec validate <change>`; no verify skill is installed,
+   so this is the manual step), then `openspec-archive-change`: spec
+   deltas merge into `openspec/specs/`, the change moves to
+   `openspec/changes/archive/`. ADRs the change introduced or
+   superseded are written/updated (index included) in the same commit.
+5. **Agents never push to `main`.** The admin direct-push bypass is
    the maintainer's Tier 0/1 fast path — never agent work. A trivial
    change goes straight to `main` only on an explicit maintainer
    instruction.
-4. Implement per the plan and the conventions above — the worktree
-   does **not** contain the plan (gitignored): read it from the main
-   checkout at `../PicTrain/plans/`; verify per the testing tier (CI
-   runs the Fast tier only — E2E/coverage stay local obligations).
-5. Commit (conventional message with the PT ticket, hooks on — never
+6. Commit (conventional message with the ticket, hooks on — never
    `--no-verify`), push, open the PR with a **conventional title** —
    it becomes the squash-merge commit = the changelog entry, and its
    CI lint is advisory, so get it right at creation.
-6. Wait for the Fast tier green (`gh pr checks <n> --watch`), then
+7. Wait for the Fast tier green (`gh pr checks <n> --watch`), then
    propose the merge: `gh pr merge --squash --delete-branch`
    (squash-only; the remote branch auto-deletes).
-7. Clean up: `git worktree remove`, `git fetch --prune`,
+8. Clean up: `git worktree remove`, `git fetch --prune`,
    `git branch -D` (a squash-merge makes `-d` refuse).
 
 Commit / push / PR / merge / cleanup are approval points: propose and
@@ -554,17 +615,17 @@ propose-and-approve rule as the release process, PT-29 D11).
 
 ## Forbidden patterns
 
-- No React/Svelte/Vue/Angular or any JS framework; no TypeScript.
-- No new Tauri plugins without plan approval (dialog and opener are the only production plugins — opener is capability-scoped to the GitHub / Ko-fi hosts the About tab links to; `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds).
+- No React/Svelte/Vue/Angular or any JS framework; no TypeScript (ADR-00001).
+- No new Tauri plugins without plan approval (ADR-00009). Approved production set: dialog, opener (capability-scoped to the GitHub / Ko-fi hosts the About tab links to), updater + process (update delivery — PT-54). `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds.
 - No `unwrap()`/`expect()` in command paths — return `Result` instead.
 - Git writes (commit / tag / push / publish) happen only on explicit
-  user approval or instruction — in the release path the agent executes
-  the docs/release.md runbook as approved proposals (PT-29 D11). Never
-  add or change remotes; never force-push; deletions need a dedicated
-  approval.
-- `plans/` and `tmp/` are gitignored scratch space — agents MAY use
-  them freely (plan docs, progress notes, experiments, screenshots);
-  never commit anything from them and never treat them as part of the
-  codebase. Plan docs are written on `main` before the worktree is
-  created (development.md step 0) so they survive worktree cleanup.
-- No ignoring `Cargo.lock` (this is a binary app — commit the lockfile).
+  user approval or instruction (ADR-00010) — in the release path the
+  agent executes the docs/release.md runbook as approved proposals
+  (PT-29 D11). Never add or change remotes; never force-push;
+  deletions need a dedicated approval.
+- `plans/` is **retired** — planning is an OpenSpec change (committed,
+  travels with the branch). Existing plan docs stay local as history;
+  never commit anything from `plans/` or `tmp/`, and never treat them
+  as part of the codebase.
+- No ignoring `Cargo.lock` (this is a binary app — commit the lockfile;
+  ADR-00002).

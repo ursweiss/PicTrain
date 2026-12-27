@@ -6,7 +6,10 @@ The step-by-step procedure agents follow (worktree-first runbook,
 approval points, failure paths, cleanup) lives in
 [development.md](development.md); the release path (tag-driven, RC
 cycle, gated publish) is unchanged and lives in
-[release.md](release.md).
+[release.md](release.md). Planning is OpenSpec: every non-trivial
+change is proposed, reviewed and archived against `openspec/specs/`
+(the behavior contracts) — see AGENTS.md "Workflow" for the
+skill-per-step mapping.
 
 Context: small code base, one maintainer, development often in
 dedicated AI-agent worktrees. The model keeps `main` as the only
@@ -19,8 +22,9 @@ verification and a squash-only merge policy.
    (the CI release guard enforces tag↔version-file consistency at
    ship time).
 2. **Non-trivial work happens on short-lived branches** —
-   `feat/<topic>`, `fix/<topic>`, `agent/<pt-n>` — ideally merged
-   within a day. **One worktree = one branch = one unit of work.**
+   `feat/<topic>`, `fix/<topic>`, `agent/<ticket-slug>` — ideally
+   merged within a day. **One worktree = one branch = one unit of
+   work, planned as one OpenSpec change** (development.md step 2).
 3. **Trivial changes (Tier 0/1: docs, copy, one-liners) go straight
    to `main`** — no ceremony where none is needed.
 4. **PRs are the gate for contributor code** (and available to the
@@ -33,8 +37,9 @@ verification and a squash-only merge policy.
 
 ## Branch conventions
 
-- **Naming**: `feat/<topic>`, `fix/<topic>`, `agent/<pt-n>` —
-  kebab-case topic, ticket id where one exists.
+- **Naming**: `feat/<topic>`, `fix/<topic>`, `agent/<ticket-slug>` —
+  kebab-case topic, ticket slug where one exists (the ticket prefix is
+  not part of the convention — it may change).
 - **Lifetime**: short — ideally merged within a day. Work that lives
   longer gets split; that is a signal to split the work, not to
   introduce a second permanent branch.

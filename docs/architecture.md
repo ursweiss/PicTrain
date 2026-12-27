@@ -3,7 +3,9 @@
 PicTrain is a Tauri v2 application: a thin **Rust backend** (image scanning,
 thumbnail generation, settings persistence) and a **vanilla-JS
 frontend** (rendering, keyboard, slideshow, thumbnail strip). No frameworks,
-no TypeScript.
+no TypeScript. The durable decisions behind this architecture live in
+[adr/](adr/README.md) — e.g. ADR-00001 (vanilla JS), ADR-00003 (pure-logic
+split), ADR-00007 (HEIC via heifer), ADR-00008 (single-instance socket).
 
 ## Frontend/backend split
 
