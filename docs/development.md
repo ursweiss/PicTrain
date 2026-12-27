@@ -2,7 +2,7 @@
 
 The canonical runbook for getting a change onto `main`: worktrees,
 branches, planning (an OpenSpec change), tests, commits, PRs, CI
-gates, merges, cleanup (PT-43). Audience: the maintainer and the AI
+gates, merges, cleanup. Audience: the maintainer and the AI
 agents assisting them — the development-side twin of
 [release.md](release.md). The underlying model (why `main` is the only
 long-lived branch, branch protection, squash-only policy) lives in
@@ -26,9 +26,9 @@ today; the skill-per-step mapping lives in AGENTS.md "Workflow".
   maintainer's own Tier 0/1 changes — never for agent work. When in
   doubt, take the PR path; it costs minutes, the bypass costs trust
   in the gate.
-- **Propose-and-approve** (the same rule as release.md D11): commit,
+- **Propose-and-approve** (the same rule as release.md): commit,
   push, PR, merge and cleanup happen only on an explicit approval, or
-  when the instruction covers them up front ("implement PT-43
+  when the instruction covers them up front ("implement the change
   end-to-end" pre-authorizes the whole runbook). Approval points are
   marked **[P]** below.
 - **The PR title is the changelog entry.** The squash-merge commit is
@@ -53,7 +53,7 @@ proceeds. Steps run in order.
 | 3 | Implement | `openspec-apply-change` per the change's tasks. Conventions per AGENTS.md: kebab/snake case, pure logic modules, tests ship with the change, no forbidden patterns. | agent |
 | 4 | Verify per tier | T1 `test:related` + `test:rust:related` · T2 `test:fast` + `check:clean` · T3 + `test:e2e:viewer` (+ `test:e2e:landing` if the landing screen changed) · T4 full `test:e2e`. All green before committing. | agent |
 | 5 | Verify vs change + archive — **on the branch** | Manual verify (no verify skill installed): check the code against the change's specs + tasks; `openspec validate <change>`. Then `openspec-archive-change`: spec deltas merge into `openspec/specs/`, the change moves to `openspec/changes/archive/`. ADRs added/superseded + index updated in the same commit. **Before the PR — never after merge.** | agent |
-| 6 | **[P] — commit** | Conventional Commits, ticket in the subject (`feat(viewer): … (PT-26)`). The hooks run (pre-commit + commit-msg); never `--no-verify`. | agent after approval |
+| 6 | **[P] — commit** | Conventional Commits, ticket in the subject (`feat(viewer): … `). The hooks run (pre-commit + commit-msg); never `--no-verify`. | agent after approval |
 | 7 | **[P] — push + PR** | `git push -u origin <branch>` → `gh pr create` with the conventional title (= changelog entry) and a what/why body. | agent after approval |
 | 8 | CI gate | `gh pr checks <n> --watch` — "Fast tier" (required; includes the branch-commit lint) and "PR title" (advisory, green by rule) both pass. Red → fix forward on the branch and push again (the stale run auto-cancels). | agent |
 | 9 | **[P] — merge** | `gh pr merge <n> --squash --delete-branch` — or the maintainer merges from the UI and the agent picks up at step 10. | maintainer approves |

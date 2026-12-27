@@ -1,4 +1,4 @@
-// PT-35 step-10 finding (macOS, v1.0.0-rc.2): settings modal — Shortcuts and
+//  step-10 finding (macOS, v1.0.0-rc.2): settings modal — Shortcuts and
 // Updates panes render empty and close/Cancel/OK/Apply do nothing; Linux is
 // unaffected. Diagnostic loop: render the modal with the macOS platform tag
 // and the update-service state shapes the backend actually reports on macOS
@@ -159,7 +159,7 @@ function openModal(platform, updateState, shortcutsOverride, settingsOverride) {
   return { root, modal, onApply, onOk, onCancel };
 }
 
-describe("settings modal on macOS (PT-35 rc.2 finding)", () => {
+describe("settings modal on macOS (rc.2 finding)", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
   });
@@ -210,7 +210,7 @@ describe("settings modal on macOS (PT-35 rc.2 finding)", () => {
     }
   });
 
-  // The user's Mac carries pre-PT-38 saved settings: bindings in legacy
+  // The user's Mac carries pre-rework saved settings: bindings in legacy
   // ctrl-form (N1 — no migration). Exercise the macOS branch against them.
   it("renders with legacy ctrl-form saved shortcuts on macOS", () => {
     const defaults = DEFAULT_SETTINGS.shortcuts;
@@ -225,7 +225,7 @@ describe("settings modal on macOS (PT-35 rc.2 finding)", () => {
     expect(onCancel).toHaveBeenCalled();
   });
 
-  // DIAGNOSTIC (PT-35 step-10 finding): the user's exact saved settings
+  // DIAGNOSTIC (step-10 finding): the user's exact saved settings
   // (tmp/debug/settings_1.0.0-rc.2.json — renamed on the Mac = workaround).
   // Read from disk for the diagnostic run; the regression test that follows
   // the root cause will embed the minimal trigger.

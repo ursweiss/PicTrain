@@ -5,7 +5,7 @@ Performance-first, keyboard-driven. No editing.
 
 ## Stack
 
-- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.1"`), plugins: `tauri-plugin-dialog`, `tauri-plugin-opener` (external links, About tab — PT-22), `tauri-plugin-updater` + `tauri-plugin-process` (update delivery — PT-5/PT-54; ADR-00009), `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust, PT-23; ADR-00007)
+- **Backend**: Rust + Tauri v2 (pinned `tauri = "=2.13.1"`), plugins: `tauri-plugin-dialog`, `tauri-plugin-opener` (external links, About tab), `tauri-plugin-updater` + `tauri-plugin-process` (update delivery; ADR-00009), `serde`/`serde_json`, `dirs`, `image`, `heifer` (HEIC/HEIF decoding — pure Rust; ADR-00007)
 - **Frontend**: Vanilla JS (plain ES modules) + Vite 8 — **no framework, no TypeScript** (ADR-00001)
 - **Frontend tests**: vitest + jsdom + v8 coverage (`vitest run --coverage`)
 - **Backend tests**: cargo test (unit + integration); coverage via `cargo-llvm-cov` (installed, pinned — see below)
@@ -56,18 +56,18 @@ npm run disk                     # fast read-only size check vs the 25 GiB limit
 npm run clean:target             # full `cargo clean` — rare; preview + confirm first
 
 # Changelog (git-cliff — dev-only tool, see note below; regenerates
-# CHANGELOG.md from Conventional Commits, PT-29)
+# CHANGELOG.md from Conventional Commits)
 npm run changelog
 
-# Release tooling (PT-29 — full runbook: docs/release.md)
+# Release tooling (full runbook: docs/release.md)
 npm run check:versions               # four-file version consistency (also a pre-commit check)
 npm run release:version -- 1.0.0     # bump all version files (+ Cargo.lock sync)
 npm run release:changelog -- 1.0.0   # render the release-commit changelog
 
-# Dependency review (PT-29 — read-only report + sandboxed dry-run)
+# Dependency review (read-only report + sandboxed dry-run)
 npm run deps:check           # npm/cargo outdated + exact pins vs latest + cargo update --dry-run
                              # + advisory scans (cargo audit / npm audit) + npm signature
-                             # verification (PT-36)
+                             # verification
 npm run deps:dry-run         # apply ranged updates in a throwaway worktree, run the test tier, discard
 
 # GUI E2E tests (embedded WebDriver — hidden window by default, see "GUI testing" below)
@@ -80,15 +80,15 @@ npm run test:e2e:foreground  # visible window — for debugging
 #   Release: push a vX.Y.Z tag → draft GitHub Release with all bundles
 #            (create-release job serializes release creation — tauri-action#914)
 #            Every artifact carries a Sigstore build-provenance attestation
-#            (PT-16): gh attestation verify <file> -R ursweiss/PicTrain
-#            Release assets include CycloneDX SBOMs (Rust + npm, PT-36) —
+#            gh attestation verify <file> -R ursweiss/PicTrain
+#            Release assets include CycloneDX SBOMs (Rust + npm) —
 #            also attested subjects; scan them when an advisory lands
-#            Full release process/runbook: docs/release.md (PT-29)
+#            Full release process/runbook: docs/release.md
 #   Dev:     Actions tab → "Dev build" (release/debug) → workflow artifacts
 #   CI:      push to main + every PR → Fast tier (ci.yml): versions, fmt,
 #            commit lints, test:fast, check:clean; PR titles linted
 #            pre-merge (pr-title.yml) — model + conventions:
-#            docs/workflow.md (PT-30)
+#            docs/workflow.md
 #   Nightly: disabled (commented-out cron in dev-build.yml)
 #   Actions are SHA-pinned; Dependabot (.github/dependabot.yml) keeps pins current
 ```
@@ -105,12 +105,12 @@ npm run test:e2e:foreground  # visible window — for debugging
 > `git-cliff` is the same opt-in pattern (pinned, `--locked`):
 > `cargo install git-cliff --version 2.14.2 --locked`. Dev-only — not needed
 > to build or run the app. It generates `CHANGELOG.md` from Conventional
-> Commits per `cliff.toml` (PT-29); `npm run changelog` runs it
+> Commits per `cliff.toml`; `npm run changelog` runs it
 > (`git cliff --output CHANGELOG.md`).
 
 > `cargo-audit` follows the same opt-in pattern (pinned, `--locked`):
 > `cargo install cargo-audit --version 0.23.0 --locked`. Dev-only — used by
-> `npm run deps:check` (PT-36) to scan the committed `Cargo.lock` against
+> `npm run deps:check` to scan the committed `Cargo.lock` against
 > the RUSTSEC advisory DB (vulnerabilities **and** malicious-code removals).
 > Not needed to build or run the app.
 
@@ -202,28 +202,28 @@ PicTrain/
 ├── LICENSE                    # Apache-2.0 (official, unmodified text)
 ├── CONTRIBUTING.md            # contribution terms + ground rules
 ├── package.json / vite.config.js / index.html
-├── commitlint.config.js       # conventional-commit rules (PT-29)
-├── cliff.toml / CHANGELOG.md  # git-cliff changelog generation (PT-29)
+├── commitlint.config.js       # conventional-commit rules
+├── cliff.toml / CHANGELOG.md # git-cliff changelog generation
 ├── docs/                      # architecture, settings, shortcuts, testing, performance,
-│                              # distribution, style-guide.md (UI style reference, PT-39),
-│                              # development.md (agent runbook, PT-43),
-│                              # workflow.md (model/policy, PT-30), release.md (PT-29),
+│                              # distribution, style-guide.md (UI style reference),
+│                              # development.md (agent runbook),
+│                              # workflow.md (model/policy), release.md,
 │                              # known-issues.md (platform limitations + revisit
-│                              # tracking, PT-52), adr/ (architecture decision
+│                              # tracking), adr/ (architecture decision
 │                              # records — index: docs/adr/README.md)
 ├── src/                       # frontend (Vanilla JS + Vite, no framework)
 │   ├── main.js                # bootstrap: theme, drag & drop, keyboard, CLI args
 │   ├── state.js               # pure image-list/index state (wrap-around)
 │   ├── settings.js            # defaults + merge + theme/highlight application
 │   ├── shortcuts.js           # keybinding engine (multiple keys per command)
-│   ├── locale.js              # OS locale tag for date/time formatting (PT-40)
+│   ├── locale.js              # OS locale tag for date/time formatting
 │   ├── slideshow.js           # slideshow engine (interval, order, repeat, timer)
 │   ├── viewer.js              # image load (full-size), fit/zoom, fullscreen, arrows, counter,
-│   │                          # hold-last-frame swaps + neighbor prefetch + delayed spinner (PT-26)
+│   │                          # hold-last-frame swaps + neighbor prefetch + delayed spinner
 │   ├── icons.js               # single source of truth for SVG icons (?raw imports)
 │   ├── assets/icons/*.svg     # SVG icon files (one per icon)
 │   ├── thumbnails.js          # visible-range strip; fill loop after settle (bounded chunks, nearest-first)
-│   ├── components/expand-dialog.js  # PT-14 ask dialog: open the whole folder?
+│   ├── components/expand-dialog.js  # Ask dialog: open the whole folder?
 │   ├── components/landing.js  # landing screen markup + wiring
 │   ├── components/overlay.js  # activity bar + chrome visibility (idle timer)
 │   ├── components/settings-modal.js  # tabbed settings window
@@ -244,19 +244,18 @@ PicTrain/
 │       ├── slideshow.rs       # slideshow rules (interval, order, repeat) (pure)
 │       ├── thumb_worker.rs    # bounded generation pool (auto-sized) + LRU
 │       ├── thumbnails.rs      # thumbnail gen + atomic disk cache (pure)
-│       ├── heic.rs            # HEIC family (PT-23): heifer hooks + decode helpers (pure)
-│       ├── full_images.rs     # full-size HEIC transcode cache (pure; PT-23)
+│       ├── heic.rs            # HEIC family: heifer hooks + decode helpers (pure)
+│       ├── full_images.rs     # full-size HEIC transcode cache (pure)
 │       ├── cache_policy.rs    # cache sweeps/clearing + folder stats (pure)
-│       ├── desktop_integration.rs # user-level .desktop entry for the AppImage (Linux; PT-7)
+│       ├── desktop_integration.rs # user-level .desktop entry for the AppImage (Linux)
 │       ├── single_instance.rs   # second-launch hand-off over a $XDG_RUNTIME_DIR
 │       │                        # unix socket: single-instance semantics +
-│       │                        # "open a folder in a new window" (Linux;
-│       │                        # PT-51, re-scoped by PT-52)
+│       │                        # "open a folder in a new window" (Linux)
 │       ├── window_state.rs    # window size/position persistence (pure)
-│       ├── power.rs           # slideshow sleep/lock/screensaver inhibition (PT-33):
+│       ├── power.rs           # slideshow sleep/lock/screensaver inhibition:
 │       │                      # pure hold/release state machine + per-platform
 │       │                      # D-Bus / Win32 / IOKit implementations
-│       ├── system_locale.rs   # OS region locale tag (Unix env / Win32 user locale; PT-40)
+│       ├── system_locale.rs   # OS region locale tag (Unix env / Win32 user locale)
 │       ├── large_profile.rs   # 1k+ image profiling test (cfg(test) only)
 │       └── commands/          # thin Tauri commands (images, settings, cache, thumbnails, full-images, power, locale)
 ├── scripts/                   # check-clean.mjs (clippy -D warnings + vite scan)
@@ -279,7 +278,7 @@ full-image-transcode/sleep-inhibition commands via `#[tauri::command]` + `tauri:
 `image_list` / `settings` / `slideshow` / `thumbnails` / `thumb_worker` /
 `cache_policy` / `heic` / `full_images` / `window_state` / `system_locale` (Rust) and `state` / `settings` / `shortcuts` /
 `slideshow` / `viewer` / `thumbnails` / `landing` / `overlay` (JS) modules and is
-unit-tested without a webview (`power.rs` — PT-33 — splits the same way: pure
+unit-tested without a webview (`power.rs` — splits the same way: pure
 state machine + thin cfg-gated platform I/O). Heavy commands are `async`: cache cleanup runs
 its blocking work via `tauri::async_runtime::spawn_blocking`, and thumbnail
 generation queues onto the bounded `thumb_worker` pool (~half the available logical CPUs, capped at 4; bounded LRU over
@@ -333,7 +332,7 @@ external driver binary and no display access.
   opens a real window that steals focus — only use it when you need to.
 - Test images are generated at test time into `tests/e2e/.fixtures/photos/`
   by `tests/e2e/fixtures/generate.mjs` (pure Node for the PNGs). The HEIC
-  fixture is an exception (PT-23): pure Node cannot synthesize HEIC, so
+  fixture is an exception: pure Node cannot synthesize HEIC, so
   `tests/e2e/fixtures/heic/photo4.heic` is a committed binary (629 B,
   generated with heifer's encoder) that the generator copies on every run.
 - Two configs launch the app twice (once per scenario):
@@ -401,7 +400,7 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
 
 ## Commit messages
 
-**Conventional Commits** (PT-29; ADR-00005), enforced by the `commit-msg` hook
+**Conventional Commits** (ADR-00005), enforced by the `commit-msg` hook
 (`.githooks/commit-msg` → commitlint; rules in `commitlint.config.js`):
 
 ```
@@ -416,16 +415,16 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
   `build`, `ci`, `chore`, `revert`. **Scope** = module name (`viewer`,
   `thumbnails`, `settings`, `heic`, `ci`, `deps`, `release`, …) —
   optional but preferred.
-- **PT ticket in the subject** when there is one:
-  `feat(viewer): hold-last-frame swaps + prefetch (PT-26)`.
+- **Tuff task handle in the subject** when there is one:
+  `feat(viewer): hold-last-frame swaps + prefetch (PIC-1)`.
 - **Breaking changes**: `BREAKING CHANGE:` footer (or `type!:` marker) —
   these drive the changelog and the SemVer major bump.
 - **Release commits**: `chore(release): vX.Y.Z`; dependency updates:
-  `chore(deps): …` (PT-29 release process).
+  `chore(deps): …` (release process).
 - Git-generated messages (merge/revert/semver-only) are skipped
   automatically (commitlint default ignores).
 - The changelog and release notes are generated from these messages
-  (git-cliff, PT-29) — a free-form message never reaches them.
+  (git-cliff) — a free-form message never reaches them.
 - Bypass exists (`git commit --no-verify`) but is discouraged; the CI
   version guards are the mechanical backstop.
 
@@ -438,7 +437,7 @@ never on glyph codepoints (ADR-00006). **Never render an icon as a font
 glyph** (the pre-commit hook blocks the migrated glyphs: ▶ ⏸ ❚ ⚙ ‹ › ⛶ ☀ ☾ ◐
 and their entities); plain text stays plain text — only icons are SVGs.
 Full convention — file format, size slots, brand/art exceptions —
-**[docs/style-guide.md](docs/style-guide.md)** (PT-39).
+**[docs/style-guide.md](docs/style-guide.md)**.
 
 ## Pre-commit hygiene
 
@@ -464,7 +463,7 @@ does not run the tests — formatting/hygiene only; the testing tiers below
 still apply.
 
 A second hook, `.githooks/commit-msg`, validates every commit **message**
-against Conventional Commits (PT-29) — see the *Commit messages* section.
+against Conventional Commits — see the *Commit messages* section.
 
 ## Clean build
 
@@ -487,13 +486,13 @@ see "GUI testing" for the (unfixable-for-now) E2E WARN lines.
 
 ## Dependency updates
 
-The report is automatic, the change never is (PT-29 D7; ADR-00002):
+The report is automatic, the change never is (ADR-00002):
 
 - `npm run deps:check` — read-only report: `npm outdated`, `cargo outdated`
   (dev-only, pinned install), every exact `=`-pinned crate and the pinned dev
   tools vs their latest published versions, plus a `cargo update --dry-run`
-  preview of what a lockfile-only update would do within the ranges. Since
-  PT-36 it also scans **security advisories** (`cargo audit --file` against
+  preview of what a lockfile-only update would do within the ranges. Since the
+  advisory-scan addition it also scans **security advisories** (`cargo audit --file` against
   the committed lockfile — RUSTSEC, including malicious-code removals;
   `npm audit` — GHSA) and verifies **npm registry signatures/provenance**
   (`npm audit signatures` — invalid signatures are findings; missing
@@ -510,11 +509,11 @@ The report is automatic, the change never is (PT-29 D7; ADR-00002):
   dedicated instruction and re-validation (e.g. heifer fixture + corpus tests).
 - Dependabot stays `github-actions`-only (SHA-pin updates); it never touches
   cargo/npm dependencies. **Dependabot *alerts* are enabled** (repo
-  settings, 2026-12-20, PT-36): continuous notification when a locked
+  settings, 2026-12-20): continuous notification when a locked
   dependency gets a GHSA/RUSTSEC advisory (RustSec advisories are imported
   into the GitHub Advisory DB). Security-fix **auto-PRs stay OFF** — the
   no-automatic-updates policy governs.
-- Dependency review is a required pre-release step (PT-29 release runbook).
+- Dependency review is a required pre-release step (release runbook).
 
 ## Testing tiers
 
@@ -549,13 +548,13 @@ Rules of thumb:
 ## Workflow
 
 `main` is the only long-lived branch — releasable at any time,
-releases stay tag-driven (PT-29 runbook). **Planning is an OpenSpec
+releases stay tag-driven (runbook). **Planning is an OpenSpec
 change**: `openspec/specs/` records how the system behaves today, and
 every non-trivial change is proposed, reviewed, implemented, verified and
 archived through OpenSpec. The retired `plans/` flow is history — its
 files stay local, untouched. Full runbook with approval points, failure
-paths and cleanup: **docs/development.md** (PT-43); model + policy:
-**docs/workflow.md** (PT-30).
+paths and cleanup: **docs/development.md**; model + policy:
+**docs/workflow.md**.
 
 Use the OpenSpec skill that matches the step — never re-derive the
 workflow by hand (the Skills section lists what each skill does):
@@ -615,17 +614,17 @@ approval points and failure paths live in docs/development.md):
 
 Commit / push / PR / merge / cleanup are approval points: propose and
 wait, unless the instruction pre-authorizes the runbook (the same
-propose-and-approve rule as the release process, PT-29 D11).
+propose-and-approve rule as the release process).
 
 ## Forbidden patterns
 
 - No React/Svelte/Vue/Angular or any JS framework; no TypeScript (ADR-00001).
-- No new Tauri plugins without plan approval (ADR-00009). Approved production set: dialog, opener (capability-scoped to the GitHub / Ko-fi hosts the About tab links to), updater + process (update delivery — PT-54). `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds.
+- No new Tauri plugins without plan approval (ADR-00009). Approved production set: dialog, opener (capability-scoped to the GitHub / Ko-fi hosts the About tab links to), updater + process (update delivery). `tauri-plugin-wdio-webdriver` is a test-only plugin, gated by the `wdio` cargo feature and never in release builds.
 - No `unwrap()`/`expect()` in command paths — return `Result` instead.
 - Git writes (commit / tag / push / publish) happen only on explicit
   user approval or instruction (ADR-00010) — in the release path the
-  agent executes the docs/release.md runbook as approved proposals
-  (PT-29 D11). Never add or change remotes; never force-push;
+  agent executes the docs/release.md runbook as approved proposals.
+  Never add or change remotes; never force-push;
   deletions need a dedicated approval.
 - `plans/` is **retired** — planning is an OpenSpec change (committed,
   travels with the branch). Existing plan docs stay local as history;

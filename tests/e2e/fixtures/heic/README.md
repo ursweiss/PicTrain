@@ -1,6 +1,6 @@
 # E2E HEIC fixtures
 
-Committed HEIC binaries for the viewer E2E spec (PT-23). Pure Node cannot
+Committed HEIC binaries for the viewer E2E spec. Pure Node cannot
 synthesize HEIC (the PNG fixtures are generated at test time by
 `generate.mjs`), and an encoder CLI in CI would be a new dependency for a few
 hundred bytes — so these tiny files are committed and copied into

@@ -2,7 +2,7 @@
 //
 // The app is launched with the generated fixture folder (see wdio.conf.js)
 // as a CLI argument, so it opens the viewer with 3 tiny PNG images and one
-// HEIC image (PT-23 — transcoded by the backend before display).
+// HEIC image (transcoded by the backend before display).
 // Assertions use browser.execute() for JS evaluation where the DOM isn't
 // directly assertable.
 //
@@ -97,7 +97,7 @@ describe("PicTrain viewer (E2E)", () => {
     expect(await counter.getText()).toBe("3 / 4");
   });
 
-  it("loads a HEIC image through the backend transcode (PT-23)", async () => {
+  it("loads a HEIC image through the backend transcode ", async () => {
     // Navigate from photo3.png (3 / 4) to photo4.heic — the last fixture.
     // The webview never renders the .heic itself: the frontend asks the
     // backend for a transcoded JPEG viewing copy and renders that through
@@ -154,10 +154,10 @@ describe("PicTrain viewer (E2E)", () => {
     expect(width).toMatch(/px$/);
   });
 
-  it("caps the rendered image at the 8192px layer boundary (PT-12)", async () => {
+  it("caps the rendered image at the 8192px layer boundary ", async () => {
     // The fixture is 2000x1500, so the 8192px layer cap (8192/2000 = 4.096 →
     // 410% rendered) binds below the 1600% hard cap. Clicking far past the
-    // cap must land exactly on the boundary — never above it (PT-12: larger
+    // cap must land exactly on the boundary — never above it (larger
     // layers mis-paint and distort the image).
     await browser.execute(() => {
       const btn = document.querySelector(".viewer-zoom-in");
@@ -377,7 +377,7 @@ describe("PicTrain viewer (E2E)", () => {
   });
 
   it("renders the folder expand-mode radios in the settings modal (render-only)", async () => {
-    // PT-14 (D5): render-only assertion — opening the modal and cancelling
+    // : render-only assertion — opening the modal and cancelling
     // never persists the user's real settings. Everything runs through one
     // browser.execute each (the per-command 5s focus stall would outlast
     // the app's timers otherwise).
@@ -398,7 +398,7 @@ describe("PicTrain viewer (E2E)", () => {
         open: true,
         values: radios.map((r) => r.value),
         checkedValue: checked ? checked.value : null,
-        // The old recursive checkbox is gone — merged into the setting (D4).
+        // The old recursive checkbox is gone — merged into the setting.
         hasRecursiveCheckbox: Boolean(modal.querySelector(".settings-recursive")),
       };
     });
@@ -420,9 +420,9 @@ describe("PicTrain viewer (E2E)", () => {
   });
 
   it("renders the Updates tab and no update badge (render-only)", async () => {
-    // PT-5: the modal carries the Updates tab; the E2E binary is a build-tree
+    // The modal carries the Updates tab; the E2E binary is a build-tree
     // release (not a real installation), so the detection marks it
-    // package-managed — the pane shows the managed note (D4), no badge.
+    // package-managed — the pane shows the managed note, no badge.
     await browser.execute(() => {
       document.querySelector(".viewer-settings")?.click();
     });
@@ -446,7 +446,7 @@ describe("PicTrain viewer (E2E)", () => {
     expect(state.open).toBe(true);
     expect(state.hasUpdatesTab).toBe(true);
     expect(state.updatesAfterShortcuts).toBe(true);
-    // Build-tree binary → the package-manager note (D4: note only).
+    // Build-tree binary → the package-manager note only.
     expect(state.paneText).toContain("package manager");
     expect(state.badgeOnSettingsBtn).toBe(false);
 

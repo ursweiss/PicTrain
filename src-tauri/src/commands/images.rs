@@ -44,8 +44,8 @@ fn grant_asset_scope(
 }
 
 /// Reads the expand-mode setting so folder scans respect it. Folder opens are
-/// recursive only in `always-recursive` mode (PT-14 merged the former
-/// `recursive` boolean into `expandMode`). Falls back to `false`
+/// recursive only in `always-recursive` mode (the former
+/// `recursive` boolean was merged into `expandMode`). Falls back to `false`
 /// (non-recursive) when the settings cannot be read.
 fn folder_recursive() -> bool {
     let Some(data_dir) = dirs::data_dir() else {
@@ -86,7 +86,7 @@ pub async fn open_images(
     .map_err(|e| format!("open_images task failed: {e}"))?
 }
 
-/// Expands a single image file to the folder containing it (PT-14): returns
+/// Expands a single image file to the folder containing it: returns
 /// the folder's supported images (naturally sorted) plus the index of the
 /// opened image, so the frontend can select it.
 ///
@@ -144,7 +144,7 @@ pub async fn scan_folder(app: tauri::AppHandle, path: String) -> Result<Vec<Imag
 /// argument order is kept.
 ///
 /// Only the main window gets these: extra windows from the single-instance
-/// hand-off (PT-51) receive their paths through the `file-opened` event and
+/// hand-off receive their paths through the `file-opened` event and
 /// must not re-open the first launch's argv.
 #[tauri::command]
 pub fn get_startup_paths(

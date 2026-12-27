@@ -1,8 +1,8 @@
-// Update service (PT-5): scheduling and state machine around the Tauri
+// Update service: scheduling and state machine around the Tauri
 // updater plugin. The plugin does the heavy lifting (manifest check,
 // minisign verification, download, install); this module owns *when* a
 // check runs, *what state* the UI shows, and the platform-specific relaunch.
-// Since PT-54 the check also runs per release channel: the pre-release
+// Since the channel rework, the check also runs per release channel: the pre-release
 // channel discovers the newest published release (RC or final) via the
 // GitHub releases API and checks that release's own update manifest through
 // the `update_check_channel` command — the plugin's install path is
@@ -13,7 +13,7 @@
 // takes every side effect as an injectable function, so tests never touch
 // the webview or the network. The UI (Updates tab, General banner,
 // settings-icon badge — Phase 4) subscribes to state changes and renders
-// from `state`. Per plan decision D5 the signal is indicator-only — nothing
+// from `state`. The signal is indicator-only — nothing
 // here ever shows a popup or overlay on its own, and per D8 nothing
 // downloads before `install()` is called.
 
@@ -58,7 +58,7 @@ export function classifyUpdateError(message) {
   if (!m) return "unknown";
   // The plugin's missing-feed signal (404 / non-success status / empty body).
   if (/Could not fetch a valid release JSON/i.test(m)) return "noFeed";
-  // PT-54: GitHub releases API rate limit during pre-release-channel
+  // GitHub releases API rate limit during pre-release-channel
   // discovery (the message may carry the reset time).
   if (/rate limit/i.test(m)) return "rateLimit";
   // Signature verification (install path) — tamper or corruption.
@@ -93,7 +93,7 @@ export function checkDue({ interval, lastCheckAt, now = Date.now() } = {}) {
   return now - lastCheckAt >= ms;
 }
 
-/** Default installation-info source: the backend detection command (PT-5). */
+/** Default installation-info source: the backend detection command. */
 async function defaultInstallationInfo() {
   return invoke("update_installation_info");
 }
@@ -102,7 +102,7 @@ function errorMessage(err) {
   return String(err?.message ?? err);
 }
 
-// --- Release channels (PT-54) -------------------------------------------------
+// --- Release channels -------------------------------------------------
 
 /** The settings value of the pre-release channel (src/settings.js
  *  `UPDATE_CHANNELS`). Anything else normalizes to stable — the same
@@ -121,9 +121,9 @@ const RELEASES_API_URL = "https://api.github.com/repos/ursweiss/PicTrain/release
 
 /**
  * Picks the tag of the newest published release that carries an update
- * manifest (`latest.json`) — the pre-release channel's feed (PT-54). Pure:
- * given the releases API response array. Rules (plan PT-54): drop drafts
- * and releases without a manifest asset (D6 — an RC published without its
+ * manifest (`latest.json`) — the pre-release channel's feed. Pure:
+ * given the releases API response array. Rules (plan): drop drafts
+ * and releases without a manifest asset (an RC published without its
  * manifest would 404; the previous release with one is strictly more
  * useful); sort by publish date (creation date as fallback); newest wins.
  * Finals count like anything else — when the newest release is final, that
@@ -180,7 +180,7 @@ async function defaultLatestTag() {
   return tag;
 }
 
-/** The default check: the PT-54 channel command, wrapped in the plugin's
+/** The default check: the channel command, wrapped in the plugin's
  *  exported `Update` class so `install()` stays on the plugin path (download
  *  + minisign verification + platform installer, unchanged). The command
  *  validates the channel/tag and returns the plugin's own metadata shape. */
@@ -202,10 +202,10 @@ async function defaultCheckImpl({ channel, tag }) {
  *   not persist, so the next tick/startup retries without hammering a dead
  *   endpoint.
  * - `checkImpl`: `({ channel, tag }) => Update|null` (default: the
- *   `update_check_channel` command, PT-54, wrapped in the plugin's `Update`
+ *   `update_check_channel` command, wrapped in the plugin's `Update`
  *   class). `tag` is null unless the channel is the pre-release one.
  * - `latestTagImpl`: `() => tag` (default: the GitHub releases API
- *   discovery, PT-54) — only called for the pre-release channel.
+ *   discovery) — only called for the pre-release channel.
  * - `relaunchImpl`: the plugin-process `relaunch()` (default).
  * - `installationInfoImpl`: `() => { kind, supportsInPlaceUpdate,
  *   requiresAdminPrompt }` (default: the backend command).
@@ -245,7 +245,7 @@ export function createUpdateService({
      *  "config" or "unknown" — the UI picks the friendly headline per kind;
      *  the raw message stays available in `error` (details toggle). */
     errorKind: null,
-    /** The release channel the last check ran on (PT-54: "stable" or
+    /** The release channel the last check ran on ("stable" or
      *  "preRelease") — the UI labels an offered update from it. */
     channel: "stable",
   };
@@ -253,7 +253,7 @@ export function createUpdateService({
   // `state` so the state stays plain serializable data for the UI.
   let currentUpdate = null;
   let started = false;
-  // PT-54: bumped by every checkNow — a check that completes after a newer
+  // Bumped by every checkNow — a check that completes after a newer
   // one started (e.g. a channel switch) discards its result instead of
   // overwriting the newer state.
   let checkGeneration = 0;
@@ -322,7 +322,7 @@ export function createUpdateService({
 
   /**
    * Runs a check on the given channel — the shared body of `checkNow` and
-   * `channelChanged` (PT-54). Persists the timestamp only on success.
+   * `channelChanged`. Persists the timestamp only on success.
    */
   async function runCheck(channel) {
     const busy = [
@@ -334,7 +334,7 @@ export function createUpdateService({
     const generation = ++checkGeneration;
     setState({ phase: UPDATE_PHASES.Checking, error: null, channel });
     try {
-      // PT-54: the pre-release channel discovers its feed first — the tag of
+      // The pre-release channel discovers its feed first — the tag of
       // the newest published release (RC or final) that carries a manifest.
       let tag = null;
       if (channel === PRE_RELEASE_CHANNEL) {
@@ -379,7 +379,7 @@ export function createUpdateService({
 
   /**
    * Checks for updates now — the manual "Check for updates" button, or a due
-   * scheduled check. Runs on the configured release channel (PT-54): the
+   * scheduled check. Runs on the configured release channel: the
    * pre-release channel discovers its feed (the newest published release's
    * tag) before checking. Persists the timestamp only on success.
    */
@@ -388,8 +388,8 @@ export function createUpdateService({
   }
 
   /**
-   * Downloads and installs the available update (D8: only this call ever
-   * downloads). The macOS acknowledgment gate (D2) is enforced here — the UI
+   * Downloads and installs the available update (only this call ever
+   * downloads). The macOS acknowledgment gate is enforced here — the UI
    * also disables the button, but a UI bug must not bypass the warning.
    * Windows needs no relaunch call: the installer restarts the app itself
    * (and the plugin exits the process when it launches the installer).
@@ -439,7 +439,7 @@ export function createUpdateService({
   }
 
   /**
-   * PT-54 D2: the release channel selection changed in the Updates tab.
+   * The release channel selection changed in the Updates tab.
    * Re-checks immediately on the new channel — the offered update belongs to
    * the previous channel and is discarded. The channel comes from the caller:
    * the setting is not persisted at this point (the modal's edit is local

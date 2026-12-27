@@ -1,4 +1,4 @@
-//! Thin wrapper for the system-locale command (PT-40). The environment read
+//! Thin wrapper for the system-locale command. The environment read
 //! and the POSIX → BCP-47 parsing live in `crate::system_locale`; this file
 //! only owns the Tauri surface.
 

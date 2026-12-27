@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // release-changelog — render the changelog as it must look at the
-// release commit (PT-29, D4/D5).
+// release commit.
 //
 // Usage: npm run release:changelog -- X.Y.Z[-rc.N]
 //
@@ -66,4 +66,4 @@ if (out.status !== 0) {
 }
 
 console.log(`release:changelog: CHANGELOG.md updated for v${target}`);
-console.log("Next (PT-29 runbook): review, then the P3 proposal (commit + tag + push).");
+console.log("Next (runbook): review, then the P3 proposal (commit + tag + push).");

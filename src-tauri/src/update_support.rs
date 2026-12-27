@@ -1,4 +1,4 @@
-//! Installation-type detection for in-app updates (PT-5).
+//! Installation-type detection for in-app updates.
 //!
 //! Before offering an update the frontend needs to know what the running
 //! PicTrain actually is: an AppImage replaces itself silently, a deb/rpm
@@ -29,7 +29,7 @@ pub enum InstallationKind {
     /// restarts the app itself.
     Windows,
     /// macOS app bundle. The swap itself is signature-verified and
-    /// failure-safe, but the builds are unsigned (PT-16): after an update
+    /// failure-safe, but the builds are unsigned: after an update
     /// macOS may require a one-time manual approval in System Settings →
     /// Privacy & Security before the app starts again.
     MacosUnsigned,

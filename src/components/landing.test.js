@@ -127,7 +127,7 @@ describe("renderLanding", () => {
     expect(full).toContain("Exit fullscreen");
   });
 
-  it("names the primary modifier in the button tooltips per platform (PT-38)", () => {
+  it("names the primary modifier in the button tooltips per platform ", () => {
     // Default (no platform): the non-macOS naming — Ctrl.
     const plain = landingMarkup();
     expect(plain).toContain("Settings (Ctrl+,)");
@@ -167,7 +167,7 @@ describe("renderLanding", () => {
     expect(btn.getAttribute("aria-label")).toBe("Toggle fullscreen");
   });
 
-  it("setUpdateBadge toggles the update-available red dot (PT-5)", () => {
+  it("setUpdateBadge toggles the update-available red dot ", () => {
     document.body.innerHTML = '<div id="app"></div>';
     const root = document.getElementById("app");
     const landing = renderLanding(root, {});

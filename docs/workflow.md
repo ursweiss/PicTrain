@@ -97,7 +97,7 @@ Minutes are free (public repo).
 
 ## Releases
 
-Unchanged — the PT-29 runbook in [release.md](release.md): version
+Unchanged — the runbook in [release.md](release.md): version
 proposal, RC cycle, tag → draft release → gated publish. Release
 commits (`chore(release): vX.Y.Z`) land directly on `main`; there
 are no release branches.

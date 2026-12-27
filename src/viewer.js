@@ -6,7 +6,7 @@
 // the window when the image is larger than it. Slideshow mode always shows
 // images fitted — zoom and pan are inert there.
 //
-// Navigation never blanks the stage (PT-26): the outgoing image element is
+// Navigation never blanks the stage: the outgoing image element is
 // moved out of the wrapper and kept visible — the "hold" — until the incoming
 // image is loaded *and* paint-ready (the reveal is decode-gated: the load
 // event can fire before WebKit has the bitmap rendered, so the hold drops
@@ -28,7 +28,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { themeIcon, themeButtonLabel } from "./settings.js";
 import { icon } from "./icons.js";
-// PT-38: modifier-key naming in the button tooltips (Cmd on macOS, Ctrl else).
+// Modifier-key naming in the button tooltips (Cmd on macOS, Ctrl else).
 import { primaryModifierName } from "./platform.js";
 
 export const MIN_ZOOM = 0.1;
@@ -40,20 +40,20 @@ export const MAX_ZOOM_PERCENT = 16;
 
 // Safety boundary: WebKitGTK mis-paints image layers whose device-pixel size
 // exceeds ~8192px per axis (the image comes out anisotropically squashed —
-// PT-12). The rendered scale is additionally capped so no axis of the rendered
+// ). The rendered scale is additionally capped so no axis of the rendered
 // image ever crosses this layer size, at any device pixel ratio.
 export const MAX_RENDERED_LAYER_PX = 8192;
 
-// PT-26: the loading spinner only appears when an image takes longer than
+// The loading spinner only appears when an image takes longer than
 // this to load — a blink-fast swap never shows it. One spinner element, one
 // timer; every terminal path (settle, failure, unload, supersede, destroy)
 // clears both, so the spinner can never get stuck.
 export const SPINNER_DELAY_MS = 400;
 
-// PT-26: the prefetch pool is bounded — the immediate neighbors (next + prev).
+// The prefetch pool is bounded — the immediate neighbors (next + prev).
 const MAX_PREFETCH_ENTRIES = 2;
 
-// PT-26 follow-up: the decode-gated reveal safety valve — if decode() never
+// The decode-gated reveal safety valve — if decode() never
 // resolves (pathological), reveal anyway after this long, so the stage can
 // never wedge with a stuck spinner and a permanently held image.
 const DECODE_FALLBACK_MS = 3000;
@@ -212,14 +212,14 @@ export async function toggleFullscreen() {
  * - `onError`: called with the image path when the image fails to load.
  * - `toUrl`: converts a file path into a webview URL (default: convertFileSrc).
  *   May return a Promise (e.g. the HEIC transcode resolver in `main.js`,
- *   PT-23) or `null` on failure — a null/rejected resolution surfaces through
+ *   ) or `null` on failure — a null/rejected resolution surfaces through
  *   `onError`, like a failed image load.
  * The full-size image is always loaded (there is no backend preview pipeline) —
  * fit mode and zoomed-in mode render the same source. The original dimensions
  * are read off the loaded image itself; WebKit applies EXIF orientation.
  * - `onToggleTheme`: called when the theme quick-cycle button is clicked.
  * - `theme`: the theme shown on the quick-cycle button (default "system").
- * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ * - `platform`: the OS family ("macos" | "linux" | "windows") — the
  *   button tooltips name the primary modifier accordingly (Cmd on macOS,
  *   Ctrl elsewhere). Omit for the non-macOS naming.
  * - `fullscreen`: whether the window is currently in fullscreen (default
@@ -229,7 +229,7 @@ export async function toggleFullscreen() {
  *   slideshow mode ("simple", "fade" or "slide" — anything else falls back to
  *   "simple"). Transitions only animate in slideshow mode; browsing navigation
  *   swaps without animation. In both modes the outgoing image stays on screen
- *   until the incoming one has loaded (PT-26 hold-last-frame), so navigation
+ *   until the incoming one has loaded (hold-last-frame), so navigation
  *   never blanks the stage.
  * - `transitionDurationMs`: the transition duration in milliseconds (default
  *   500). The transition is excluded from the slideshow interval — the engine
@@ -239,7 +239,7 @@ export async function toggleFullscreen() {
  *   always on the stage center. Ignored while in slideshow mode — slideshow
  *   always shows images fitted, so zoom and pan are inert there.
  * - `getNeighborPaths`: called with the settled item after each successful
- *   load; returns the paths to prefetch (the immediate neighbors). PT-26: the
+ *   load; returns the paths to prefetch (the immediate neighbors). The
  *   viewer resolves them through `toUrl` (warming the HEIC transcode cache)
  *   and loads them into a small pool — navigating to a pooled image promotes
  *   it directly, with no fetch wait. Prefetch only runs when the viewer has
@@ -250,7 +250,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   if (!root) throw new Error("Missing viewer root element");
 
   const converter = toUrl ?? defaultToUrl;
-  // PT-38: the primary-modifier name for the button tooltips (Cmd on macOS,
+  // The primary-modifier name for the button tooltips (Cmd on macOS,
   // Ctrl elsewhere) — resolved once per viewer instance.
   const mod = primaryModifierName(platform);
 
@@ -290,7 +290,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
 
   const stage = root.querySelector(".viewer-stage");
   const wrap = root.querySelector(".viewer-image-wrap");
-  // The wrapper image element churns across swaps (PT-26 hold-last-frame):
+  // The wrapper image element churns across swaps (hold-last-frame):
   // the displayed element moves out to the hold role and a fresh element
   // takes the slot — hence `let`.
   let img = root.querySelector(".viewer-image");
@@ -327,7 +327,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   let transitionDurationMs =
     Number.isFinite(initialTransitionDurationMs) && initialTransitionDurationMs >= 0 ? initialTransitionDurationMs : 500;
 
-  // PT-26 — hold-last-frame swap state:
+  // Hold-last-frame swap state:
   // `pending` is the in-flight item change (null when settled); `holdEl` is
   // the outgoing image element, moved out of the wrapper and kept visible
   // until the incoming image has loaded — navigation never blanks the stage.
@@ -339,7 +339,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // A decode-gated reveal is in flight: the load settled, but the swap is not
   // on screen yet (the hold still covers the stage). isBusy() counts this too,
   // so held-key repeats cannot slip through the window and supersede the
-  // reveal before it runs (PT-26).
+  // reveal before it runs.
   let revealPending = false;
   let currentItem = null; // the settled item (drives the neighbor prefetch)
   let currentItemPath = null; // the path of the current item (item-change checks, prefetch dedupe)
@@ -347,11 +347,11 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // direction-aware prefetch depth (look 2 ahead while holding a direction).
   let lastDirection = null;
 
-  // PT-26 — the loading spinner: one element, one timer (see SPINNER_DELAY_MS).
+  // The loading spinner: one element, one timer (see SPINNER_DELAY_MS).
   const spinnerEl = root.querySelector(".viewer-loading");
   let spinnerTimer = null;
 
-  // PT-26 — neighbor prefetch pool: path → { el, complete, adopted } (bounded
+  // Neighbor prefetch pool: path → { el, complete, adopted } (bounded
   // FIFO). The elements live in the offscreen preload container.
   const preloadBox = root.querySelector(".viewer-preload");
   const pool = new Map();
@@ -400,7 +400,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
    * (hard 1600% + the 8192-device-px layer boundary) converted through the
    * current fit into a zoom multiplier. Every zoom path clamps against this,
    * so the rendered image can never cross the layer boundary WebKitGTK
-   * mis-paints (PT-12).
+   * mis-paints.
    */
   function currentMaxZoom() {
     const rect = stage.getBoundingClientRect();
@@ -449,7 +449,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     }
     const fit = effectiveFitScale(rect.width, rect.height, natural.width, natural.height);
     // Re-clamp after window/DPR changes could push the current zoom past the
-    // layer boundary (PT-12): a larger window (higher fit) or a move to a
+    // layer boundary: a larger window (higher fit) or a move to a
     // HiDPI display shrinks the cap, and the zoom must follow it down.
     const maxZoom = maxZoomFor(fit, natural.width, natural.height, currentDpr());
     if (zoom > maxZoom) zoom = maxZoom;
@@ -470,7 +470,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     updateZoomPercent();
   }
 
-  // --- Swap machinery (PT-26 hold-last-frame) --------------------------------
+  // --- Swap machinery (hold-last-frame) --------------------------------
 
   // Creates an image element for the wrapper slot. The load/error handlers
   // are bound to the element: when it later leaves the wrapper slot (it
@@ -511,13 +511,13 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
 
   function onImageError() {
     // The image failed — the held image (if any) stays on screen: a failed
-    // load never blanks the stage and never breaks navigation (PT-26).
+    // load never blanks the stage and never breaks navigation.
     failFullUrlLoad();
   }
 
   // The incoming image has loaded (or was promoted from the prefetch pool):
   // reveal it, release the hold, stop the spinner and warm the neighbors.
-  // The reveal is decode-gated (PT-26 follow-up): the load event can fire
+  // The reveal is decode-gated: the load event can fire
   // before WebKit has the bitmap paint-ready — revealing the wrapper and
   // dropping the hold in that moment exposes an unpainted (black) frame.
   // decode() resolves when the image is ready for the renderer, so the hold
@@ -590,7 +590,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   }
 
   // Moves the currently displayed image out of the wrapper — it becomes the
-  // hold that covers the stage while the incoming image loads (PT-26). The
+  // hold that covers the stage while the incoming image loads. The
   // element itself is reused: it is already loaded, so there is no refetch
   // and no blank frame (unlike a fresh clone of the old URL). A fresh image
   // element takes the wrapper slot for the incoming target.
@@ -605,7 +605,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       holdEl.classList.remove("viewer-image");
       holdEl.classList.add("viewer-image-exit");
       // The outgoing element must not keep any entry state from a swap that
-      // never completed (PT-8: stale transition state must never leak).
+      // never completed (stale transition state must never leak).
       holdEl.classList.remove("is-entering");
       holdEl.style.removeProperty("--slide-enter");
       holdEl.style.removeProperty("--enter-opacity");
@@ -627,7 +627,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     if (holdEl) {
       // A hold already covers the stage (a previous swap still in flight, or
       // a failed load): keep displaying it; snap a mid-exit hold back to
-      // fully visible and drop its stale exit state (PT-8).
+      // fully visible and drop its stale exit state.
       holdEl.classList.remove("is-leaving");
       holdEl.style.removeProperty("--slide-exit");
       holdEl.style.removeProperty("--exit-opacity");
@@ -642,7 +642,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // Applies the incoming element's swap state: the snapped entry state for an
   // animated slideshow swap (revealed on load), or a clean slate for
   // browsing/simple swaps. Running on the target element at item-change time
-  // keeps stale transition state impossible (PT-8).
+  // keeps stale transition state impossible.
   function applySwapState(el, { animate, direction }) {
     el.classList.remove("is-entering");
     el.style.removeProperty("--slide-enter");
@@ -660,7 +660,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   }
 
   // Surfaces a failed full-size load (a null/rejected `toUrl` resolution or a
-  // broken image — PT-23/PT-26). Whatever is on screen stays: a failed load
+  // broken image). Whatever is on screen stays: a failed load
   // never blanks the stage and never breaks navigation.
   function failFullUrlLoad() {
     pending = null;
@@ -683,7 +683,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     if (onError) onError(img.alt || "image");
   }
 
-  // --- Loading spinner (PT-26) ------------------------------------------------
+  // --- Loading spinner ------------------------------------------------
 
   function startSpinnerTimer() {
     stopSpinnerTimer();
@@ -707,7 +707,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     spinnerEl.setAttribute("aria-hidden", "true");
   }
 
-  // --- Neighbor prefetch (PT-26) ----------------------------------------------
+  // --- Neighbor prefetch ----------------------------------------------
 
   // True while a swap is replacing a displayed image — zoom/pan are frozen
   // then (they would act on the dying image and be reset anyway). A first
@@ -820,7 +820,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
       render();
       return zoom;
     }
-    // PT-26: frozen while a swap is replacing a displayed image — the zoom
+    // Frozen while a swap is replacing a displayed image — the zoom
     // would act on the dying image and be reset when the new one lands.
     if (swapPending()) return zoom;
     const next = clampZoom(z, currentMaxZoom());
@@ -967,10 +967,10 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
 
     // Always load the full-size image (no backend preview pipeline). A sync
     // converter prepares the target right away; an async one (the HEIC
-    // transcode resolver, PT-23) resolves in the background — guarded by the
+    // transcode resolver) resolves in the background — guarded by the
     // generation so a slow resolution of an older item can never clobber the
     // current one. Until the target is ready and loaded the outgoing image
-    // keeps displaying — the stage never blanks (PT-26). A null/rejected
+    // keeps displaying — the stage never blanks. A null/rejected
     // resolution surfaces through onError.
     const resolved = converter(item.path);
     if (resolved && typeof resolved.then === "function") {
@@ -1094,7 +1094,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     themeBtn.setAttribute("title", label);
   }
 
-  // Toggles the update-available red dot on the settings button (PT-5). The
+  // Toggles the update-available red dot on the settings button. The
   // dot is a CSS state class on the button — the SVG icon itself is never
   // modified (icon rules).
   function setUpdateBadge(on) {
@@ -1132,7 +1132,7 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
   // clamped by render(), so the edge constraint always holds; inert while in
   // slideshow mode (images are fitted there). Returns the clamped pan.
   function panBy(dx, dy) {
-    // PT-26: also frozen while a swap is replacing a displayed image.
+    // Also frozen while a swap is replacing a displayed image.
     if (isSlideshow || swapPending() || !natural.width || !natural.height) return { x: panX, y: panY };
     const ddx = Number(dx);
     const ddy = Number(dy);
@@ -1256,8 +1256,8 @@ export function createViewer(root, { onPrev, onNext, onError, onWheel, onSetting
     /**
      * True while a swap is in flight — either a load/resolve is pending, or
      * the load settled and the decode-gated reveal is still waiting (the
-     * swap is not on screen yet; the hold still covers the stage). PT-26:
-     * the held-key throttle (main.js, "load" mode) drops repeat events while
+     * swap is not on screen yet; the hold still covers the stage).
+     * The held-key throttle (main.js, "load" mode) drops repeat events while
      * this is true, so navigation advances at the rate images load — repeats
      * must not slip through the decode window and supersede the reveal.
      */

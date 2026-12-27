@@ -1,7 +1,7 @@
 /* PicTrain — app shell, landing screen and viewer.
    Themes: [data-theme="light"] / [data-theme="dark"] on <html> (set by
    applyTheme in src/settings.js). "system" resolves via JS to light/dark.
-   Style reference: docs/style-guide.md (PT-39) — tokens, scales, patterns. */
+   Style reference: docs/style-guide.md — tokens, scales, patterns. */
 
 :root {
   --highlight: #d97706;
@@ -12,11 +12,11 @@
   --border: #2a2f38;
   --control-bg: #1d222b;
   --shadow: rgba(0, 0, 0, 0.5);
-  /* Theme-invariant accents (docs/style-guide.md, PT-39) */
+  /* Theme-invariant accents (docs/style-guide.md) */
   --on-accent: #ffffff;
   --danger: #dc2626;
   --backdrop: rgba(8, 10, 14, 0.55);
-  /* Radius scale (docs/style-guide.md, PT-39) */
+  /* Radius scale (docs/style-guide.md) */
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 10px;
@@ -371,7 +371,7 @@ html[data-theme="light"] .landing-icon .landing-hero-light {
   cursor: none;
 }
 
-/* The held outgoing image (PT-26): the element that was displaying, moved
+/* The held outgoing image: the element that was displaying, moved
    out of the wrapper for the duration of a swap — it covers the stage while
    the incoming image loads (no blank frame), and in animated slideshow mode
    it fades/slides out for the transition duration. Position and size are
@@ -399,7 +399,7 @@ html[data-theme="light"] .landing-icon .landing-hero-light {
   transition: none;
 }
 
-/* PT-26 — prefetched neighbor images: loaded offscreen, ready for instant
+/* Prefetched neighbor images: loaded offscreen, ready for instant
    promotion when the user navigates to one (the asset protocol is not
    webview-cacheable, so a preloaded element is the only way a prefetch can
    make a swap instant). */
@@ -418,7 +418,7 @@ html[data-theme="light"] .landing-icon .landing-hero-light {
   display: block;
 }
 
-/* PT-26 — the loading spinner: one element, centered over the stage. Only
+/* The loading spinner: one element, centered over the stage. Only
    shown when an image takes longer than SPINNER_DELAY_MS to load — a
    blink-fast swap never shows it. */
 .viewer-loading {
@@ -664,7 +664,7 @@ html[data-theme="light"] .landing-icon .landing-hero-light {
   cursor: pointer;
   /* Selection must change instantly — a fading border/ring lingers on the
      previous thumb while the strip scrolls to the new center and reads like a
-     stale highlight next to the real one (PT-18). Hover keeps its lift
+     stale highlight next to the real one. Hover keeps its lift
      animation; border colors snap. */
   transition: transform 0.15s ease;
 }
@@ -1107,7 +1107,7 @@ html[data-theme="light"] .landing-icon .landing-hero-light {
   display: none;
 }
 
-/* About tab (PT-22) — display-only pane: brand logo, name + version, project
+/* About tab — display-only pane: brand logo, name + version, project
    links, license. The logo reuses the landing hero art; exactly one theme
    variant shows per theme (same rule as .landing-icon above). */
 .settings-about {
@@ -1208,7 +1208,7 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
   text-decoration: underline;
 }
 
-/* Every field group is a subtle bordered card (PT-31): the hairline border
+/* Every field group is a subtle bordered card: the hairline border
    makes the group boundary explicit — where a settings block starts and what
    belongs together — without filling the pane (border-only keeps the app's
    flat control language; controls inside stay visible in both themes). */
@@ -1254,7 +1254,7 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
   color: var(--muted);
 }
 
-/* Section heading inside a pane (PT-31) — the Viewer tab groups its fields
+/* Section heading inside a pane — the Viewer tab groups its fields
    under Mouse / Zoom & pan / Navigation / Overlay. Sentence case at full
    contrast (the field legends inside the cards stay uppercase muted), with
    extra space above so a section title sits clearly apart from the card
@@ -1581,7 +1581,7 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
 /* In-pane action buttons (Clear cache, Reset all to defaults) — styled like
    the standard controls (input fields / selects): same border, radius,
    background and font metrics, so the pane reads as one consistent family
-   (PT-41). The compact Record/Reset row buttons and the highlight-colored
+  . The compact Record/Reset row buttons and the highlight-colored
    update buttons are intentional exceptions. The button classes used to be
    unstyled orphans here — Clear cache fell back to the UA default button
    (platform-bright, platform-narrow) and Reset all to defaults used the
@@ -1739,7 +1739,7 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
   filter: brightness(1.12);
 }
 
-/* Update-available badge (PT-5) — a small red dot on the settings button.
+/* Update-available badge — a small red dot on the settings button.
    A CSS state class on the existing SVG button — never a glyph or a second
    icon (icon rules). */
 .viewer-settings.has-update,
@@ -1759,8 +1759,8 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
   background: var(--danger);
 }
 
-/* General-tab update banner (PT-5) — shown only while an in-place update is
-   available; indicator-only per plan D5. */
+/* General-tab update banner — shown only while an in-place update is
+   available; indicator-only by design. */
 .settings-update-banner {
   display: flex;
   align-items: center;
@@ -1799,7 +1799,7 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
   cursor: not-allowed;
 }
 
-/* Updates pane (PT-5) — the status/action content lives inside the standard
+/* Updates pane — the status/action content lives inside the standard
    `.settings-field` boxes (legend overlapping the border, like every other
    setting); the box's own 0.45rem flex gap sets the rhythm, so these carry
    no extra margins. */
@@ -1812,7 +1812,7 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
   color: var(--danger);
 }
 
-/* Error details toggle (PT-5) — the raw error stays one click away. */
+/* Error details toggle — the raw error stays one click away. */
 .settings-update-details {
   margin: 0;
 }
@@ -1909,7 +1909,7 @@ html[data-theme="light"] .settings-about-logo .landing-hero-light {
 }
 
 /* ------------------------------------------------------------------ */
-/* Expand dialog (PT-14)                                               */
+/* Expand dialog                                                */
 /* ------------------------------------------------------------------ */
 /* One-shot "ask" confirmation when a single image could open its whole
    folder. Same visual pattern as the settings confirm dialogs, but a

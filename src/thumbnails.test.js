@@ -42,7 +42,7 @@ describe("visibleWindow", () => {
 });
 
 describe("scrollToIndex", () => {
-  // Centered-with-clamp (PT-18): the target is absolute — the current scroll
+  // Centered-with-clamp: the target is absolute — the current scroll
   // position never influences the result. raw = index*w + w/2 - viewport/2,
   // clamped to [0, total*w - viewport].
   it("centers the index in the viewport", () => {
@@ -102,7 +102,7 @@ describe("createThumbnailStrip", () => {
   let root;
 
   beforeEach(() => {
-    // The epoch counter is session-wide by design (PT-13) — reset it so each
+    // The epoch counter is session-wide by design — reset it so each
     // test starts from a deterministic epoch.
     __resetSessionEpoch();
     document.body.innerHTML = '<div id="app"></div>';
@@ -164,7 +164,7 @@ describe("createThumbnailStrip", () => {
   });
 
   // jsdom has no real layout (clientWidth is always 0) — stub the viewport so
-  // the centering math (PT-18) runs against a realistic width.
+  // the centering math runs against a realistic width.
   function stubViewport(el, width) {
     Object.defineProperty(el, "clientWidth", { value: width, configurable: true });
   }
@@ -705,7 +705,7 @@ describe("createThumbnailStrip", () => {
     strip.destroy();
   });
 
-  it("continues the epoch across strips — a new strip is never below the backend watermark (PT-13)", async () => {
+  it("continues the epoch across strips — a new strip is never below the backend watermark ", async () => {
     // The backend's epoch watermark is process-wide and never decreases: any job
     // whose epoch is below it is dropped as stale at pop time. A NEW strip must
     // therefore CONTINUE the epoch from the previous strip — restarting at 1

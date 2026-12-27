@@ -1,6 +1,6 @@
 # PicTrain CI — fast-tier verification on every push to main and PR.
 # Linux-only: the Rust logic is platform-independent, so one cheap
-# runner suffices (PT-8 §8 / PT-30). E2E stays out of CI entirely —
+# runner suffices. E2E stays out of CI entirely —
 # it needs a live desktop session (AGENTS.md "GUI testing"); Tier 3/4
 # E2E remains a local obligation before phase gates.
 #
@@ -21,7 +21,7 @@ on:
 permissions: {}
 
 # A newer push to the same ref supersedes an in-flight run (saves time
-# on rapid-fire agent commits; PT-8 §8 polish item).
+# on rapid-fire agent commits polish item).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

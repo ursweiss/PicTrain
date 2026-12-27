@@ -1,12 +1,12 @@
-# PicTrain manual dev builds (PT-8 §4.4).
+# PicTrain manual dev builds.
 # workflow_dispatch → full 3-OS matrix, bundles uploaded as workflow
 # artifacts (downloadable from the run page) — no release is created.
-# The nightly cron below is DISABLED on purpose (PT-8 D6): uncomment it
+# The nightly cron below is DISABLED on purpose: uncomment it
 # to build main daily at 03:30 UTC (release profile, artifacts only).
 # Cost note: enabling nightly adds two macOS jobs/day at the ~10x minute
-# multiplier (PT-8 §4.8).
+# multiplier.
 #
-# Hardening notes (PT-8 §4.7): deny-all permissions + minimal job grants,
+# Hardening notes: deny-all permissions + minimal job grants,
 # SHA-pinned actions, no ${{ }} inside any run: block.
 name: Dev build
 
@@ -15,10 +15,10 @@ on:
     inputs:
       profile:
         description: Build profile
-        type: choice # constrained values — no free text (PT-8 §4.7)
+        type: choice # constrained values — no free text
         options: [release, debug]
         default: release
-  # --- Nightly build (DISABLED — PT-8 D6). Uncomment to enable:
+  # --- Nightly build (DISABLED). Uncomment to enable:
   # --- builds main daily at 03:30 UTC, release profile, artifacts only,
   # --- no release. `inputs` is empty on schedule events → release profile.
   # schedule:
@@ -30,7 +30,7 @@ jobs:
   build:
     name: Build ${{ matrix.label }}
     permissions:
-      contents: read # checkout. D11: `actions: write` was removed —
+      contents: read # checkout. `actions: write` was removed —
       # artifact uploads authenticate via the runner's internal
       # ACTIONS_RUNTIME_TOKEN, not the GITHUB_TOKEN `actions` scope
       # (actions/upload-artifact#197; tauri-action's build-only mode on
@@ -84,7 +84,7 @@ jobs:
       # The args expression combines the matrix target args with the
       # profile flag — it collapses to known literals only, never raw
       # input. NOTE: tauri-action does NOT detect pacman bundles — the
-      # supplementary upload step below is load-bearing (PT-8 §3.3).
+      # supplementary upload step below is load-bearing.
       # Phase 2 finding (run 50184671707): this input originally carried
       # only the profile expression — matrix.args was dropped, so both
       # macOS jobs built the host arm64 binary instead of the cross

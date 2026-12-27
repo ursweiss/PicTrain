@@ -1,9 +1,9 @@
 //! Tauri commands: thin wrappers around the pure logic in `image_list`,
-//! `settings`, `thumbnails`, `full_images` (HEIC transcodes, PT-23),
-//! `cache_policy`, `power` (slideshow sleep inhibition, PT-33),
-//! `update_support` (installation-type detection for in-app updates, PT-5),
-//! `system_locale` (OS locale tag for date/time formatting, PT-40) and
-//! `platform` (OS family for modifier-key naming, PT-38).
+//! `settings`, `thumbnails`, `full_images` (HEIC transcodes),
+//! `cache_policy`, `power` (slideshow sleep inhibition),
+//! `update_support` (installation-type detection for in-app updates),
+//! `system_locale` (OS locale tag for date/time formatting) and
+//! `platform` (OS family for modifier-key naming).
 //!
 //! Heavy commands are `async`: cache cleanup runs its blocking work via
 //! `tauri::async_runtime::spawn_blocking`, and thumbnail generation queues onto

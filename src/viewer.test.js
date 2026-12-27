@@ -144,7 +144,7 @@ describe("createViewer", () => {
     expect(root.querySelector(".viewer-fit")).toBeNull(); // the fit button is gone — percent toggles instead
     expect(root.querySelector(".viewer-btn.viewer-slideshow")).toBeNull();
     expect(root.querySelector(".viewer-btn.viewer-fullscreen")).toBeTruthy();
-    // PT-26: the preload container and the single loading spinner element.
+    // The preload container and the single loading spinner element.
     expect(root.querySelector(".viewer-preload")).toBeTruthy();
     const loading = root.querySelector(".viewer-loading");
     expect(loading).toBeTruthy();
@@ -176,7 +176,7 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
-  // --- async toUrl resolution (HEIC transcode, PT-23) ---------------------
+  // --- async toUrl resolution (HEIC transcode) ---------------------
 
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -353,7 +353,7 @@ describe("createViewer", () => {
 
     viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 2, direction: "next" });
     const exit = root.querySelector(".viewer-image-exit");
-    // PT-26 element churn: the incoming image is a fresh wrapper element —
+    //  element churn: the incoming image is a fresh wrapper element —
     // the outgoing one moved out to the hold role (its stubbed width carries
     // over and decides the slide distance).
     const incoming = root.querySelector(".viewer-image");
@@ -389,7 +389,7 @@ describe("createViewer", () => {
       { index: 1, total: 2, direction: "prev" },
     );
     const exit = root.querySelector(".viewer-image-exit");
-    // PT-26 element churn: the incoming image is a fresh wrapper element.
+    //  element churn: the incoming image is a fresh wrapper element.
     const incoming = root.querySelector(".viewer-image");
     // Entry side (prev): the new image enters from the left.
     expect(incoming.style.getPropertyValue("--slide-enter")).toBe("-840px");
@@ -412,7 +412,7 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
-  // PT-8 regression: a slide swap leaves --slide-enter / --enter-opacity on
+  //  regression: a slide swap leaves --slide-enter / --enter-opacity on
   // the img — switching slide → fade mid-slideshow must not keep the stale
   // slide entry state (the new image used to still slide in at full opacity).
   it("slide → fade mid-slideshow drops the stale slide entry state", () => {
@@ -425,7 +425,7 @@ describe("createViewer", () => {
     viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
     root.querySelector(".viewer-image").dispatchEvent(new Event("load"));
     viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3, direction: "next" });
-    // PT-26 element churn: the incoming image is a fresh wrapper element —
+    //  element churn: the incoming image is a fresh wrapper element —
     // stub its rendered width like the initial one (the hold element of the
     // next swap carries it into the slide-distance math).
     const imgB = root.querySelector(".viewer-image");
@@ -453,7 +453,7 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
-  // The full switch matrix (PT-8): every from → to pair must apply the
+  // The full switch matrix: every from → to pair must apply the
   // target mode's entry state on the next swap — no state may leak from the
   // previous mode.
   const SWITCH_PAIRS = [];
@@ -473,7 +473,7 @@ describe("createViewer", () => {
     viewer.setItem({ path: "/photos/a.jpg", name: "a.jpg" }, { index: 0, total: 3 });
     root.querySelector(".viewer-image").dispatchEvent(new Event("load"));
     viewer.setItem({ path: "/photos/b.jpg", name: "b.jpg" }, { index: 1, total: 3, direction: "next" });
-    // PT-26 element churn: the incoming image is a fresh wrapper element —
+    //  element churn: the incoming image is a fresh wrapper element —
     // stub its rendered width like the initial one (the hold element of the
     // next swap carries it into the slide-distance math).
     const imgB = root.querySelector(".viewer-image");
@@ -490,7 +490,7 @@ describe("createViewer", () => {
       expect(img.style.getPropertyValue("--slide-enter")).toBe("");
       expect(img.style.getPropertyValue("--enter-opacity")).toBe("");
       expect(img.style.getPropertyValue("--transition-duration")).toBe("");
-      // PT-26: the outgoing image is held (plain — no exit animation) until
+      // The outgoing image is held (plain — no exit animation) until
       // the incoming image loads.
       expect(exit).toBeTruthy();
       expect(exit.classList.contains("is-leaving")).toBe(false);
@@ -551,7 +551,7 @@ describe("createViewer", () => {
     }
   });
 
-  // PT-26: a failed load never blanks the stage — the held image stays up,
+  // A failed load never blanks the stage — the held image stays up,
   // the error is surfaced, and the viewer stays fully usable.
   it("keeps the held image on error and stays usable", () => {
     const onError = vi.fn();
@@ -603,7 +603,7 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
-  it("setUpdateBadge toggles the update-available red dot (PT-5)", () => {
+  it("setUpdateBadge toggles the update-available red dot ", () => {
     const viewer = createViewer(root, { toUrl: (p) => `test://${p}` });
     const btn = root.querySelector(".viewer-settings");
     expect(btn.classList.contains("has-update")).toBe(false);
@@ -647,7 +647,7 @@ describe("createViewer", () => {
     viewer.destroy();
   });
 
-  it("names the primary modifier in the button tooltips per platform (PT-38)", () => {
+  it("names the primary modifier in the button tooltips per platform ", () => {
     // Default (no platform): the non-macOS naming — Ctrl.
     const plain = createViewer(root, { toUrl: (p) => `test://${p}` });
     expect(root.querySelector(".viewer-home").title).toBe("Unload images (Ctrl+Backspace)");
@@ -1120,7 +1120,7 @@ describe("zoom with a small image (never upscaled)", () => {
   });
 });
 
-describe("zoom caps — 1600% hard cap and the 8192px layer boundary (PT-12)", () => {
+describe("zoom caps — 1600% hard cap and the 8192px layer boundary ", () => {
   let root;
 
   beforeEach(() => {
@@ -1481,9 +1481,9 @@ describe("keyboard pan + slideshow gating (viewer wiring)", () => {
   });
 });
 
-// PT-26: hold-last-frame navigation, the delayed loading spinner, the zoom/pan
+// Hold-last-frame navigation, the delayed loading spinner, the zoom/pan
 // freeze during a swap, and the bounded neighbor prefetch pool.
-describe("hold-last-frame, spinner and prefetch (PT-26)", () => {
+describe("hold-last-frame, spinner and prefetch ", () => {
   let root;
 
   beforeEach(() => {
@@ -1963,7 +1963,7 @@ describe("hold-last-frame, spinner and prefetch (PT-26)", () => {
     viewer.destroy();
   });
 
-  // --- Decode-gated reveal (PT-26 follow-up) ----------------------------------
+  // --- Decode-gated reveal ----------------------------------
 
   // jsdom has no decode() — the viewer falls back to the immediate reveal.
   // The real webview gates it: stub decode() to control when the reveal runs.
@@ -2036,7 +2036,7 @@ describe("hold-last-frame, spinner and prefetch (PT-26)", () => {
     expect(viewer.isBusy()).toBe(false); // destroy clears the pending state
   });
 
-  // PT-26 regression: the decode-gated reveal window must count as busy —
+  //  regression: the decode-gated reveal window must count as busy —
   // otherwise held-key repeats slip through it, supersede the pending reveal
   // (generation guard) and the stage freezes on the hold while navigation
   // races ahead invisibly ("show every image" mode).

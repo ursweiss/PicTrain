@@ -14,7 +14,7 @@
 
 import { COMMANDS, normalizeBinding, formatBindingForDisplay, findConflicts, bindingFromEvent, defaultBindingsFor } from "../shortcuts.js";
 import { icon } from "../icons.js";
-// PT-38: platform-aware modifier naming — Cmd on macOS, Ctrl elsewhere; the
+// Platform-aware modifier naming — Cmd on macOS, Ctrl elsewhere; the
 // wheel-modifier options include Cmd only on macOS.
 import { isMacOS, primaryModifierName } from "../platform.js";
 import { SLIDESHOW_TRANSITIONS, TRANSITION_DURATION_MIN, TRANSITION_DURATION_MAX, HIDE_OVERLAY_AFTER_SECONDS_MIN, HIDE_OVERLAY_AFTER_SECONDS_MAX, DEFAULT_SETTINGS, ZOOM_ANCHOR_MODES, MOUSE_WHEEL_MODIFIERS, PAN_STEP_MIN, PAN_STEP_MAX, FOLDER_EXPAND_MODES, UPDATE_CHECK_INTERVALS, UPDATE_CHANNELS, ageToDisplay, sizeToDisplay, ageFromDisplay, sizeFromDisplay } from "../settings.js";
@@ -37,7 +37,7 @@ const TABS = [
   { id: "about", label: "About" },
 ];
 
-// --- About tab (PT-22) ------------------------------------------------------
+// --- About tab ------------------------------------------------------
 // Display-only pane: logo, name + version, project links and the license.
 // The links open in the default browser through the opener plugin — the
 // webview itself never navigates (see the click wiring in renderSettingsModal).
@@ -61,7 +61,7 @@ export function aboutMarkup() {
     <a class="settings-about-license" href="${ABOUT_LICENSE_URL}" data-link="license" rel="noopener noreferrer">Licensed under Apache-2.0</a>`;
 }
 
-// --- Updates tab (PT-5) ------------------------------------------------------
+// --- Updates tab ------------------------------------------------------
 
 /** Human-readable installation-type labels for the Updates pane — the backend
  *  detection command's `kind` values (src-tauri/src/update_support.rs). */
@@ -82,7 +82,7 @@ export const UPDATE_RELEASES_URL = `${ABOUT_REPO_URL}/releases`;
 
 /**
  * Whether the Update action is allowed for the current state. macOS installs
- * are gated behind the D2 acknowledgment (the update service enforces it too
+ * are gated behind the acknowledgment (the update service enforces it too
  * — this is the UI mirror). Returns `{ canInstall, gated }`; `gated` explains
  * a disabled button.
  */
@@ -97,13 +97,13 @@ export function updateActionState(update, settings) {
 }
 
 /** Formats the last-check timestamp (epoch ms) for the status line. `locale`
- *  is the OS locale tag (PT-40) so the date follows the system region format;
+ * is the OS locale tag so the date follows the system region format;
  *  omitted, it falls back to the webview default as before. */
 export function formatLastCheck(epochMs, locale) {
   const n = Number(epochMs);
   if (!Number.isFinite(n) || n <= 0) return "never";
   // null/undefined → the webview default: macOS answers no locale tag on
-  // purpose (system_locale.rs — WebKit follows AppleLocale, PT-40), and
+  // purpose (system_locale.rs — WebKit follows AppleLocale), and
   // toLocaleString(null) would throw. A tag the engine rejects degrades to
   // the same default instead of taking the pane down with it.
   const tag = typeof locale === "string" && locale !== "" ? locale : undefined;
@@ -116,9 +116,9 @@ export function formatLastCheck(epochMs, locale) {
 
 /**
  * The General-tab update banner (pure, testable): empty string unless an
- * in-place update is available. D5 — indicator only, inside settings;
- * unsupported installs get their note in the Updates pane instead. PT-54 D4:
- * an update offered by the pre-release channel is labelled as such.
+ * in-place update is available — indicator only, inside settings;
+ * unsupported installs get their note in the Updates pane instead.
+ * An update offered by the pre-release channel is labelled as such.
  */
 export function updateBannerMarkup(update, settings) {
   if (!update || update.phase !== "available" || !update.supportsInPlaceUpdate) return "";
@@ -136,16 +136,16 @@ export function updateBannerMarkup(update, settings) {
  * The Updates pane markup for a state (pure, testable). `settings` is the
  * modal's local copy (interval radios + the macOS ack mirror), `update` the
  * update-service state (or null when unavailable), `locale` the OS locale tag
- * for date formatting (PT-40; omitted → webview default).
+ * for date formatting (omitted → webview default).
  *
- * Unsupported installations (D4) get a note only — no interval, no check
+ * Unsupported installations get a note only — no interval, no check
  * button, no update button. Everything else renders the full pane.
  */
 export function updatesPaneMarkup(settings, update, locale) {
   const kindLabel = update?.kind ? (UPDATE_KIND_LABELS[update.kind] ?? update.kind) : "—";
   const installedLine = `<p class="settings-idle-hint">Installed as: ${kindLabel}</p>`;
 
-  // Note-only layouts (D4 + not-loaded-yet) — same standard fieldset box as
+  // Note-only layouts (not-loaded-yet) — same standard fieldset box as
   // every other setting, so the pane looks consistent in every state.
   if (!update) {
     return `
@@ -359,10 +359,10 @@ export function formatCacheInfoLine(label, info) {
 }
 
 /** Display labels for the cache-policy folders — markup legends, validation
- *  messages and info lines all derive from this map (PT-23 added `full`). */
+ *  messages and info lines all derive from this map (added `full`). */
 const CACHE_FOLDER_LABELS = { thumbnails: "Thumbnails", full: "Full images" };
 
-/** One-line descriptions under the folder legends (PT-31) — the
+/** One-line descriptions under the folder legends — the
  *  self-explanatory "Thumbnails" carries none; `full` needs the HEIC context. */
 const CACHE_FOLDER_DESCRIPTIONS = { thumbnails: "", full: "Full-resolution HEIC viewing copies." };
 
@@ -473,7 +473,7 @@ function modalMarkup(state, platform) {
   const hideAfter = Number.isFinite(Number(s.hideOverlayAfterSeconds)) ? Math.max(HIDE_OVERLAY_AFTER_SECONDS_MIN, Math.min(Math.floor(Number(s.hideOverlayAfterSeconds)), HIDE_OVERLAY_AFTER_SECONDS_MAX)) : DEFAULT_SETTINGS.hideOverlayAfterSeconds;
   const cacheMode = ["limited", "onExit", "neverCache"].includes(s.cachePolicy?.mode) ? s.cachePolicy.mode : "limited";
   const cacheFolder = (key) => s.cachePolicy?.[key] ?? { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 };
-  // PT-38: the wheel-modifier options — macOS offers Cmd (meta) and Ctrl as
+  // The wheel-modifier options — macOS offers Cmd (meta) and Ctrl as
   // distinct keys; elsewhere Ctrl/Shift/Alt as before. Cmd is listed first.
   const wheelModifierRadios = [
     ...(mac ? [{ value: "meta", label: "Cmd" }] : []),
@@ -655,7 +655,7 @@ function modalMarkup(state, platform) {
         </section>
         <section class="settings-pane" data-pane="updates" role="tabpanel" hidden>
           <!-- Rendered by renderUpdatesPane from the live update-service
-               state (PT-5) — see the pure updatesPaneMarkup helper. -->
+               state — see the pure updatesPaneMarkup helper. -->
         </section>
         <section class="settings-pane settings-about" data-pane="about" role="tabpanel" hidden>
           ${aboutMarkup()}
@@ -711,7 +711,7 @@ function modalMarkup(state, platform) {
 }
 
 /**
- * Builds the shortcuts pane rows for every command. `platform` (PT-38) names
+ * Builds the shortcuts pane rows for every command. `platform` names
  * the modifiers in the chips — Cmd on macOS, Ctrl/Super elsewhere.
  */
 function shortcutsMarkup(state, platform) {
@@ -747,7 +747,7 @@ function shortcutsMarkup(state, platform) {
  * - `onOpenExternal(url)`: called when an About-tab link is clicked — the
  *   host opens it in the default browser (opener plugin); the webview never
  *   navigates.
- * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ * - `platform`: the OS family ("macos" | "linux" | "windows") — the
  *   modifier naming in the Viewer/Shortcuts panes, the wheel-modifier options
  *   (Cmd offered on macOS only) and the shortcut recording follow it. Omit
  *   for the non-macOS behavior.
@@ -757,7 +757,7 @@ function shortcutsMarkup(state, platform) {
 export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, onCancel, fetchCacheInfo, onClearCache, onOpenExternal, getSystemLocale, updater, platform } = {}) {
   if (!root) throw new Error("Missing settings modal root element");
   const options = { fetchCacheInfo, onClearCache, onOpenExternal, getSystemLocale };
-  // Update-service bridge (PT-5): { getState, check, install, acknowledge }.
+  // Update-service bridge: { getState, check, install, acknowledge }.
   // Null in unit-test / non-Tauri contexts — the pane then shows its
   // "unavailable" note and the banner stays hidden.
   const getUpdateState =
@@ -875,7 +875,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     tab.addEventListener("click", () => setActiveTab(tab.dataset.tab));
   }
 
-  // --- Update service (PT-5) -------------------------------------------------
+  // --- Update service -------------------------------------------------
   // The General banner + Updates pane render from the live update-service
   // state; `refreshUpdates()` re-renders both when the state changes (main.js
   // calls it while the modal is open). The interval radio is a modal-local
@@ -896,7 +896,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function renderUpdatesPane() {
     if (!updatesPane) return;
-    // PT-40: the last-check line renders in the OS locale (null → webview
+    // The last-check line renders in the OS locale (null → webview
     // default), so the date follows the system region format.
     updatesPane.innerHTML = updatesPaneMarkup(state.settings, getUpdateState(), options.getSystemLocale?.());
     for (const radio of updatesPane.querySelectorAll('input[name="updateCheckInterval"]')) {
@@ -904,8 +904,8 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
         state.settings.updateCheckInterval = radio.value;
       });
     }
-    // PT-54: the channel is a modal-local edit — Apply/OK persists it like
-    // any other setting — but the re-check (D2) fires immediately on the
+    // The channel is a modal-local edit — Apply/OK persists it like
+    // any other setting — but the re-check fires immediately on the
     // selection, without waiting for the save. The channel is passed
     // explicitly: the settings the service reads are not updated until
     // Apply/OK.
@@ -1412,7 +1412,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   function renderShortcuts() {
     // Capture mode cannot survive a re-render — any rebuild (chip removal,
     // per-row reset, tab switch) ends it instead of leaving a stuck, invisible
-    // capture behind (PT-24).
+    // capture behind.
     if (capturing) capturing = null;
     shortcutsList.innerHTML = shortcutsMarkup(state, platform);
     renderConflicts();
@@ -1475,7 +1475,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
     const resetBtn = target.closest(".shortcut-reset");
     if (resetBtn) {
-      // Platform-aware defaults (PT-38): Cmd-form on macOS, Ctrl-form else.
+      // Platform-aware defaults: Cmd-form on macOS, Ctrl-form else.
       state.shortcuts[resetBtn.dataset.command] = defaultBindingsFor(resetBtn.dataset.command, platform);
       renderShortcuts();
       return;
@@ -1484,7 +1484,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function resetAllShortcuts() {
     for (const cmd of COMMANDS) {
-      // Platform-aware defaults (PT-38): Cmd-form on macOS, Ctrl-form else.
+      // Platform-aware defaults: Cmd-form on macOS, Ctrl-form else.
       state.shortcuts[cmd.id] = defaultBindingsFor(cmd.id, platform);
     }
     renderShortcuts();
@@ -1518,7 +1518,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
 
   function startCapture(commandId) {
     // Only one command can capture at a time — cancel any previous capture so
-    // its row returns to its normal chips and Record button (PT-24).
+    // its row returns to its normal chips and Record button.
     if (capturing) stopCapture(false);
     capturing = commandId;
     for (const row of shortcutsList.querySelectorAll(".shortcut-row")) {
@@ -1599,7 +1599,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
   }
   // Listened for on `document`, not on the modal root: on macOS (WKWebView)
   // clicking a button does not focus it — focus falls to <body>, so keys would
-  // never bubble through `root` and capture would accept nothing (PT-24). The
+  // never bubble through `root` and capture would accept nothing. The
   // listener is removed in destroy(); every key inside the modal (capture,
   // Escape) works regardless of where the focus currently is.
   document.addEventListener("keydown", handleKeydown);
@@ -1764,7 +1764,7 @@ export function renderSettingsModal(root, { settings, shortcuts, onApply, onOk, 
     getSettings,
     getShortcuts,
     setActiveTab,
-    /** Re-renders the update banner + Updates pane from the live state (PT-5). */
+    /** Re-renders the update banner + Updates pane from the live state. */
     refreshUpdates,
   };
 }

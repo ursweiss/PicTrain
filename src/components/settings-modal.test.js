@@ -83,7 +83,7 @@ describe("renderSettingsModal", () => {
     expect(root.querySelector('.settings-tab[data-tab="slideshow"]').classList.contains("active")).toBe(true);
   });
 
-  // --- PT-31: tab structure, Viewer split, field order ------------------------
+  // --- Tab structure, Viewer split, field order ------------------------
 
   it("orders the tabs: General, Viewer, Slideshow, File & Folder, Cache, Shortcuts, Updates, About", () => {
     const { root } = open();
@@ -173,7 +173,7 @@ describe("renderSettingsModal", () => {
     expect(kinds).toEqual(["interval", "order", "order", "repeat", "repeat", "transition", "duration"]);
   });
 
-  // --- PT-31: description audit ------------------------------------------------
+  // --- Description audit ------------------------------------------------
 
   it("hints the pan-step relationship under the small pan field", () => {
     const { root } = open();
@@ -186,7 +186,7 @@ describe("renderSettingsModal", () => {
     const field = root.querySelector('input[name="mouseWheelModifier"]').closest(".settings-field");
     expect(field.querySelector(".settings-label").textContent).toBe("Modifier key (wheel mode switch)");
     expect(field.textContent).toMatch(/hold the modifier while scrolling/i);
-    // The folded "Ctrl = primary (Cmd on macOS)" note is gone (PT-38) —
+    // The folded "Ctrl = primary (Cmd on macOS)" note is gone —
     // macOS offers Cmd as its own option instead.
     expect(field.textContent).not.toMatch(/Cmd on macOS/);
   });
@@ -207,7 +207,7 @@ describe("renderSettingsModal", () => {
     );
   });
 
-  // --- About tab (PT-22) -----------------------------------------------------
+  // --- About tab -----------------------------------------------------
 
   it("has the About tab last and switches to it", () => {
     const { root } = open();
@@ -367,7 +367,7 @@ describe("renderSettingsModal", () => {
     expect(root.querySelector(".settings-confirm").hidden).toBe(false);
   });
 
-  // --- PT-38: OS-aware modifier keys ------------------------------------------
+  // --- OS-aware modifier keys ------------------------------------------
 
   it("offers Cmd and Ctrl as distinct wheel-modifier options on macOS", () => {
     const { root, modal } = open(makeSettings({ mouseWheelModifier: "meta" }), "macos");
@@ -562,7 +562,7 @@ describe("renderSettingsModal", () => {
     expect(onOk).not.toHaveBeenCalled();
     expect(root.querySelector(".settings-pan-error").hidden).toBe(false);
     expect(document.querySelector(".settings-modal")).toBeTruthy(); // stays open
-    // The modal jumps to the Viewer tab, where the pan-step fields live (PT-31).
+    // The modal jumps to the Viewer tab, where the pan-step fields live.
     expect(root.querySelector('.settings-tab[data-tab="viewer"]').classList.contains("active")).toBe(true);
     expect(root.querySelector('[data-pane="viewer"]').hidden).toBe(false);
   });
@@ -768,7 +768,7 @@ describe("renderSettingsModal", () => {
     root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
     root.querySelector('.shortcut-capture[data-command="prev"]').click();
     expect(root.querySelector('.shortcut-capture[data-command="prev"]').textContent).toBe("Cancel");
-    // The button now reads "Cancel" — clicking it ends the capture (PT-24).
+    // The button now reads "Cancel" — clicking it ends the capture.
     root.querySelector('.shortcut-capture[data-command="prev"]').click();
     expect(root.querySelector(".shortcut-capture-hint")).toBeNull();
     expect(root.querySelector('.shortcut-capture[data-command="prev"]').textContent).toBe("Record");
@@ -782,7 +782,7 @@ describe("renderSettingsModal", () => {
     root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
     root.querySelector('.shortcut-capture[data-command="prev"]').click();
     root.querySelector('.shortcut-capture[data-command="next"]').click();
-    // Exactly one row shows the capture hint — the new one (PT-24).
+    // Exactly one row shows the capture hint — the new one.
     const hints = root.querySelectorAll(".shortcut-capture-hint");
     expect(hints.length).toBe(1);
     expect(hints[0].closest(".shortcut-row").dataset.command).toBe("next");
@@ -801,7 +801,7 @@ describe("renderSettingsModal", () => {
     root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
     root.querySelector('.shortcut-capture[data-command="prev"]').click();
     // On macOS clicking a button never focuses it — focus stays on <body>, so
-    // the keydown must still reach the modal (PT-24).
+    // the keydown must still reach the modal.
     keydown(document.body, "ArrowRight", { ctrlKey: true });
     expect(modal.getShortcuts().prev).toContain("ctrl+arrowright");
   });
@@ -895,7 +895,7 @@ describe("renderSettingsModal", () => {
     expect(banner.textContent).toContain("Ctrl+F");
   });
 
-  it("shows conflicts with Cmd naming on macOS (PT-38)", () => {
+  it("shows conflicts with Cmd naming on macOS ", () => {
     const { root } = open(makeSettings(), "macos");
     root.querySelector('.settings-tab[data-tab="shortcuts"]').click();
     // Record Cmd+F for two commands — the conflict displays with Cmd naming.
@@ -1151,13 +1151,13 @@ describe("Cache tab", () => {
     expect(labels).toContain("Very secure (slow)");
     const limits = root.querySelector(".settings-cache-limits");
     expect(limits.hidden).toBe(false); // fast mode: limits visible
-    expect(root.querySelectorAll('fieldset[data-folder]').length).toBe(2); // thumbnails + full (PT-23)
+    expect(root.querySelectorAll('fieldset[data-folder]').length).toBe(2); // thumbnails + full
     expect(root.querySelectorAll('fieldset[data-folder="thumbnails"] .settings-cache-age').length).toBe(1);
     expect(root.querySelectorAll('fieldset[data-folder="full"] .settings-cache-age').length).toBe(1);
     expect(root.querySelectorAll('fieldset[data-folder="full"] .settings-cache-size').length).toBe(1);
   });
 
-  it("describes the full-image cache folder under its legend (PT-31)", () => {
+  it("describes the full-image cache folder under its legend ", () => {
     const { root } = open();
     // "Full images" alone is opaque — the HEIC context sits under the legend.
     const full = root.querySelector('fieldset[data-folder="full"]');
@@ -1250,7 +1250,7 @@ describe("Cache tab", () => {
     expect(fullLine.textContent).toContain("Full images cache: 2.0 KB (1 file)");
   });
 
-  it("blocks Apply without a limit for the full-image cache (PT-23)", () => {
+  it("blocks Apply without a limit for the full-image cache ", () => {
     const settings = makeSettings();
     settings.cachePolicy.full = { maxAgeHours: null, maxSizeBytes: null };
     const { root, onApply } = openWithCallbacks(settings);
@@ -1285,9 +1285,9 @@ describe("Cache tab", () => {
   });
 });
 
-// --- Updates tab + banner (PT-5) ----------------------------------------------
+// --- Updates tab + banner ----------------------------------------------
 
-describe("Updates tab (PT-5)", () => {
+describe("Updates tab ", () => {
   function openWithUpdater(updater, settings = makeSettings(), extraOptions = {}) {
     document.body.innerHTML = '<div id="modal"></div>';
     const root = document.getElementById("modal");
@@ -1332,7 +1332,7 @@ describe("Updates tab (PT-5)", () => {
     expect(root.querySelector('[data-role="update-banner"]').hidden).toBe(true);
   });
 
-  it("renders a note only for unsupported installations (D4)", () => {
+  it("renders a note only for unsupported installations", () => {
     const { root } = openWithUpdater({
       getState: () => updateState({ phase: "unsupported", kind: "packageManaged", supportsInPlaceUpdate: false }),
     });
@@ -1346,7 +1346,7 @@ describe("Updates tab (PT-5)", () => {
   });
 
   it("uses the standard settings-field boxes (legend on the border) for every state", () => {
-    // Full pane: status box + channel box (PT-54) + interval box, all standard
+    // Full pane: status box + channel box + interval box, all standard
     // fieldsets with the legend as a direct child (the CSS positions it on
     // the border).
     const full = openWithUpdater({ getState: () => updateState({ phase: "available", update: { version: "1.2.0" } }) });
@@ -1359,7 +1359,7 @@ describe("Updates tab (PT-5)", () => {
     expect(boxes[0].textContent).toContain("PicTrain 1.2.0 is available.");
     expect(boxes[0].querySelector(".settings-update-install")).toBeTruthy();
 
-    // Note-only states use the same box pattern — and nothing else (D4).
+    // Note-only states use the same box pattern — and nothing else.
     const note = openWithUpdater({
       getState: () => updateState({ phase: "unsupported", kind: "packageManaged", supportsInPlaceUpdate: false }),
     });
@@ -1408,7 +1408,7 @@ describe("Updates tab (PT-5)", () => {
     expect(root.querySelector('[data-pane="updates"]').textContent).toContain("administrator rights");
   });
 
-  it("gates macOS updates behind the acknowledgment (D2)", () => {
+  it("gates macOS updates behind the acknowledgment", () => {
     const acknowledge = vi.fn();
     const install = vi.fn();
     const { root } = openWithUpdater({
@@ -1579,7 +1579,7 @@ describe("Updates tab (PT-5)", () => {
     expect(modal.getSettings().updateCheckInterval).toBe("daily");
   });
 
-  it("wires the release-channel radios: local edit + immediate re-check (PT-54 D2)", () => {
+  it("wires the release-channel radios: local edit + immediate re-check ", () => {
     const channelChanged = vi.fn();
     const { root, modal } = openWithUpdater({ getState: () => updateState(), channelChanged });
     const pane = root.querySelector('[data-pane="updates"]');
@@ -1602,7 +1602,7 @@ describe("Updates tab (PT-5)", () => {
     expect(channelChanged).toHaveBeenCalledWith("preRelease");
   });
 
-  it("checks the configured channel from the settings (PT-54)", () => {
+  it("checks the configured channel from the settings ", () => {
     const { root } = openWithUpdater(
       { getState: () => updateState() },
       makeSettings({ updateChannel: "preRelease" }),
@@ -1612,7 +1612,7 @@ describe("Updates tab (PT-5)", () => {
     expect(pane.querySelector('input[name="updateChannel"][value="preRelease"]').checked).toBe(true);
   });
 
-  it("labels an update offered by the pre-release channel (PT-54 D4)", () => {
+  it("labels an update offered by the pre-release channel ", () => {
     const { root } = openWithUpdater({
       getState: () => updateState({ phase: "available", channel: "preRelease", update: { version: "1.2.0-rc.1" } }),
     });
@@ -1622,7 +1622,7 @@ describe("Updates tab (PT-5)", () => {
     expect(banner.textContent).toContain("PicTrain 1.2.0-rc.1 is available (pre-release channel).");
   });
 
-  it("keeps the stable offer unlabelled (PT-54 D4)", () => {
+  it("keeps the stable offer unlabelled ", () => {
     const { root } = openWithUpdater({
       getState: () => updateState({ phase: "available", channel: "stable", update: { version: "1.2.0" } }),
     });
@@ -1633,7 +1633,7 @@ describe("Updates tab (PT-5)", () => {
     expect(banner.textContent).not.toContain("(pre-release channel)");
   });
 
-  it("words the API rate-limit failure (PT-54)", () => {
+  it("words the API rate-limit failure ", () => {
     const { root } = openWithUpdater({
       getState: () =>
         updateState({
@@ -1653,7 +1653,7 @@ describe("Updates tab (PT-5)", () => {
     expect(root.querySelector('[data-pane="updates"]').textContent).toContain("Last check:");
   });
 
-  it("shows the last-check time in the OS locale (PT-40)", () => {
+  it("shows the last-check time in the OS locale ", () => {
     const { root } = openWithUpdater(
       { getState: () => updateState({ phase: "idle", lastCheckAt: 1734652800000 }) },
       makeSettings(),
@@ -1692,7 +1692,7 @@ describe("Updates tab (PT-5)", () => {
   });
 });
 
-describe("update helpers (PT-5)", () => {
+describe("update helpers ", () => {
   it("formatLastCheck falls back to 'never' for missing/invalid values", () => {
     expect(formatLastCheck(null)).toBe("never");
     expect(formatLastCheck(0)).toBe("never");
@@ -1702,13 +1702,13 @@ describe("update helpers (PT-5)", () => {
     expect(formatLastCheck(1734652800000)).toContain("2024");
   });
 
-  it("formatLastCheck formats in the OS locale when given one (PT-40)", () => {
+  it("formatLastCheck formats in the OS locale when given one ", () => {
     // Date shapes per locale; the time zone only shifts the time part.
     expect(formatLastCheck(1734652800000, "de-CH")).toMatch(/^\d{2}\.\d{2}\.\d{4}/);
     expect(formatLastCheck(1734652800000, "en-US")).toMatch(/^\d{1,2}\/\d{1,2}\/\d{4}/);
   });
 
-  it("formatLastCheck degrades to the webview default when the locale is unusable (PT-35)", () => {
+  it("formatLastCheck degrades to the webview default when the locale is unusable ", () => {
     // macOS answers no locale tag on purpose (system_locale.rs — the
     // webview default follows AppleLocale): null/undefined/empty must not
     // throw, they format with the default. toLocaleString(null) threw a
@@ -1720,7 +1720,7 @@ describe("update helpers (PT-5)", () => {
     expect(formatLastCheck(1734652800000, "en_US")).toContain("2024");
   });
 
-  it("updatesPaneMarkup renders the last-check line in the OS locale (PT-40)", () => {
+  it("updatesPaneMarkup renders the last-check line in the OS locale ", () => {
     const update = {
       phase: "idle",
       kind: "appimage",

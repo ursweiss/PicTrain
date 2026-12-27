@@ -1,4 +1,4 @@
-// OS platform vocabulary (PT-38): the frontend learns the OS family once at
+// OS platform vocabulary: the frontend learns the OS family once at
 // bootstrap (the backend `get_platform` command) and derives modifier-key
 // naming and shortcut defaults from it — Cmd on macOS, Ctrl elsewhere. Pure
 // functions only, no DOM, no Tauri — unit-testable in isolation.

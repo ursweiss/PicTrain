@@ -1,4 +1,4 @@
-// PT-40: the OS region-format locale tag used for date/time formatting.
+// The OS region-format locale tag used for date/time formatting.
 //
 // The backend reads the platform's region-format source (the POSIX locale env
 // vars on Unix — LC_TIME first, the category the desktop region format

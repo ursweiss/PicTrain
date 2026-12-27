@@ -1,6 +1,6 @@
 # PicTrain Style Guide
 
-The UI style reference for PicTrain (PT-39). It answers two questions:
+The UI style reference for PicTrain. It answers two questions:
 
 1. **Which style do I use here?** — canonical tokens and scales (colors,
    type, radius, spacing, elevation, z-index, icon sizes) and the pattern
@@ -267,7 +267,7 @@ Active/inactive language per context (intentionally different):
 
 ### 7.1 Settings field card (canonical box)
 
-The PT-31 pattern — every settings field group is a subtle bordered card:
+The canonical pattern — every settings field group is a subtle bordered card:
 `1px solid var(--border)`, `--radius-lg`, padding `0.7rem 0.85rem`
 (`0.95rem` top when it carries a header), internal gap `0.45rem`. The
 header **straddles the top border** (fieldset-legend look): absolutely
@@ -281,7 +281,7 @@ visible in both themes.
 `width: min(400–420px, 88%)`, `--bg-alt` surface, `--radius-xl`, shadow
 `0 20px 60px`, padding `1.1rem 1.2rem`. Title `1rem`/650, body text
 `0.9rem` `--muted` lh `1.4`, actions right-aligned with gap `0.55rem`
-(dialog button tier). The expand dialog (PT-14) follows the same recipe —
+(dialog button tier). The expand dialog follows the same recipe —
 copy it, do not re-invent.
 
 ### 7.3 Settings modal

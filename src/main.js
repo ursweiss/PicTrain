@@ -30,9 +30,9 @@ import { createOverlay } from "./components/overlay.js";
 import { createSlideshowPill } from "./components/slideshow-pill.js";
 import { createSlideshow, intervalSecondsToMs } from "./slideshow.js";
 import { renderSettingsModal } from "./components/settings-modal.js";
-// PT-40: the OS locale tag for date/time formatting (Updates pane).
+// The OS locale tag for date/time formatting (Updates pane).
 import { loadSystemLocale } from "./locale.js";
-// PT-38: OS family for modifier-key naming and shortcut defaults.
+// OS family for modifier-key naming and shortcut defaults.
 import { isPlatformTag } from "./platform.js";
 import { askExpandFolder, cancelExpandDialog, isExpandDialogOpen } from "./components/expand-dialog.js";
 import { findCommand, mergeShortcuts } from "./shortcuts.js";
@@ -107,26 +107,26 @@ let slideshow = null;
 let themeCleanup = null;
 let errorTimer = null;
 let keydownBound = false;
-// PT-26: skip-mode fast-forward indicator — set while a navigation key is
+// Skip-mode fast-forward indicator — set while a navigation key is
 // held (the chrome shows during the hold, hides instantly on release).
 let navHoldActive = false;
 let contextMenuBound = false;
 let dragDropWired = false;
 let windowLeaveWired = false;
-// OS-delivered open tracking (PT-7): paths opened via CLI/startup args or a
+// OS-delivered open tracking: paths opened via CLI/startup args or a
 // `file-opened` event (macOS Finder "Open With"). Deduped so the same file
 // never opens twice when both delivery paths overlap during boot.
 const osOpenedPaths = new Set();
 let fileOpenWired = false;
 let modal = null;
 let modalOpen = false;
-// PT-40: OS locale tag for date/time formatting — resolved once per session
+// OS locale tag for date/time formatting — resolved once per session
 // at bootstrap (fire-and-forget), read by the settings modal when rendered.
 let systemLocaleTag = null;
-// PT-38: OS family ("macos" | "linux" | "windows"), resolved once at
+// OS family ("macos" | "linux" | "windows"), resolved once at
 // bootstrap — the non-macOS default stands outside the Tauri webview.
 let platform = "linux";
-// In-app updates (PT-5): the service instance + its hourly due-check timer.
+// In-app updates: the service instance + its hourly due-check timer.
 let updateService = null;
 let updateTimer = null;
 let wheelZoomLastAt = 0;
@@ -142,17 +142,17 @@ async function invoke(name, args) {
   return tauriInvoke(name, args);
 }
 
-// PT-38: resolve the OS family once per session (the backend answers from its
+// Resolve the OS family once per session (the backend answers from its
 // compile-time target). Awaits before the first settings merge — the shortcut
 // defaults and modifier naming depend on it. Outside the Tauri webview (dev
 // server, unit tests) the invoke fails and the non-macOS default stands —
-// identical behavior to before PT-38.
+// identical behavior to before the modifier rework.
 async function resolvePlatform() {
   try {
     const tag = await invoke("get_platform");
     if (isPlatformTag(tag)) platform = tag;
   } catch {
-    // Keep the default — non-Tauri contexts behave as before PT-38.
+    // Keep the default — non-Tauri contexts behave as before the modifier rework.
   }
 }
 
@@ -188,7 +188,7 @@ async function showViewer() {
     transition: settings.slideshow.transition,
     zoomAnchor: settings.zoomAnchor,
     transitionDurationMs: Math.round(settings.slideshow.transitionDuration * 1000),
-    // PT-26: prefetch paths (wrap-around, like the state module) — the viewer
+    // Prefetch paths (wrap-around, like the state module) — the viewer
     // prefetches them after each settled image and promotes one directly when
     // the user navigates to it. Direction-aware: while a direction is being
     // held, look 2 ahead in it so the next target is fully warm (fetched +
@@ -269,7 +269,7 @@ function destroyViewer() {
   wheelGestureLastAt = 0;
   // The engine is tied to the viewer lifecycle: rebuilding the viewer
   // (open / drop / landing) stops the engine, so a stale timer never
-  // survives a list change. The sleep inhibition goes with it (PT-33).
+  // survives a list change. The sleep inhibition goes with it.
   if (slideshow) {
     slideshow.stop();
     slideshow = null;
@@ -324,7 +324,7 @@ async function closeCurrentWindow() {
   try { await (await currentWindowApi()).close(); } catch {}
 }
 
-// PT-48: seeds the native window cursor hidden — called when the viewer
+// Seeds the native window cursor hidden — called when the viewer
 // opens, whose chrome is hidden by default and whose cinema-mode CSS hides
 // the cursor too (`.viewer:not(.overlay-visible) … { cursor: none }`). The
 // webview only pushes a cursor to the OS once it has seen a real mouse
@@ -461,7 +461,7 @@ function transitionExclusionMs() {
     : Math.round(settings.slideshow.transitionDuration * 1000);
 }
 
-// PT-33: hold display+system awake while the slideshow plays; released on
+// Hold display+system awake while the slideshow plays; released on
 // pause/stop/list-change. The backend command is idempotent (a hold that is
 // already live stays, a release without a hold is a no-op), so this is safe
 // to call at every transition without tracking state. Best effort — a
@@ -495,7 +495,7 @@ function getSlideshow() {
       },
       onStop: () => {
         // The engine stopped at the end of the list — leave slideshow mode.
-        // PT-33: the slideshow is over, release the sleep inhibition.
+        // The slideshow is over, release the sleep inhibition.
         setSlideshowInhibit(false);
         state = setSlideshow(state, false);
         renderCurrent();
@@ -516,7 +516,7 @@ function enterSlideshow() {
   });
   engine.setCount(state.items.length);
   engine.play();
-  // PT-33: keep the screen/system awake while the slideshow plays.
+  // Keep the screen/system awake while the slideshow plays.
   setSlideshowInhibit(true);
   state = setSlideshow(state, true);
   renderCurrent();
@@ -524,7 +524,7 @@ function enterSlideshow() {
 
 function exitSlideshow() {
   if (slideshow) slideshow.stop();
-  // PT-33: release the hold — leaving slideshow mode ends the presentation.
+  // Release the hold — leaving slideshow mode ends the presentation.
   setSlideshowInhibit(false);
   state = setSlideshow(state, false);
   renderCurrent();
@@ -541,7 +541,7 @@ function toggleEnginePlay() {
   const engine = getSlideshow();
   if (engine.isPlaying()) {
     engine.pause();
-    // PT-33 (plan D6): pause is a deliberate act — release the hold and let
+    // : pause is a deliberate act — release the hold and let
     // the OS idle normally; resume re-acquires.
     setSlideshowInhibit(false);
   } else {
@@ -595,7 +595,7 @@ function toggleThumbnails() {
   return overlay.toggleThumbnails();
 }
 
-// HEIC-family extensions (PT-23): no webview renders HEIC on any platform,
+// HEIC-family extensions: no webview renders HEIC on any platform,
 // so these are transcoded to JPEG by the backend before display.
 const HEIC_FAMILY_EXTENSIONS = ["heic", "heif", "hif"];
 
@@ -668,7 +668,7 @@ async function applyOpenedImages(items, { append = false, selectIndex = 0, selec
   await showViewer();
 }
 
-// PT-14: applies a backend expand result. Returns false when the result is
+// Applies a backend expand result. Returns false when the result is
 // unusable (empty/missing list) so the caller can fall back to the plain
 // open; true when the expanded list was loaded.
 async function applyExpanded(expanded, { append = false } = {}) {
@@ -679,7 +679,7 @@ async function applyExpanded(expanded, { append = false } = {}) {
   return true;
 }
 
-// PT-14: expands a single image to its folder per the expandMode setting.
+// Expands a single image to its folder per the expandMode setting.
 // Returns true when a list was loaded (the caller must not open the plain
 // way); false when expansion does not apply or fails — the plain open then
 // handles the path and surfaces any errors of its own; "superseded" when a
@@ -696,7 +696,7 @@ async function tryExpandSingleImage(path, { append = false } = {}) {
       return await applyExpanded(expanded, { append });
     }
     if (mode === "ask") {
-      // Two scans up front (D7): the cheap non-recursive one is the "Yes"
+      // Two scans up front: the cheap non-recursive one is the "Yes"
       // list; the recursive one answers whether sub-folders hold more images
       // — which decides both the recursive option and the count the dialog
       // shows. Both results are reused for the answers (no third scan). A
@@ -740,16 +740,16 @@ async function tryExpandSingleImage(path, { append = false } = {}) {
 
 async function openPaths(paths, { append = false } = {}) {
   if (!paths || paths.length === 0) return;
-  // A newer open supersedes any Ask dialog still on screen (D8) — its
+  // A newer open supersedes any Ask dialog still on screen — its
   // question is moot now. The superseded open aborts cleanly (it sees
   // "superseded" below); this drop then opens plainly or shows its own
   // dialog — never two dialogs at once.
   cancelExpandDialog();
-  // Opening content also dismisses an open settings modal (D9) — the viewer
+  // Opening content also dismisses an open settings modal — the viewer
   // render replaces #app's content, which would otherwise strand the modal
   // with its open-state set (dead shortcuts).
   closeSettingsModal();
-  // PT-14: a single image may expand to its whole folder, depending on the
+  // A single image may expand to its whole folder, depending on the
   // expandMode setting. Any failure (or a non-image path) falls through to
   // the plain open below, which surfaces its own errors.
   if (paths.length === 1 && settings.folderHandling.expandMode !== "never") {
@@ -769,10 +769,10 @@ async function openPaths(paths, { append = false } = {}) {
   }
 }
 
-// PT-7: opens paths delivered by the OS (startup args or a `file-opened`
+// Opens paths delivered by the OS (startup args or a `file-opened`
 // event). Deduped — the same file can arrive through both paths while the
 // frontend is booting (event + startup merge); opening it twice would run
-// the PT-14 expand flow (and its Ask dialog) twice.
+// the expand flow (and its Ask dialog) twice.
 async function openOsPaths(paths) {
   const fresh = paths.filter((p) => !osOpenedPaths.has(p));
   if (fresh.length === 0) return;
@@ -852,7 +852,7 @@ async function quitApp() {
 
 function onKeyDown(event) {
   if (event.defaultPrevented) return;
-  // The settings modal and the PT-14 Ask dialog handle their own keys.
+  // The settings modal and the Ask dialog handle their own keys.
   if (modalOpen || isExpandDialogOpen()) return;
 
   // Escape exits slideshow mode (returns to browsing UI).
@@ -876,7 +876,7 @@ function onKeyDown(event) {
 
   event.preventDefault();
 
-  // PT-26: held-key navigation is rate-limited and deferred (see
+  // Held-key navigation is rate-limited and deferred (see
   // handleHeldNavKey) — a backlog burst collapses to one advance, and a
   // keyup arriving right behind the backlog cancels it (the release wins).
   // Discrete taps are never gated or deferred — every deliberate press is
@@ -889,7 +889,7 @@ function onKeyDown(event) {
   dispatchCommand(commandId);
 }
 
-// Held-key repeat handling (PT-26). A held key repeats at the OS rate (~30/s)
+// Held-key repeat handling. A held key repeats at the OS rate (~30/s)
 // — far faster than images load — and repeats pile up in the input queue when
 // the main thread is busy, processed in a burst that can land after the user
 // already released the key (the keyup queues behind them). Two mechanisms
@@ -903,7 +903,7 @@ function onKeyDown(event) {
 // drops it while a swap is in flight (navigation advances at the load rate —
 // every image loads and displays); "skip" navigates regardless and shows the
 // chrome during the hold (hidden instantly on release).
-// Throttle constants per holdNavigation mode (PT-26). Measured on the real
+// Throttle constants per holdNavigation mode. Measured on the real
 // webview, the image pipeline is cheap (a 3 MP image: ~1 ms fetch + ~10 ms
 // decode, warm) — the throttle was the dominant per-advance cost, so the
 // "load" constants are tuned to it:
@@ -944,7 +944,7 @@ function handleHeldNavKey(commandId) {
   }, throttle.deferMs);
 }
 
-// PT-26: skip-mode fast-forward — the chrome shown while a navigation key was
+// Skip-mode fast-forward — the chrome shown while a navigation key was
 // held hides instantly on release. A keyup for a navigation key also cancels
 // any deferred repeat navigation: the release wins, nothing advances after it
 // (the deferred navigation only survives while the key is actually held).
@@ -977,7 +977,7 @@ function isWheelModifierHeld(event, modifier) {
   if (modifier === "alt") return Boolean(event.altKey);
   if (modifier === "shift") return Boolean(event.shiftKey);
   if (modifier === "meta") return Boolean(event.metaKey);
-  // "ctrl" — the literal Ctrl key (PT-38: modifier values are literal keys;
+  // "ctrl" — the literal Ctrl key (modifier values are literal keys;
   // the folded primary-modifier behavior is gone — macOS offers Cmd as its
   // own wheel-modifier option).
   return Boolean(event.ctrlKey);
@@ -1067,7 +1067,7 @@ async function cycleTheme() {
   }
 }
 
-// --- In-app updates (PT-5) ---------------------------------------------------
+// --- In-app updates ---------------------------------------------------
 
 /**
  * Syncs the update-available red dot to the viewer and landing settings
@@ -1084,7 +1084,7 @@ function applyUpdateBadge() {
 }
 
 /** Pushes update-state changes to the open modal (live banner/pane refresh).
- *  Indicator-only per plan D5 — nothing here ever opens a popup. */
+ *  Indicator-only — nothing here ever opens a popup. */
 function syncUpdateUi() {
   applyUpdateBadge();
   if (modalOpen && modal) modal.refreshUpdates();
@@ -1135,7 +1135,7 @@ async function applyAndPersist(localSettings, localShortcuts) {
       viewer.setZoomAnchor(settings.zoomAnchor);
       // Propagate the slideshow transition to the live viewer and the running
       // engine — otherwise a change made through the settings modal would only
-      // take effect after the viewer is rebuilt (PT-8).
+      // take effect after the viewer is rebuilt.
       viewer.setTransition(settings.slideshow.transition);
       viewer.setTransitionDuration(Math.round(settings.slideshow.transitionDuration * 1000));
     }
@@ -1159,7 +1159,7 @@ async function applyAndPersist(localSettings, localShortcuts) {
   }
 }
 
-// Closes an open settings modal from the outside (D9): opening content
+// Closes an open settings modal from the outside: opening content
 // replaces #app's markup (the viewer/landing render sets `innerHTML`), which
 // would strand an open modal with `modalOpen` still true — every global
 // shortcut would then be ignored until restart. Unapplied edits are
@@ -1215,7 +1215,7 @@ function openSettingsModal() {
         showError(err instanceof Error ? err.message : String(err));
       }
     },
-    // About-tab links (PT-22): open in the default browser via the opener
+    // About-tab links: open in the default browser via the opener
     // plugin. The capability scopes the plugin to the GitHub / Ko-fi hosts.
     onOpenExternal: async (url) => {
       try {
@@ -1224,10 +1224,10 @@ function openSettingsModal() {
         showError(`Couldn't open the link: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    // PT-40: date/time formatting follows the OS region format — the tag was
+    // Date/time formatting follows the OS region format — the tag was
     // resolved at bootstrap; null until then (webview default, as before).
     getSystemLocale: () => systemLocaleTag,
-    // Update service (PT-5): the Updates tab + General banner read and act
+    // Update service: the Updates tab + General banner read and act
     // through this bridge. Null outside a running service (unit tests,
     // non-Tauri contexts) — the pane then shows its "unavailable" note.
     updater: updateService
@@ -1235,7 +1235,7 @@ function openSettingsModal() {
           getState: () => updateService.state,
           check: () => updateService.checkNow(),
           install: () => updateService.install(),
-          // PT-54 D2: the channel radio re-checks immediately on selection —
+          // The channel radio re-checks immediately on selection —
           // with the newly selected channel (the settings file is not written
           // until Apply/OK).
           channelChanged: (channel) => updateService.channelChanged(channel),
@@ -1311,7 +1311,7 @@ async function wireFileOpenListener() {
 // --- Bootstrap ----------------------------------------------------------------
 
 export async function bootstrap() {
-  // PT-40: resolve the OS locale tag for date/time formatting once per
+  // Resolve the OS locale tag for date/time formatting once per
   // session. Fire-and-forget: loadSystemLocale never rejects (it degrades to
   // the webview locale), and the settings modal reads the tag when rendered —
   // long after bootstrap resolves.
@@ -1319,7 +1319,7 @@ export async function bootstrap() {
     systemLocaleTag = tag;
   });
 
-  // PT-38: resolve the OS family before the first settings merge — the
+  // Resolve the OS family before the first settings merge — the
   // shortcut defaults and modifier-key naming depend on it.
   await resolvePlatform();
 
@@ -1335,9 +1335,9 @@ export async function bootstrap() {
   if (themeCleanup) themeCleanup();
   themeCleanup = applyTheme(settings);
 
-  // In-app updates (PT-5): start the service — it loads the installation info
+  // In-app updates: start the service — it loads the installation info
   // and runs the first check when due; an hourly timer re-checks whenever the
-  // configured interval says so. Indicator-only (D5): badge + in-settings
+  // configured interval says so. Indicator-only: badge + in-settings
   // banner, never a popup. Skipped under the Vite dev server; real dev/E2E
   // builds are additionally gated by the backend detection (never check).
   if (!import.meta.env.DEV) {
@@ -1397,7 +1397,7 @@ export async function bootstrap() {
     await showLanding();
   }
 
-  // PT-51 single instance: tell the backend this window's frontend is up and
+  //  single instance: tell the backend this window's frontend is up and
   // its listeners wired. A hand-off window (second launch forwarded to the
   // running instance) receives its `file-opened` event only after this —
   // until then the emit could be missed. Fire-and-forget outside a webview.

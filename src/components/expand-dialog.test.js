@@ -24,7 +24,7 @@ describe("expandDialogText", () => {
     );
   });
 
-  it("mentions the sub-folder count when there are sub-folder images (D7)", () => {
+  it("mentions the sub-folder count when there are sub-folder images", () => {
     expect(
       expandDialogText({ folderName: "holiday", count: 23, subfolderCount: 12 }),
     ).toBe(
@@ -36,7 +36,7 @@ describe("expandDialogText", () => {
     );
   });
 
-  it("formats the sub-folder variant (D6 edge case)", () => {
+  it("formats the sub-folder variant (edge case)", () => {
     expect(expandDialogText({ folderName: "holiday", count: 23, subfolderOnly: true })).toBe(
       'The folder "holiday" has no other images itself, but its sub-folders contain 23 images. Open them too?',
     );
@@ -74,7 +74,7 @@ describe("askExpandFolder", () => {
     expect(choices).toEqual(["no", "yes", "yes-recursive"]);
   });
 
-  it("hides the recursive option when sub-folders hold no images (D7)", () => {
+  it("hides the recursive option when sub-folders hold no images", () => {
     const { backdrop } = open({ folderName: "holiday", count: 23 });
     // "Yes (recursive)" would open exactly what "Yes" opens — it is not offered.
     const choices = [...backdrop.querySelectorAll("[data-choice]")].map((b) => b.dataset.choice);

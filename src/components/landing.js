@@ -7,7 +7,7 @@
 
 import { themeIcon, themeButtonLabel } from "../settings.js";
 import { icon } from "../icons.js";
-// PT-38: modifier-key naming in the button tooltips (Cmd on macOS, Ctrl else).
+// Modifier-key naming in the button tooltips (Cmd on macOS, Ctrl else).
 import { primaryModifierName } from "../platform.js";
 // The landing hero is fixed brand art (the app icon design, light + dark
 // variants) — imported directly rather than registered in icons.js, like the
@@ -15,7 +15,7 @@ import { primaryModifierName } from "../platform.js";
 import heroDarkMarkup from "../assets/icons/landing-hero-dark.svg?raw";
 import heroLightMarkup from "../assets/icons/landing-hero-light.svg?raw";
 
-/** Markup for the landing screen (pure, testable). `platform` (PT-38) names
+/** Markup for the landing screen (pure, testable). `platform` names
  *  the primary modifier in the button tooltips — Cmd on macOS, Ctrl else. */
 export function landingMarkup(theme = "system", fullscreen = false, platform) {
   const mod = primaryModifierName(platform);
@@ -47,7 +47,7 @@ export function landingMarkup(theme = "system", fullscreen = false, platform) {
  * - `onToggleTheme`: called when the theme quick-cycle button is clicked.
  * - `onToggleFullscreen`: called when the fullscreen button is clicked.
  * - `theme`: the theme shown on the quick-cycle button (default "system").
- * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ * - `platform`: the OS family ("macos" | "linux" | "windows") — the
  *   button tooltips name the primary modifier accordingly (Cmd on macOS,
  *   Ctrl elsewhere). Omit for the non-macOS naming.
  * - `fullscreen`: whether the window is currently in fullscreen (default
@@ -60,7 +60,7 @@ export function renderLanding(root, { onOpen, onOpenFolder, onSettings, onToggle
   if (!root) {
     throw new Error("Missing #app root element");
   }
-  // PT-38: the primary-modifier name for the tooltips (Cmd on macOS, Ctrl
+  // The primary-modifier name for the tooltips (Cmd on macOS, Ctrl
   // elsewhere) — resolved once per landing render.
   const mod = primaryModifierName(platform);
   root.innerHTML = landingMarkup(theme, fullscreen, platform);
@@ -102,7 +102,7 @@ export function renderLanding(root, { onOpen, onOpenFolder, onSettings, onToggle
       fullscreenBtn.setAttribute("aria-label", active ? "Exit fullscreen" : "Toggle fullscreen");
       fullscreenBtn.title = `${active ? "Exit fullscreen" : "Toggle fullscreen"} (F / ${mod}+F)`;
     },
-    /** Toggles the update-available red dot on the settings button (PT-5) —
+    /** Toggles the update-available red dot on the settings button —
      *  a CSS state class; the SVG icon itself is never modified. */
     setUpdateBadge(on) {
       if (!settingsBtn) return;

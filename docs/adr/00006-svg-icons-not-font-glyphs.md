@@ -2,7 +2,7 @@
 
 **Status**: Accepted
 
-*Recorded retrospectively (2026-12-27); the decision has been in effect since the icon migration (PT-39).*
+*Recorded retrospectively (2026-12-27); the decision has been in effect since the icon migration.*
 
 ## Context
 

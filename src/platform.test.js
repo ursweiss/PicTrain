@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { PLATFORM_TAGS, isPlatformTag, isMacOS, primaryModifierName } from "./platform.js";
 
-describe("platform vocabulary (PT-38)", () => {
+describe("platform vocabulary ", () => {
   it("lists the backend platform tags", () => {
     expect(PLATFORM_TAGS).toEqual(["macos", "linux", "windows"]);
   });

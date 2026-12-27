@@ -1,5 +1,5 @@
 # git-cliff configuration — generates CHANGELOG.md from Conventional
-# Commits (PT-29, D3/D4). Dev-only tool:
+# Commits. Dev-only tool:
 #   cargo install git-cliff --version 2.14.2 --locked
 #
 # Usage:
@@ -47,16 +47,16 @@ trim = true
 
 [git]
 conventional_commits = true
-# Pre-adoption history is free-form (PT-29 §3.10) — excluded from the
+# Pre-adoption history is free-form — excluded from the
 # changelog by design; git history remains the record.
 filter_unconventional = true
 
 tag_pattern = "v[0-9]*"
-# v0.1.0 predates the convention (no backfill — PT-29 D4/req. 10).
+# v0.1.0 predates the convention (no backfill).
 # RC tags fold into the final release: an RC is a verification artifact,
 # not a changelog entry — the final version's section lists everything
 # since the last stable, and `--unreleased --tag` keeps working across
-# the whole RC cycle (PT-29 D5).
+# the whole RC cycle.
 ignore_tags = '^v0\.1\.0$|^v[0-9.]+-rc\.[0-9]+$'
 
 topo_order = false

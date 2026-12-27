@@ -28,7 +28,7 @@ Examples: `ctrl+shift+f`, `f11`, `space`, `ctrl+,`, `ctrl+-`, `numpad1`.
 Matching is **physical** (`event.code`) for digits, named keys and NumPad
 tokens: a binding for the top-row key fires on that physical key only —
 pressing the NumPad twin of the same character (e.g. `1`) does not fire it,
-and vice versa. **Letters are the exception** (PT-53): they are recorded from,
+and vice versa. **Letters are the exception**: they are recorded from,
 and match the **produced character** (`event.key`) on a non-NumPad key, so a
 letter binding fires on the key that produces that letter on your keyboard
 layout — on **any** layout and in **any** script. The physical `event.code`
@@ -56,7 +56,7 @@ different character for the same physical key.
 ## Modifier keys per OS
 
 PicTrain asks the backend which OS it runs on (the `get_platform` command)
-and adapts the modifier keys accordingly (PT-38):
+and adapts the modifier keys accordingly:
 
 - **macOS** — `Cmd` (`meta`) and `Ctrl` (`ctrl`) are **distinct keys**: both
   can be bound and recorded separately (recording `Cmd+Ctrl+A` stores both),
@@ -103,7 +103,7 @@ keys — a default can never fire on a NumPad press.
 | Quit | `Ctrl+Q` |
 
 The table shows the Linux/Windows defaults. **On macOS the defaults use `Cmd`
-instead of `Ctrl`** (PT-38) — the same table with every `Ctrl` replaced by
+instead of `Ctrl`** — the same table with every `Ctrl` replaced by
 `Cmd` (`Cmd+O`, `Cmd+Q`, `Cmd+Arrow`, …).
 
 The toggle fit/original zoom shortcut switches between the two anchor zoom
@@ -121,7 +121,7 @@ or **Cancel**, ends the active capture.
 ### Upgrading from older versions (macOS)
 
 Bindings saved by earlier versions used the folded `ctrl` token — it meant
-"the primary modifier", i.e. Cmd on macOS. After PT-38 `ctrl` means the
+"the primary modifier", i.e. Cmd on macOS. After the modifier rework `ctrl` means the
 literal Ctrl key on every OS, so those saved bindings now require physical
 Ctrl+key; they are **not** rewritten automatically. If your macOS shortcuts
 stopped working after the upgrade, use Settings → Shortcuts → **Reset all to
@@ -130,18 +130,18 @@ commands.
 
 ### Upgrading from older versions (non-US keyboard layouts)
 
-Before PT-53 letter bindings were keyed by their US-layout physical position,
+Before the layout rework, letter bindings were keyed by their US-layout physical position,
 so the recorded letter was the US code letter rather than the keycap:
 
 - **Swapped layouts** (QWERTZ `Y`/`Z`, AZERTY `Q`/`A`): pressing the key
   labeled `Z` on a Swiss-German keyboard stored `ctrl+y` (the code position
-  of the `Z` keycap) and fired on that physical key. Since PT-53 letters fire
+  of the `Z` keycap) and fired on that physical key. Since the rework, letters fire
   on the key that *produces* the token's letter, an old `ctrl+y` binding now
   fires on the key labeled `Y` instead of `Z` (same for `ctrl+z`, and for
   AZERTY `Q`/`A`). Re-record the affected bindings in Settings → Shortcuts.
 - **Non-Latin layouts** (Russian, Greek, CJK, …): a recorded shortcut stored
-  the Latin letter of the key position (e.g. Ctrl+`Ф` stored `ctrl+a`). Since
-  PT-53 the binding stores the produced character (`ctrl+ф`), so the old
+  the Latin letter of the key position (e.g. Ctrl+`Ф` stored `ctrl+a`). Since the rework
+  the binding stores the produced character (`ctrl+ф`), so the old
   Latin token now matches a key producing that Latin letter — which a pure
   non-Latin layout has none of — and is inert. Re-record the affected
   bindings.
@@ -184,13 +184,13 @@ direction is a separate command, so every binding is configurable independently.
   keyboards) — the key physically cannot be pressed, so such bindings never fire.
 - **Letters and symbols are layout-aware; digits and named keys are physical**:
   a letter binding fires on the key that produces that character on your
-  layout, in any script (PT-53 — a Swiss-German keyboard records `Z` as `Z`,
+  layout, in any script (since the rework — a Swiss-German keyboard records `Z` as `Z`,
   a Russian one records `Ф` as `Ф`), and symbols keep their produced character
   as their token. The Latin defaults stay usable on non-Latin layouts through
   the code-position fallback (see *Binding format*). Digit bindings keep the
   physical top-row identity (NumPad exclusion) and named keys match by
   physical code, so those remain US-centric where layouts differ. See *Upgrading
-  from older versions* for pre-PT-53 letter bindings.
+  from older versions* for pre-rework letter bindings.
 - The shortcuts engine replaces the fixed Phase 1 defaults; the keydown
   handler is `src/main.js` and the engine is `src/shortcuts.js`.
 

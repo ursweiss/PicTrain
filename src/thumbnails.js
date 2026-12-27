@@ -13,7 +13,7 @@
 // epoch so stale jobs are dropped at the worker. The epoch is session-wide
 // (`sessionEpoch`): a new strip continues the counter instead of restarting at
 // 1 — a restarted epoch would sit below the backend's watermark and every
-// first request would be dropped as stale (PT-13). Once that batch resolves, a
+// first request would be dropped as stale. Once that batch resolves, a
 // persistent fill chain keeps filling everything cold beyond the window: bounded chunks
 // (FILL_CHUNK), nearest to the current view first, re-fired as each chunk resolves until
 // nothing is missing — so scrolling into an unrendered stretch lands on cached thumbs,
@@ -21,7 +21,7 @@
 // permanently). Window changes never abort the chain: stale in-flight fill jobs are dropped
 // cheaply at the backend (error replies, no decode) and re-requested fresh in a later pass. The
 // active thumbnail is highlighted in the highlight color and kept centered in the strip
-// (clamped at the first/last image; re-centered on window resize — PT-18).
+// (clamped at the first/last image; re-centered on window resize).
 
 export const THUMB_ITEM_WIDTH = 112;
 export const THUMB_HEIGHT = 96;
@@ -53,7 +53,7 @@ export function visibleWindow({ scrollLeft, viewportWidth, itemWidth, total, mar
 }
 
 /**
- * Returns the scrollLeft that centers `index` in the viewport (PT-18), clamped
+ * Returns the scrollLeft that centers `index` in the viewport, clamped
  * to the track ends: the first image sits at the very left, the last at the
  * very right, and `max` is exactly the position where the visual content's end
  * meets the viewport's end — so no whitespace is ever exposed while the list
@@ -84,7 +84,7 @@ export function scrollToIndex({ viewportWidth, itemWidth, index, total, endGap =
 // pop time. A NEW strip must therefore CONTINUE the epoch from the last one
 // instead of restarting at 1 — a restarted epoch sits below the watermark, its
 // first requests are dropped as stale, and the items are marked permanently
-// failed, so their thumbnails never load (PT-13: dropping a single image after
+// failed, so their thumbnails never load (dropping a single image after
 // browsing a folder left the thumbnail bar empty). Epoch 0 carries no freshness
 // information and is never used for a request.
 let sessionEpoch = 0;
@@ -130,7 +130,7 @@ function setCachedUrl(urlCache, i, url) {
  * The returned API:
  * - `setItems(items, index)`: replaces the list and re-renders.
  * - `setActive(index)`: updates the active thumbnail + centers it in the strip
- *   (clamped at the track ends — PT-18).
+ *   (clamped at the track ends).
  * - `destroy()`: removes the strip and its listeners.
  */
 export function createThumbnailStrip(root, {
@@ -173,7 +173,7 @@ export function createThumbnailStrip(root, {
   // what keeps a fast fling's stale requests from consuming the worker pool.
   // This strip CONTINUES the session-wide counter (see `sessionEpoch`) — it
   // never restarts at 0, or its first requests would sit below the backend's
-  // watermark and be dropped as stale (PT-13).
+  // watermark and be dropped as stale.
   let epoch = sessionEpoch;
   // Single-shot timer for deferred ensure requests (see scheduleRequests).
   let requestTimer = null;
@@ -196,7 +196,7 @@ export function createThumbnailStrip(root, {
 
   /**
    * The scrollable content width — clientWidth minus the strip's horizontal
-   * padding. Scroll TARGETS (PT-18) must be computed against the content box:
+   * padding. Scroll TARGETS must be computed against the content box:
    * clientWidth includes the padding, and a target that ignores it lands the
    * last thumb's highlight ring past the strip's clip edge — and never shows
    * the trailing padding space the first thumb gets at scrollLeft 0. Render
@@ -242,7 +242,7 @@ export function createThumbnailStrip(root, {
 
     updateActiveClasses();
     epoch += 1; // invalidate any requests fired from a previous window state
-    if (epoch > sessionEpoch) sessionEpoch = epoch; // keep the session counter current (PT-13)
+    if (epoch > sessionEpoch) sessionEpoch = epoch; // keep the session counter current
     scheduleRequests();
   }
 
@@ -504,7 +504,7 @@ export function createThumbnailStrip(root, {
 
   // Resize handler: cancel any pending settle synchronously — rendering stays
   // rAF-coalesced. renderWindow re-arms the timer when it runs (rAF). The active
-  // thumbnail is re-centered for the new viewport width (PT-18).
+  // thumbnail is re-centered for the new viewport width.
   function onResize() {
     cancelRequestTimer();
     scheduleRender();

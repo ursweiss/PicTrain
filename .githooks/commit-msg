@@ -1,5 +1,5 @@
 #!/bin/bash
-# Commit-msg hook — enforces Conventional Commits (PT-29, D1).
+# Commit-msg hook — enforces Conventional Commits.
 #
 # Blocks (fails the commit):
 #   - messages that are not `<type>(<optional scope>): <subject>`

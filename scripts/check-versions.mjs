@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// check-versions — verify all four version files agree (PT-29, D6).
+// check-versions — verify all four version files agree.
 //
 // The version lives in four places:
 //   package.json               ("version")
