@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import { loadSystemLocale } from "./locale.js";
 
-describe("loadSystemLocale (PT-40)", () => {
+describe("loadSystemLocale ", () => {
   it("returns the backend tag when the command answers", async () => {
     const tag = await loadSystemLocale(async () => "de-CH");
     expect(tag).toBe("de-CH");

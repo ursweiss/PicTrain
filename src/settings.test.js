@@ -36,13 +36,13 @@ describe("DEFAULT_SETTINGS", () => {
     expect(DEFAULT_SETTINGS.cachePolicy).toEqual({
       mode: "limited",
       thumbnails: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
-      // Full-size HEIC transcode cache (PT-23) — same default limits.
+      // Full-size HEIC transcode cache — same default limits.
       full: { maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 },
     });
   });
 });
 
-describe("holdNavigation validation (PT-26)", () => {
+describe("holdNavigation validation ", () => {
   it("defaults to 'load' and keeps valid values, falling back for invalid ones", () => {
     expect(mergeSettings().holdNavigation).toBe("load");
     expect(mergeSettings({ holdNavigation: "skip" }).holdNavigation).toBe("skip");
@@ -52,7 +52,7 @@ describe("holdNavigation validation (PT-26)", () => {
   });
 });
 
-describe("update settings validation (PT-5)", () => {
+describe("update settings validation ", () => {
   it("defaults to weekly checks, no last check, no macOS acknowledgment", () => {
     expect(DEFAULT_SETTINGS.updateCheckInterval).toBe("weekly");
     expect(DEFAULT_SETTINGS.lastUpdateCheckAt).toBe(null);
@@ -83,7 +83,7 @@ describe("update settings validation (PT-5)", () => {
     expect(mergeSettings({ macosUpdatesAcknowledged: "yes" }).macosUpdatesAcknowledged).toBe(false);
   });
 
-  it("defaults to the stable release channel and validates it (PT-54)", () => {
+  it("defaults to the stable release channel and validates it ", () => {
     expect(DEFAULT_SETTINGS.updateChannel).toBe("stable");
     expect(mergeSettings().updateChannel).toBe("stable");
     expect(mergeSettings({ updateChannel: "stable" }).updateChannel).toBe("stable");
@@ -160,7 +160,7 @@ describe("mouseWheelModifier validation", () => {
     expect(mergeSettings({ mouseWheelModifier: "ctrl" }).mouseWheelModifier).toBe("ctrl");
   });
 
-  it("keeps the meta value — Cmd on macOS, offered in the UI there only (PT-38)", () => {
+  it("keeps the meta value — Cmd on macOS, offered in the UI there only ", () => {
     expect(mergeSettings({ mouseWheelModifier: "meta" }).mouseWheelModifier).toBe("meta");
   });
 
@@ -171,7 +171,7 @@ describe("mouseWheelModifier validation", () => {
   });
 });
 
-describe("platform-aware shortcut defaults (PT-38)", () => {
+describe("platform-aware shortcut defaults ", () => {
   it("fills missing commands with the Cmd-form defaults on macOS", () => {
     const merged = mergeSettings({}, "macos");
     expect(merged.shortcuts.openImport).toEqual(["meta+o"]);
@@ -186,7 +186,7 @@ describe("platform-aware shortcut defaults (PT-38)", () => {
   });
 
   it("keeps saved bindings literally — no migration of ctrl-form bindings (N1)", () => {
-    // A v0.2.0-saved "ctrl+o" means physical Ctrl+O on macOS after PT-38.
+    // A v0.2.0-saved "ctrl+o" means physical Ctrl+O on macOS after the modifier rework.
     const merged = mergeSettings({ shortcuts: { openImport: ["ctrl+o"] } }, "macos");
     expect(merged.shortcuts.openImport).toEqual(["ctrl+o"]);
   });
@@ -266,7 +266,7 @@ describe("mergeSettings", () => {
   });
 
   it("falls back to never for invalid or missing expandMode (legacy recursive is ignored)", () => {
-    // PT-14 replaced `recursive` with `expandMode`; an old settings block
+    //  replaced `recursive` with `expandMode`; an old settings block
     // carrying `recursive` must not resurrect the removed field.
     expect(mergeSettings({ folderHandling: { expandMode: "sometimes" } }).folderHandling.expandMode).toBe("never");
     expect(mergeSettings({ folderHandling: { expandMode: 42 } }).folderHandling.expandMode).toBe("never");
@@ -280,11 +280,11 @@ describe("mergeSettings", () => {
     expect(merged.cachePolicy.mode).toBe("onExit");
     // Absent fields fall back to the default folder policy.
     expect(merged.cachePolicy.thumbnails).toEqual({ maxAgeHours: 48, maxSizeBytes: 256 * 1024 * 1024 });
-    // A settings file without the PT-23 `full` folder gets the default too.
+    // A settings file without the `full` folder gets the default too.
     expect(merged.cachePolicy.full).toEqual({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 });
   });
 
-  it("merges and validates the full-image cache folder independently (PT-23)", () => {
+  it("merges and validates the full-image cache folder independently ", () => {
     const merged = mergeSettings({ cachePolicy: { mode: "limited", full: { maxAgeHours: 48 } } });
     expect(merged.cachePolicy.full).toEqual({ maxAgeHours: 48, maxSizeBytes: 256 * 1024 * 1024 });
     // An invalid full folder (no limit) falls back to the default.

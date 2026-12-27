@@ -2,7 +2,7 @@
 
 **Status**: Accepted
 
-*Recorded retrospectively (2026-12-27); the decision has been in effect since PT-51 (re-scoped by PT-52).*
+*Recorded retrospectively (2026-12-27); the decision has been in effect since the single-instance hand-off landed (later re-scoped).*
 
 ## Context
 

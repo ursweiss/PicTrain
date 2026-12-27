@@ -1,4 +1,4 @@
-// commitlint configuration — enforces Conventional Commits (PT-29, D1).
+// commitlint configuration — enforces Conventional Commits.
 //
 // Extends the standard @commitlint/config-conventional rules:
 //   <type>(<optional scope>): <subject>    (subject ≤ 100 chars)

@@ -38,7 +38,7 @@ describe("PicTrain landing screen (E2E)", () => {
   });
 
   it("shows no update badge on the landing settings button", async () => {
-    // PT-5: the E2E binary is a build-tree release (not a real installation) —
+    // The E2E binary is a build-tree release (not a real installation) —
     // the backend detection marks it package-managed, so no update is ever
     // offered and the badge must stay away.
     const badge = await browser.execute(() => Boolean(document.querySelector(".landing-settings.has-update")));

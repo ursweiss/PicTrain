@@ -1,4 +1,4 @@
-// PT-14 "Ask" dialog: the one-shot confirmation shown when a single image
+//  "Ask" dialog: the one-shot confirmation shown when a single image
 // could open its whole folder (settings: `folderHandling.expandMode =
 // "ask"`).
 //
@@ -13,16 +13,16 @@
 //   common path is one key)
 // - Left/Right → move the selection between the buttons, wrapping at both
 //   ends (matching the app's image navigation); Enter then activates the
-//   focused one (D10)
+//   focused one
 // - Esc → "no"
-// - Tab / Shift+Tab cycle the buttons — trapped to the dialog (D11), never
+// - Tab / Shift+Tab cycle the buttons — trapped to the dialog, never
 //   the app's focus order behind it
 // - Backdrop click → "no" (matches the settings modal's cancel-on-backdrop)
 
 const CHOICES = Object.freeze(["no", "yes", "yes-recursive"]);
 
 // Internal resolution value: the dialog was cancelled because a newer open
-// superseded it (D8). Not a user choice — never rendered as a button.
+// superseded it. Not a user choice — never rendered as a button.
 const SUPERSEDED = "superseded";
 
 // The one dialog currently on screen (at most one — a new open supersedes
@@ -36,7 +36,7 @@ export function isExpandDialogOpen() {
 }
 
 /**
- * Cancels the open Ask dialog, if any (D8): a newer open makes its question
+ * Cancels the open Ask dialog, if any: a newer open makes its question
  * moot. The pending promise resolves "superseded" so the superseded open can
  * abort cleanly — the caller must not fall through to its own plain open.
  */
@@ -51,8 +51,8 @@ export function cancelExpandDialog() {
  * The dialog body text — exported for tests. Pluralization-safe.
  *
  * - default: the folder's image count; when `subfolderCount > 0` the
- *   sub-folder count is mentioned as well (D7).
- * - `subfolderOnly` (D6 edge case): the folder holds no other images, but
+ *   sub-folder count is mentioned as well.
+ * - `subfolderOnly` (edge case): the folder holds no other images, but
  *   its sub-folders do — `count` is the sub-folders' image count (excluding
  *   the already-opened one), and the wording matches the two-choice variant.
  */
@@ -92,7 +92,7 @@ export function askExpandFolder({ folderName = "", count = 0, subfolderCount = 0
     let settled = false;
 
     // The recursive option is only meaningful when sub-folders actually hold
-    // images — otherwise "Yes (recursive)" duplicates "Yes" (D7).
+    // images — otherwise "Yes (recursive)" duplicates "Yes".
     const offerRecursive = subfolderOnly || Number(subfolderCount) > 0;
 
     const button = (choice, label, primary) =>
@@ -101,7 +101,7 @@ export function askExpandFolder({ folderName = "", count = 0, subfolderCount = 0
     if (subfolderOnly) {
       buttons = button("no", "No", false) + button("yes-recursive", "Yes (recursive)", true);
     } else if (offerRecursive) {
-      // Explicit labels (D7): with both counts known, a bare "Yes" would be
+      // Explicit labels: with both counts known, a bare "Yes" would be
       // ambiguous — the text asks "the folder's images, or everything?" and
       // the buttons answer exactly that.
       buttons =
@@ -151,8 +151,8 @@ export function askExpandFolder({ folderName = "", count = 0, subfolderCount = 0
         event.key === "ArrowRight" ||
         event.key === "Tab"
       ) {
-        // Move the selection between the buttons (D10): arrows, and
-        // Tab/Shift+Tab — Tab is trapped here (D11) so it cycles the
+        // Move the selection between the buttons: arrows, and
+        // Tab/Shift+Tab — Tab is trapped here so it cycles the
         // dialog's buttons instead of walking the whole app's focus order
         // (titlebar, viewer chrome, thumbnail strip). Wraps at both ends,
         // matching the app's image navigation.
@@ -192,7 +192,7 @@ export function askExpandFolder({ folderName = "", count = 0, subfolderCount = 0
 
     root.appendChild(wrap);
     document.addEventListener("keydown", onKeydown, true);
-    // This dialog is the active one — a newer open supersedes it (D8).
+    // This dialog is the active one — a newer open supersedes it.
     activeDialog = { finish };
     // The positive answer is preselected — Enter accepts it without a click.
     wrap.querySelector(`[data-choice="${subfolderOnly ? "yes-recursive" : "yes"}"]`).focus();

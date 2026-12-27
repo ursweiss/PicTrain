@@ -1,4 +1,4 @@
-//! WebKitGTK rendering workaround (Linux only) — PT-49.
+//! WebKitGTK rendering workaround (Linux only).
 //!
 //! WebKitGTK 2.54's compositor redraws only each frame's **damaged regions**.
 //! In a transparent window (`transparent: true` + the transparent
@@ -313,7 +313,7 @@ mod tests {
             utc_timestamp(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_709_164_800)),
             "2024-02-29T00:00:00Z"
         );
-        // 2026-12-21T14:56:02Z — the PT-49 investigation timestamp.
+        // 2026-12-21T14:56:02Z — the investigation timestamp.
         assert_eq!(
             utc_timestamp(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_797_864_962)),
             "2026-12-21T14:56:02Z"

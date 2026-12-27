@@ -1,5 +1,5 @@
 #!/bin/bash
-# deps-dry-run — sandboxed dependency-update preview (PT-29, D7).
+# deps-dry-run — sandboxed dependency-update preview.
 #
 # Creates a throwaway git worktree at the current HEAD, applies the
 # ranged updates there (npm update + cargo update — exact `=`-pins are

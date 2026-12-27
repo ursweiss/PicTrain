@@ -202,7 +202,7 @@ pub fn clear_folder(dir: &Path, keep_prefixes: &[String]) -> CleanupOutcome {
 /// limits). In modes that use limits (limited, onExit) the folder is swept;
 /// in neverCache mode everything is cleared (keeping on-screen files).
 /// Callers pass the thumbnail folder with `policy.thumbnails` and the
-/// full-size transcode folder (PT-23) with `policy.full`.
+/// full-size transcode folder with `policy.full`.
 pub fn apply_policy(
     dir: &Path,
     policy: &crate::settings::CachePolicy,

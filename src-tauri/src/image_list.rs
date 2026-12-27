@@ -20,7 +20,7 @@ pub struct ImageItem {
     pub name: String,
 }
 
-/// The result of expanding a single image to its folder (PT-14): the folder's
+/// The result of expanding a single image to its folder: the folder's
 /// images plus the position of the originally opened image within the list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,7 +30,7 @@ pub struct ExpandedImages {
     /// The index of the originally opened image within `items`.
     pub index: usize,
     /// Basename of the scanned folder — shown in the frontend's Ask dialog
-    /// (PT-14). Derived here so the frontend never splits OS paths itself
+    ///. Derived here so the frontend never splits OS paths itself
     /// (Windows uses backslashes).
     pub folder_name: String,
 }
@@ -62,7 +62,7 @@ fn is_dotfile(path: &Path) -> bool {
 ///
 /// Format detection goes through the `image` crate's `ImageFormat::from_path`,
 /// which is extension-based; only the formats in [`SUPPORTED_FORMATS`] are
-/// accepted. The HEIC family (PT-23) is not part of that map — the `image`
+/// accepted. The HEIC family is not part of that map — the `image`
 /// crate has no HEIF codec — so it is detected via [`crate::heic::is_heic_family`]
 /// and decoded through heifer.
 pub fn is_supported_image(path: &Path) -> bool {
@@ -260,7 +260,7 @@ pub fn items_for_paths(paths: &[PathBuf], recursive: bool) -> Result<Vec<ImageIt
     Ok(items)
 }
 
-/// Expands a single image file to the folder containing it (PT-14).
+/// Expands a single image file to the folder containing it.
 ///
 /// `path` must point at a supported image file — a folder, a dotfile, an
 /// unsupported extension or a missing file are errors (callers treat any
@@ -347,7 +347,7 @@ mod tests {
     fn uppercase_extensions_are_accepted() {
         assert!(is_supported_image(Path::new("/tmp/PHOTO.JPG")));
         assert!(is_supported_image(Path::new("/tmp/photo.PNG")));
-        // The HEIC family is matched case-insensitively (PT-23).
+        // The HEIC family is matched case-insensitively.
         assert!(is_supported_image(Path::new("/tmp/PHOTO.HEIC")));
         assert!(is_supported_image(Path::new("/tmp/photo.HiF")));
     }
@@ -365,8 +365,8 @@ mod tests {
 
     #[test]
     fn unsupported_extensions_are_rejected() {
-        // `heics` (sequences) and `avif` are deliberately unsupported (PT-23
-        // decisions D2/D3).
+        // `heics` (sequences) and `avif` are deliberately unsupported (decoder
+        // decisions — see ADR-00007).
         for ext in [
             "txt", "pdf", "svg", "mp4", "raw", "cr2", "json", "zip", "heics", "avif",
         ] {

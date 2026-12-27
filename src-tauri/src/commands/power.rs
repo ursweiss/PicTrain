@@ -1,4 +1,4 @@
-//! Thin wrapper for the slideshow sleep/lock/screensaver inhibition (PT-33).
+//! Thin wrapper for the slideshow sleep/lock/screensaver inhibition.
 //! The state machine and the platform implementations live in
 //! `crate::power`; this file only owns the Tauri surface.
 
@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 /// without a hold is a no-op — the frontend may call it at every slideshow
 /// transition without tracking state. Managed state is a
 /// `tokio::sync::Mutex<HashMap<label, Option<Handle>>>` — one slot per window
-/// label (PT-51 multi-window): dropping the handle releases the OS resource,
+/// label (multi-window): dropping the handle releases the OS resource,
 /// and a window's close releases only its own hold.
 ///
 /// The mutex is the async-aware tokio one on purpose: its guard is `Send`

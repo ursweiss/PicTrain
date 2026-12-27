@@ -206,7 +206,7 @@ describe("createUpdateService — checkNow", () => {
   });
 });
 
-describe("classifyUpdateError (PT-5)", () => {
+describe("classifyUpdateError ", () => {
   it("recognizes the common failure shapes", () => {
     expect(classifyUpdateError("Could not fetch a valid release JSON from the remote")).toBe("noFeed");
     expect(classifyUpdateError("error sending request for url (https://example.invalid/update)")).toBe("network");
@@ -219,7 +219,7 @@ describe("classifyUpdateError (PT-5)", () => {
     expect(classifyUpdateError("missing field `platforms`")).toBe("malformed");
     expect(classifyUpdateError("the platform `linux-x86_64` was not found in the response `platforms` object")).toBe("noTarget");
     expect(classifyUpdateError("Updater does not have any endpoints set.")).toBe("config");
-    // PT-54: the pre-release channel's discovery can hit the API rate limit.
+    // The pre-release channel's discovery can hit the API rate limit.
     expect(classifyUpdateError("GitHub API rate limit reached — it resets at 12:00:00")).toBe("rateLimit");
   });
 
@@ -270,7 +270,7 @@ describe("createUpdateService — install", () => {
     expect(relaunch).not.toHaveBeenCalled();
   });
 
-  it("refuses macOS installs until the warning is acknowledged (D2)", async () => {
+  it("refuses macOS installs until the warning is acknowledged", async () => {
     const update = fakeUpdate();
     const settings = { ...dueSettings, macosUpdatesAcknowledged: false };
     const { service } = makeService({
@@ -348,7 +348,7 @@ describe("createUpdateService — maybeCheck", () => {
   });
 });
 
-describe("normalizeUpdateChannel (PT-54)", () => {
+describe("normalizeUpdateChannel ", () => {
   it("keeps preRelease and falls back to stable for anything else", () => {
     expect(normalizeUpdateChannel("preRelease")).toBe("preRelease");
     expect(normalizeUpdateChannel("stable")).toBe("stable");
@@ -359,7 +359,7 @@ describe("normalizeUpdateChannel (PT-54)", () => {
   });
 });
 
-describe("pickLatestReleaseTag (PT-54)", () => {
+describe("pickLatestReleaseTag ", () => {
   const release = (tag, extra = {}) => ({
     tag_name: tag,
     draft: false,
@@ -387,7 +387,7 @@ describe("pickLatestReleaseTag (PT-54)", () => {
     expect(pickLatestReleaseTag(releases)).toBe("v1.1.0");
   });
 
-  it("skips drafts and releases without a manifest asset (D6)", () => {
+  it("skips drafts and releases without a manifest asset", () => {
     const releases = [
       release("v2.0.0", { draft: true, published_at: "2026-12-25T00:00:00Z" }),
       release("v1.1.0-rc.5", { published_at: "2026-12-24T00:00:00Z", assets: [{ name: "PicTrain.deb" }] }),
@@ -419,7 +419,7 @@ describe("pickLatestReleaseTag (PT-54)", () => {
   });
 });
 
-describe("createUpdateService — release channels (PT-54)", () => {
+describe("createUpdateService — release channels ", () => {
   const dueSettings = { updateCheckInterval: "daily", lastUpdateCheckAt: null };
 
   it("discovers the tag for the pre-release channel and passes it to the check", async () => {

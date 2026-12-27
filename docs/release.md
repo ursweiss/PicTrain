@@ -1,7 +1,7 @@
 # PicTrain — Release process
 
 The canonical runbook for cutting a release: versioning rules, the RC
-cycle, dependency review, changelog and publish gates (PT-29). Audience:
+cycle, dependency review, changelog and publish gates. Audience:
 the maintainer and the agents assisting them. What gets built per OS and
 the per-OS verification checklists live in
 [distribution.md](distribution.md); this file is the procedure. Process
@@ -11,7 +11,7 @@ decisions: [ADR-00005](adr/00005-conventional-commits-squash-merge.md)
 
 ## Principles
 
-- **Propose-and-approve** (D11): every git-writing step — commit, tag,
+- **Propose-and-approve**: every git-writing step — commit, tag,
   push, publish — happens only on an explicit, brief approval, or when
   the instruction covers it up front. An instruction may pre-authorize
   the whole runbook ("cut the release"); otherwise each approval point
@@ -44,13 +44,13 @@ and proposes the bump plus the RC plan. The maintainer approves.
 
 - **Final** (`vX.Y.Z`) — published as a normal GitHub release.
 - **RC** (`vX.Y.Z-rc.N`) — **at least one RC before every final
-  release** (D5). RC releases are published as GitHub **pre-releases**
+  release**. RC releases are published as GitHub **pre-releases**
   (marked, excluded from "Latest") so they can be verified on real
   machines. RC tags fold into the final release's changelog section and
   release notes (an RC is a verification artifact, not a changelog
   entry). One platform difference: **RC windows builds use the NSIS
   bundle only** — WiX/MSI rejects non-numeric pre-release identifiers
-  (a Windows packaging constraint, verified in the PT-29 gate run), so
+  (a Windows packaging constraint, verified in the gate run), so
   `-rc.N` versions cannot produce a `.msi`; MSI is validated at the
   final release.
 
@@ -64,8 +64,8 @@ headers say it); dependency updates are `chore(deps): …`.
 ## Dependency review (required pre-release step)
 
 1. `npm run deps:check` — read-only report: npm/cargo outdated, exact
-   pins vs latest stable, `cargo update --dry-run`. Since PT-36 it also
-   scans security advisories (`cargo audit` against the committed lockfile —
+   pins vs latest stable, `cargo update --dry-run`. Since the advisory-scan
+   addition it also scans security advisories (`cargo audit` against the committed lockfile —
    RUSTSEC, incl. malicious-code removals; `npm audit` — GHSA) and verifies
    npm registry signatures/provenance (`npm audit signatures` — invalid
    signatures are findings, missing provenance is informational). Findings
@@ -99,11 +99,11 @@ as the runbook proceeds.
 | 7 | **P3 — RC ready** | proposal: commit `chore(release): vX.Y.Z-rc.1`, tag `vX.Y.Z-rc.1`, push | user approves → agent executes |
 | 8 | CI | four-file guard → build matrix → draft release (generated notes, pre-release flag for `-rc` tags) | CI |
 | 9 | **P4 — publish RC** | proposal: publish the draft as a pre-release | user approves → agent publishes (or user publishes from the UI) |
-| 10 | Verify the RC | manual host-OS checks — the checklists in [distribution.md](distribution.md) ("Release verification", incl. the attestation checks, PT-16); findings → fix commits → back to 6 with `-rc.(N+1)` | user + agent |
+| 10 | Verify the RC | manual host-OS checks — the checklists in [distribution.md](distribution.md) ("Release verification", incl. the attestation checks); findings → fix commits → back to 6 with `-rc.(N+1)` | user + agent |
 | 11 | Final bump + changelog | `npm run release:version -- X.Y.Z` (strips the rc); `npm run release:changelog -- X.Y.Z` | agent |
 | 12 | **P5 — final release** | proposal: commit `chore(release): vX.Y.Z`, tag `vX.Y.Z`, push | user approves → agent executes |
 | 13 | Review + publish | CI draft → review body + assets (checklists) → publish proposal | user approves → agent publishes |
-| 14 | Post-release sanity | the published release is downloadable; artifact version strings correct; every artifact passes `gh attestation verify <file> -R ursweiss/PicTrain` (PT-16) | agent (Linux) / user (other OSes) |
+| 14 | Post-release sanity | the published release is downloadable; artifact version strings correct; every artifact passes `gh attestation verify <file> -R ursweiss/PicTrain` | agent (Linux) / user (other OSes) |
 | 15 | Post-release disk cleanup | **final** release published → `npm run clean:target` (full `cargo clean`, regardless of size); after an **RC** → `npm run disk`, clean only if over the limit. Details: [development.md](development.md) "Disk hygiene". | agent |
 
 ## Failure paths
@@ -120,7 +120,7 @@ as the runbook proceeds.
 - **Published by mistake**: GitHub allows unpublishing inside a short
   grace window — act immediately, with a dedicated approval.
 
-## Updater signing & key custody (PT-5)
+## Updater signing & key custody
 
 Release builds sign their updater bundles (AppImage, deb, rpm, NSIS, MSI,
 `.app.tar.gz`) with the project minisign keypair and publish a merged
@@ -144,7 +144,7 @@ Custody rules:
 - Verification cannot be disabled, and every bundle is version-bound
   (`requireSignedVersion`) — see [distribution.md](distribution.md).
 
-## Update channels (PT-54)
+## Update channels
 
 The updater offers two release channels, selectable in Settings → Updates
 (default: **Stable**):

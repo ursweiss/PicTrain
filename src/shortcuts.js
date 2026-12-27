@@ -6,7 +6,7 @@
 //   - modifiers: ctrl (the Ctrl key), meta (Cmd on macOS, Super/Win elsewhere
 //     — written "cmd"/"command"/"meta"/"super"), shift, alt. On macOS the two
 //     primary modifiers are distinct keys; elsewhere the legacy fold is kept
-//     — "ctrl" matches Ctrl and the meta key (see matchesEvent, PT-38).
+//     — "ctrl" matches Ctrl and the meta key (see matchesEvent).
 //   - the final segment is the key. Aliases: "space"/" " for Space,
 //     "esc"/"escape", "del"/"delete", "plus"/"+", "minus"/"-".
 // A binding is stored normalized (lowercase, modifiers in a canonical
@@ -17,7 +17,7 @@
 // physical code names the US key position, and on swapped layouts (QWERTZ:
 // the key labeled "Z" has code KeyY; AZERTY: the key labeled "A" has code
 // KeyQ) or non-Latin alphabets (Russian: the key labeled "Ф" has code KeyA)
-// the code letter is not the keycap the user pressed (PT-53):
+// the code letter is not the keycap the user pressed:
 //   - letters keep single-char tokens ("f", "z", "ф", "あ") — recorded from
 //     the produced character when it is a letter of ANY script, matched by
 //     the event's produced character on a NON-numpad key: a letter binding
@@ -40,7 +40,7 @@
 // Each command may have MULTIPLE bindings. A command with an explicit empty
 // binding list is unbound (the key does nothing). A command missing from the
 // map gets its default bindings — platform-aware: on macOS the defaults use
-// the Cmd (meta) modifier, elsewhere Ctrl (PT-38).
+// the Cmd (meta) modifier, elsewhere Ctrl.
 
 import { isMacOS } from "./platform.js";
 
@@ -78,7 +78,7 @@ const COMMAND_BY_ID = Object.freeze(
   Object.fromEntries(COMMANDS.map((c) => [c.id, c])),
 );
 
-// Modifier aliases → canonical modifier slots (PT-38): ctrl/control is the
+// Modifier aliases → canonical modifier slots: ctrl/control is the
 // Ctrl key; cmd/command/meta/super is the meta key (Cmd on macOS, Super/Win
 // elsewhere — the two are distinct bindings on macOS).
 const CTRL_MODIFIER_ALIASES = new Set(["ctrl", "control"]);
@@ -157,7 +157,7 @@ export function normalizeKey(key) {
 // the top row producing "1" on a US keyboard, while "Numpad1" is its numpad
 // twin. Digit/named/numpad bindings are keyed by physical code so a top-row
 // binding can never fire on the numpad, and vice versa. Letters are the
-// exception (PT-53): the code names the US key position, so on swapped
+// exception: the code names the US key position, so on swapped
 // layouts (QWERTZ Y/Z, AZERTY Q/A) or non-Latin alphabets the code letter
 // is not the pressed keycap — letter tokens carry the produced character
 // instead (any script). Tokens are stored as canonical strings:
@@ -174,7 +174,7 @@ export function normalizeKey(key) {
 
 /**
  * A single-letter token — any script (Latin, Cyrillic, Greek, Armenian,
- * CJK, …). PT-53: letters are identified by their produced character, on any
+ * CJK, …). Letters are identified by their produced character, on any
  * keyboard layout — the code names the US key position, which is not the
  * keycap a non-US layout (or a non-Latin alphabet) puts there.
  */
@@ -198,7 +198,7 @@ function isSymbolToken(token) {
  *     position: on a swapped layout (QWERTZ: the key labeled "Z" is KeyY;
  *     AZERTY: the key labeled "A" is KeyQ) or a non-Latin alphabet (Russian:
  *     the key labeled "Ф" is KeyA) the code letter is not the pressed keycap,
- *     so the produced character defines the token (PT-53). The code letter is
+ *     so the produced character defines the token. The code letter is
  *     the fallback for events whose key is not a letter (Ctrl combos that
  *     deliver control characters, dead keys, missing event.key).
  *   - digits → the digit char (Digit0–Digit9) — top row only; a shifted digit
@@ -224,7 +224,7 @@ function tokenFromCode(event, code) {
   const produced = normalizeKey(event.key ?? "");
   if (!produced || MODIFIER_KEYS.has(produced)) return null;
   // A letter at any position (e.g. Russian ё on the US Backquote key) —
-  // letters are recordable wherever the layout produces them (PT-53).
+  // letters are recordable wherever the layout produces them.
   if (isLetterToken(produced)) return produced;
   if (isSymbolToken(produced)) return produced;
   if (code.toLowerCase() === produced && KNOWN_KEYS.has(produced)) return produced;
@@ -247,7 +247,7 @@ function legacyTokenFromKey(event) {
 /**
  * Returns true when the binding `token` matches this event. Letters match by
  * their PRODUCED character on a non-numpad key — the same identity they are
- * recorded with (PT-53), so a letter binding fires on the key labeled with
+ * recorded with, so a letter binding fires on the key labeled with
  * that letter on the user's layout, not on a fixed physical position. Latin
  * letter tokens additionally match the US key position when the layout places
  * a NON-Latin letter there, so the Latin default bindings stay usable on
@@ -259,7 +259,7 @@ function tokenMatchesEvent(token, event) {
   const code = typeof event.code === "string" ? event.code : "";
   if (!code) return normalizeKey(event.key ?? "") === token;
   if (isLetterToken(token)) {
-    // Produced-character identity (PT-53). Numpad keys never produce letters,
+    // Produced-character identity. Numpad keys never produce letters,
     // but the guard keeps the top-row/numpad distinction airtight.
     const produced = normalizeKey(event.key ?? "");
     if (produced) {
@@ -384,7 +384,7 @@ export function normalizeBinding(str) {
 /**
  * Builds a binding string from a KeyboardEvent + its key, e.g. "ctrl+shift+f".
  * On macOS the two primary modifiers are recorded distinctly: ctrlKey →
- * "ctrl", metaKey → "meta" — Cmd+Ctrl+A records "meta+ctrl+a" (PT-38).
+ * "ctrl", metaKey → "meta" — Cmd+Ctrl+A records "meta+ctrl+a".
  * Elsewhere the legacy fold is kept: Ctrl and the meta key (Super/Win) both
  * record as "ctrl". (On Linux the webview does not even deliver the Super
  * modifier with the key — see docs/shortcuts.md.)
@@ -411,12 +411,12 @@ export function bindingFromEvent(event, platform) {
 /**
  * Returns true when `binding` matches `event`. On macOS the modifiers are
  * exact: "ctrl" matches the Ctrl key only, "meta" the Cmd key only — Cmd and
- * Ctrl are different keys there (PT-38). Elsewhere the legacy primary-modifier
+ * Ctrl are different keys there. Elsewhere the legacy primary-modifier
  * fold is kept: "ctrl" matches Ctrl and the meta key (Super/Win); a "meta"
  * binding still matches the meta key exactly (off macOS it can only arrive
  * via a settings file copied from a Mac — nothing records it there).
  * Letters are matched by their produced character on a non-numpad key — the
- * key labeled with that letter on the user's layout (PT-53); Latin tokens
+ * key labeled with that letter on the user's layout; Latin tokens
  * additionally match the US key position when the layout puts a non-Latin
  * letter there, so the Latin defaults stay usable on non-Latin keyboards.
  * Digits and named keys use the physical key (event.code): Digit1 / Enter
@@ -494,7 +494,7 @@ function displayKey(key) {
 /**
  * Returns a human-readable display string, e.g. "Ctrl+Shift+F". The meta
  * modifier displays as "Cmd" on macOS and "Super" elsewhere (a meta binding
- * can only appear off macOS via a settings file copied from a Mac — PT-38).
+ * can only appear off macOS via a settings file copied from a Mac).
  */
 export function formatBindingForDisplay(binding, platform) {
   const b = typeof binding === "string" ? parseBinding(binding) : binding;
@@ -519,7 +519,7 @@ export function defaultShortcuts() {
 /**
  * Applies the platform modifier to a list of canonical default bindings: on
  * macOS the primary-modifier token becomes "meta" (Cmd), elsewhere the
- * canonical "ctrl" form passes through unchanged (PT-38). The COMMANDS table
+ * canonical "ctrl" form passes through unchanged. The COMMANDS table
  * stores the canonical ctrl-form defaults; this is the single place the
  * platform distinction enters the default path.
  */
@@ -541,7 +541,7 @@ export function defaultBindingsFor(commandId, platform) {
  * - Unknown command ids are ignored.
  * - Each binding is normalized and deduplicated; invalid bindings are dropped.
  * - A command missing from the map gets its default bindings — platform-aware
- *   (on macOS the Cmd-form defaults, elsewhere Ctrl-form; PT-38).
+ *   (on macOS the Cmd-form defaults, elsewhere Ctrl-form).
  * - A command with an explicit empty array stays unbound.
  *
  * Returns a fresh map covering every known command.

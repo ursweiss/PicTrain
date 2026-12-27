@@ -5,7 +5,7 @@ description = "PicTrain — a cross-platform image and slideshow viewer"
 authors = ["PicTrain contributors"]
 license = "Apache-2.0"
 edition = "2021"
-# 1.94: required by tauri-plugin-opener (PT-22); heifer (PT-23) and image
+# 1.94: required by tauri-plugin-opener; heifer and image
 # 0.25.10 (Cargo.lock) need 1.88 — the opener plugin sets the effective MSRV.
 rust-version = "1.94"
 publish = false
@@ -27,7 +27,7 @@ tauri-build = { version = "=2.8.1", features = [] }
 wdio = ["dep:tauri-plugin-wdio-webdriver"]
 
 [dependencies]
-# Pinned to 2.13.1 (see plans/20261201T223738Z_PLAN.md §1).
+# Pinned to 2.13.1 (see ADR-00002).
 tauri = { version = "=2.13.1", features = ["protocol-asset", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -37,18 +37,18 @@ serde_json = "1"
 tokio = { version = "1", features = ["sync"] }
 dirs = "7"
 image = "0.25"
-# HEIC/HEIF decoding (PT-23): pure-Rust decoder (MIT OR Apache-2.0, no C
-# dependencies), decode-only feature set, exact pin (plan decision D9 —
-# plans/20261218T132352Z_PLAN.md). Drives the MSRV below.
+# HEIC/HEIF decoding: pure-Rust decoder (MIT OR Apache-2.0, no C
+# dependencies), decode-only feature set, exact pin (see ADR-00007).
+# Drives the MSRV below.
 heifer = { version = "=1.7.0", default-features = false, features = ["heic", "image"] }
 # XDG Desktop Portal backend (native on KDE Plasma / Wayland) — the GTK3
 # backend logs GLib-GIO-CRITICAL warnings when the file chooser opens a
 # folder. Requires the XDG portal backend + zenity (both present here).
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
-# Open external links (About tab: GitHub, Ko-fi — PT-22) in the default
+# Open external links (About tab: GitHub, Ko-fi) in the default
 # browser. Scoped in capabilities/default.json to the two hosts we link to.
 tauri-plugin-opener = "2"
-# In-app updates (PT-5): check/download/install + relaunch. Same range
+# In-app updates: check/download/install + relaunch. Same range
 # versioning as the other plugins; every update bundle is verified against
 # the minisign public key in tauri.conf.json (plugins.updater.pubkey) —
 # verification cannot be disabled. The frontend gates the update UI on
@@ -63,20 +63,20 @@ tauri-plugin-wdio-webdriver = { version = "2.0.0-next.1", optional = true }
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
 gtk = { version = "0.19", features = ["v3_24"] }
 
-# Slideshow sleep/lock/screensaver inhibition (PT-33): D-Bus calls to
+# Slideshow sleep/lock/screensaver inhibition: D-Bus calls to
 # org.freedesktop.ScreenSaver (session bus) + org.freedesktop.login1 (system
 # bus). zbus 5 is already in the tree via tauri-plugin-opener (same version
 # line, default features) — declaring it directly adds no new build weight.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
-# PT-49: direct access to the webview's WebKitSettings (webkit.rs). The crate
+# Direct access to the webview's WebKitSettings (webkit.rs). The crate
 # is already in the tree via wry — same 3.1.0, and the v2_40 feature matches
 # the existing union (v2_38 + v2_40 via wry's linux-body), so this adds no
 # build weight and does not change the linked library (webkit2gtk-4.1).
 webkit2gtk = { version = "3", features = ["v2_40"] }
 
-# Windows: SetThreadExecutionState lives in Win32_System_Power (PT-33) and
-# GetUserDefaultLocaleName (the user's region-format locale, PT-40) in
+# Windows: SetThreadExecutionState lives in Win32_System_Power and
+# GetUserDefaultLocaleName (the user's region-format locale) in
 # Win32_Globalization. windows-sys 0.61 is already in the tree (tao/zbus/tokio/…)
 # — the feature only adds declarations, no new crate build weight.
 [target.'cfg(target_os = "windows")'.dependencies]

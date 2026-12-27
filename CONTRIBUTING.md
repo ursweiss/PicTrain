@@ -29,7 +29,7 @@ enforced by a git hook (`commitlint`) — a commit whose message doesn't
 match is rejected:
 
 ```
-feat(viewer): add hold-last-frame swaps (PT-26)
+feat(viewer): add hold-last-frame swaps
 └┬──┘ └──┬──┘ └────────────┬───────────────────┘
 type   scope         subject (≤ 100 chars)
 ```

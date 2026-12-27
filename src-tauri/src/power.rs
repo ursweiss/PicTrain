@@ -1,4 +1,4 @@
-//! Sleep/lock/screensaver inhibition while the slideshow plays (PT-33).
+//! Sleep/lock/screensaver inhibition while the slideshow plays.
 //!
 //! The frontend drives this through the `set_slideshow_inhibit(active)`
 //! command — acquire when the engine starts/resumes playing, release when it

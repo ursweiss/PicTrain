@@ -14,7 +14,7 @@
 
 import appIconMarkup from "../assets/icons/app-icon.svg?raw";
 import { icon } from "../icons.js";
-// PT-38: modifier-key naming in the close-button tooltip (Cmd on macOS,
+// Modifier-key naming in the close-button tooltip (Cmd on macOS,
 // Ctrl elsewhere).
 import { primaryModifierName } from "../platform.js";
 
@@ -28,7 +28,7 @@ export const FULLSCREEN_CLASS = "window-fullscreen";
 
 /** Markup for the title bar (pure, testable). The maximize button starts in
  * "maximize" state; `createTitlebar` updates it to the live window state.
- * `platform` (PT-38) names the primary modifier in the close tooltip — Cmd on
+ * `platform` names the primary modifier in the close tooltip — Cmd on
  * macOS, Ctrl elsewhere. */
 export function titlebarMarkup(platform) {
   const mod = primaryModifierName(platform);
@@ -56,7 +56,7 @@ function isButtonTarget(event) {
  * - `onDragStart`: called on mousedown over the drag region (not on buttons) —
  *   starts a native window drag. Drag must never start from a button or a text
  *   selection: it is guarded by `isButtonTarget`.
- * - `platform`: the OS family ("macos" | "linux" | "windows", PT-38) — the
+ * - `platform`: the OS family ("macos" | "linux" | "windows") — the
  *   close-button tooltip names the primary modifier accordingly (Cmd on macOS,
  *   Ctrl elsewhere). Omit for the non-macOS naming.
  *

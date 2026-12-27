@@ -45,7 +45,7 @@ extension map plus the HEIC family, case-insensitive):
 Formats PicTrain does *not* decode (AVIF, SVG, …) are deliberately
 not registered — registration must never advertise files the app cannot open.
 
-### HEIC/HEIF support (PT-23)
+### HEIC/HEIF support
 
 HEIC/HEIF photos (iPhones' default format) are decoded by the pure-Rust
 [`heifer`](https://crates.io/crates/heifer) crate (MIT OR Apache-2.0 — no C
@@ -109,7 +109,7 @@ and refreshes a **user-level** desktop entry — no root required:
 To undo the registration: delete the two files above (or disable it by
 removing the entry — PicTrain re-creates it on the next AppImage launch).
 
-## Canonical AppImage filename (Linux, PT-55)
+## Canonical AppImage filename (Linux)
 
 The Tauri updater replaces an AppImage **in place** — the file the app runs
 from is overwritten with the new version — so a versioned download name
@@ -130,7 +130,7 @@ Release asset names are produced by tauri-bundler and keep its conventions
 (`PicTrain_<version>_amd64.AppImage`); only the *installed* file gets the
 canonical name.
 
-## Linux: single instance and the Wayland switcher icon (PT-51, PT-52)
+## Linux: single instance and the Wayland switcher icon
 
 ### Single instance and the `%F` hand-off
 
@@ -150,12 +150,12 @@ process reaches GTK/Tauri:
 
 Degraded modes are safe: no `$XDG_RUNTIME_DIR`, a bind conflict with a live
 primary, or the E2E test builds (`TAURI_WEBDRIVER_PORT`) disable the hand-off
-and PicTrain behaves like before PT-51 (one process per launch). Closing the
+and PicTrain runs one independent process per launch (no hand-off). Closing the
 last window exits the app, as before; closing one of several only releases that
 window's resources (saved window state belongs to the main window, the cache is
 cleared on exit only with the last window, sleep inhibition is per window).
 
-### The switcher icon on Wayland: a known stack limitation (PT-52)
+### The switcher icon on Wayland: a known stack limitation
 
 KDE's app switcher (Alt+Tab / Overview) shows PicTrain's window with the
 generic orange "W" Wayland fallback icon instead of the app icon. This is
@@ -170,7 +170,7 @@ is tracked with full evidence and revisit conditions in
   `xdg_toplevel.set_app_id` — verified with `WAYLAND_DEBUG=1` on a build that
   had `app.enableGTKAppId` active (the flag registers GApplication on the
   session bus but produces no app_id) — and GTK3 exposes no icon-protocol API.
-  Tauri's `enableGTKAppId` flag was therefore removed again in PT-52: on this
+  Tauri's `enableGTKAppId` flag was therefore removed again: on this
   stack it only added a session-bus registration and bought nothing.
 - The titlebar icon, the menu entry and "Open with" are unaffected — they use
   the desktop entry and the GTK window icon directly.
@@ -222,7 +222,7 @@ Artifacts per runner:
 
 | Runner | Artifacts |
 |---|---|
-| `ubuntu-22.04` | `.deb`, `.rpm`, `.AppImage` + pacman `PKGBUILD`, `SRCINFO`, source `.tar.gz` + CycloneDX SBOMs (Rust + npm, PT-36) |
+| `ubuntu-22.04` | `.deb`, `.rpm`, `.AppImage` + pacman `PKGBUILD`, `SRCINFO`, source `.tar.gz` + CycloneDX SBOMs (Rust + npm) |
 | `macos-latest` (Apple Silicon) | `.app.tar.gz` + `.dmg` (aarch64) |
 | `macos-latest` (Intel, cross-built) | `.app.tar.gz` + `.dmg` (x64) |
 | `windows-latest` | `.msi` (WiX) + `.exe` (NSIS) |
@@ -249,7 +249,7 @@ Notes:
 
 The full procedure — SemVer policy, version proposal, dependency review,
 the RC cycle, changelog generation and the publish gates — lives in
-**[docs/release.md](release.md)** (the PT-29 runbook). Short version:
+**[docs/release.md](release.md)** (the runbook). Short version:
 `npm run release:version -- X.Y.Z` + `npm run release:changelog -- X.Y.Z`,
 commit, tag `vX.Y.Z`, push — CI builds all platforms into a **draft**
 release (generated notes); review with the checklists below ("Release
@@ -258,7 +258,7 @@ verification"), then publish.
 ## Unsigned builds (first launch)
 
 macOS and Windows builds are **not code-signed** — a deliberate decision
-(PT-16, below), not an oversight. Gatekeeper/SmartScreen warnings are
+(below), not an oversight. Gatekeeper/SmartScreen warnings are
 expected OS behavior — not a corrupted download, and not a PicTrain bug:
 
 - **macOS** — recent versions report *"PicTrain.app is damaged and can't be
@@ -278,7 +278,7 @@ Locally built apps are unaffected — the quarantine flag only lands on files
 downloaded from the internet. The README carries the same guidance
 prominently ("First launch — unsigned builds").
 
-### Why PicTrain is not code-signed (PT-16)
+### Why PicTrain is not code-signed
 
 Removing the launch warnings requires paid infrastructure on every platform
 that warns — and on Linux no such warning exists at all. Analyzed
@@ -298,14 +298,14 @@ The decision is revisited only if budget allows — then Windows first (the
 only warning with a real fix), with signing secrets in a GitHub environment
 with required reviewers (see the placeholder in `.github/workflows/release.yml`).
 
-**Rescope (2026-12-19)**: PT-16 was rescoped from "code signing" to
-**Sigstore artifact provenance** — the verdicts above stand (traditional
-signing stays rejected), and the rescoped ticket delivers the attestation
-work in the next section instead.
+**Rescope (2026-12-19)**: the signing decision was rescoped from
+"code signing" to **Sigstore artifact provenance** — the verdicts above
+stand (traditional signing stays rejected), and the rescoped work delivers
+the attestation in the next section instead.
 
-### App updates use minisign (PT-5 — shipped)
+### App updates use minisign (shipped)
 
-In-app updates (PT-5, shipped in this release cycle) do **not** depend on any
+In-app updates (shipped in this release cycle) do **not** depend on any
 of the above. The Tauri updater signs every update artifact (AppImage, deb,
 rpm, NSIS, MSI, `.app.tar.gz`) with its own **minisign keypair** (generated
 by `tauri signer generate`): the public key is embedded in the app
@@ -348,7 +348,7 @@ means **no future updates can be published to existing installs** — it is
 generated once, backed up offline, and never rotated casually (the custody
 runbook lives in [release.md](release.md)).
 
-### Artifact provenance — Sigstore attestations (PT-16)
+### Artifact provenance — Sigstore attestations
 
 Every release artifact carries a **GitHub Artifact Attestation**
 (Sigstore-backed SLSA build provenance), generated by `actions/attest` in
@@ -381,7 +381,7 @@ tab.
   attested subjects too.
 - **SBOM assets** — every release also carries two CycloneDX SBOMs
   (`pictrain-sbom-rust.json`, `pictrain-sbom-npm.json`; generated on the
-  Linux job — platform-independent, one per release, PT-36) as attested
+  Linux job — platform-independent, one per release) as attested
   subjects. When an advisory lands (Dependabot alert / RUSTSEC / GHSA),
   scan the SBOMs of the affected releases to answer "are we affected?"
   immediately (e.g. `grype sbom:<file>`, or manual component matching).
@@ -401,7 +401,7 @@ own hosts.
       PKGBUILD.
 - [x] deb/rpm/AppImage/pacman payloads carry the `MimeType=` desktop entry
       with `Exec=… %F` (verified by payload inspection).
-- [ ] The payload `MimeType=` includes `image/heic` and `image/heif` (PT-23).
+- [ ] The payload `MimeType=` includes `image/heic` and `image/heif`.
 - [x] AppImage self-registration: launching once writes the user-level entry
       and icon, cleans legacy entries, updates `mimeinfo.cache`, and leaves
       the default application untouched (verified on KDE Plasma).
@@ -412,9 +412,9 @@ own hosts.
 - [ ] Build the PKGBUILD with `makepkg` (Arch) and check the installed
       desktop entry.
 - [ ] Every downloaded CI artifact passes
-      `gh attestation verify <file> -R ursweiss/PicTrain` (PT-16).
+      `gh attestation verify <file> -R ursweiss/PicTrain`.
 - [ ] The SBOM assets (`pictrain-sbom-rust.json`, `pictrain-sbom-npm.json`)
-      are present on the release and pass `gh attestation verify` (PT-36).
+      are present on the release and pass `gh attestation verify`.
 
 ### macOS (on a Mac)
 
@@ -426,7 +426,7 @@ own hosts.
       (the `RunEvent::Opened` path).
 - [ ] The default application is unchanged by install/open.
 - [ ] Every downloaded CI artifact passes
-      `gh attestation verify <file> -R ursweiss/PicTrain` (PT-16).
+      `gh attestation verify <file> -R ursweiss/PicTrain`.
 
 ### Windows (on a Windows machine)
 
@@ -436,7 +436,7 @@ own hosts.
       the NSIS installer writes `Software\Classes` via `APP_ASSOCIATE`.
       Settings → Default apps is **unchanged** by the install (UserChoice is
       user-protected — no installer can set it).
-- [ ] `reg query HKCR\.heic` lists PicTrain (HEIC association, PT-23).
+- [ ] `reg query HKCR\.heic` lists PicTrain (HEIC association).
 - [ ] Opening a `.jpg` with PicTrain passes the file as an argument and it
       loads (the argv path — same mechanism as Linux).
 - [ ] Uninstalling removes the association entries (`APP_UNASSOCIATE` /
@@ -446,4 +446,4 @@ own hosts.
       for a viewer; changing it would need the single-instance plugin (plan
       approval required per AGENTS.md).
 - [ ] Every downloaded CI artifact passes
-      `gh attestation verify <file> -R ursweiss/PicTrain` (PT-16).
+      `gh attestation verify <file> -R ursweiss/PicTrain`.

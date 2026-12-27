@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// deps-check — read-only dependency report (PT-29, D7).
+// deps-check — read-only dependency report.
 //
 // Sections:
 //   1. npm outdated          — JS deps: current / wanted / latest
@@ -17,10 +17,10 @@
 //   6. cargo audit             — RUSTSEC advisories against the COMMITTED
 //                              lockfile (--file; cargo never touches the
 //                              project), incl. malicious-code removals
-//                              (PT-36 ①; dev tool, pinned — devTools below)
-//   7. npm audit               — GHSA advisories for the JS tree (PT-36 ①)
+//                              (dev tool, pinned — devTools below)
+//   7. npm audit               — GHSA advisories for the JS tree
 //   8. npm audit signatures    — registry signatures + Sigstore provenance
-//                              attestations (PT-36 ③): invalid signatures =
+//                              attestations: invalid signatures =
 //                              finding; missing provenance = informational
 //
 // Usage: npm run deps:check
@@ -55,7 +55,7 @@ async function crateVersions(name) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 10_000);
     const res = await fetch(`https://crates.io/api/v1/crates/${name}`, {
-      headers: { "User-Agent": "PicTrain-deps-check (PT-29)" },
+      headers: { "User-Agent": "PicTrain-deps-check " },
       signal: ctrl.signal,
     });
     clearTimeout(timer);
@@ -154,11 +154,11 @@ async function main() {
   console.log(updOut || "(nothing to update within ranges)");
 
   // 6. cargo audit (RUSTSEC advisories) ------------------------------------------
-  // PT-36 ①: detection layer for known vulnerabilities AND malicious-code
+  // Detection layer for known vulnerabilities AND malicious-code
   // removals (RustSec files "contained malicious code" advisories for crates
   // pulled from crates.io). --file audits the COMMITTED lockfile without
   // letting cargo touch the project. Findings are report material: this
-  // script never fails on them (PT-29 D7 semantics) — a finding means a
+  // script never fails on them (project-policy semantics) — a finding means a
   // proposal to fix via the normal, instructed update path.
   section("Security advisories — Rust (cargo audit / RUSTSEC)");
   const audit = run("cargo", ["audit", "--file", join("src-tauri", "Cargo.lock")]);
@@ -174,7 +174,7 @@ async function main() {
   }
 
   // 7. npm audit (GHSA advisories) ------------------------------------------------
-  // PT-36 ①: the same detection layer for the JS tree (GitHub Advisory DB —
+  // The same detection layer for the JS tree (GitHub Advisory DB —
   // RustSec advisories are imported there too). Non-zero exit = findings:
   // report material, never a script failure.
   section("Security advisories — npm (npm audit / GHSA)");
@@ -183,7 +183,7 @@ async function main() {
   console.log(npmAuditOut || "no known advisories for the JS dependency tree");
 
   // 8. npm audit signatures (registry signatures + provenance) --------------------
-  // PT-36 ③: verifies registry signatures (universal — every npm package
+  // Verifies registry signatures (universal — every npm package
   // version has one) and Sigstore provenance attestations (where published)
   // for the installed tree. READING THE REPORT: failed/invalid signatures =
   // finding (high signal — possible tampering, investigate); missing
@@ -202,12 +202,12 @@ async function main() {
   }
 
   console.log(
-    "\nPolicy (PT-29 D7): report automatic, change never automatic — applying updates\n" +
+    "\nPolicy: report automatic, change never automatic — applying updates\n" +
       "is an instructed step (chore(deps) commits); exact pins change only with dedicated\n" +
       "instruction + re-validation. Sandboxed preview: npm run deps:dry-run\n" +
       "Advisory/signature findings (§6–8): report material — fix via the normal\n" +
       "instructed update path, never automatically. Continuous notification between\n" +
-      "releases: Dependabot alerts (repo settings; PT-36).",
+      "releases: Dependabot alerts (repo settings).",
   );
 }
 

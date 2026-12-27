@@ -113,7 +113,7 @@ describe("parseBinding", () => {
     expect(parseBinding("shift+space")).toEqual({ ctrl: false, meta: false, shift: true, alt: false, key: "space" });
   });
 
-  it("parses cmd/meta/super as the meta modifier — distinct from ctrl (PT-38)", () => {
+  it("parses cmd/meta/super as the meta modifier — distinct from ctrl ", () => {
     expect(parseBinding("cmd+f")).toEqual({ ctrl: false, meta: true, shift: false, alt: false, key: "f" });
     expect(parseBinding("meta+f")).toEqual({ ctrl: false, meta: true, shift: false, alt: false, key: "f" });
     expect(parseBinding("super+f")).toEqual({ ctrl: false, meta: true, shift: false, alt: false, key: "f" });
@@ -178,7 +178,7 @@ describe("formatBindingForDisplay", () => {
     expect(formatBindingForDisplay("0")).toBe("0");
   });
 
-  it("displays meta as Cmd on macOS and Super elsewhere (PT-38)", () => {
+  it("displays meta as Cmd on macOS and Super elsewhere ", () => {
     expect(formatBindingForDisplay("meta+o", "macos")).toBe("Cmd+O");
     expect(formatBindingForDisplay("meta+o", "linux")).toBe("Super+O");
     expect(formatBindingForDisplay("meta+o")).toBe("Super+O"); // no platform → non-macOS
@@ -236,7 +236,7 @@ describe("matchesEvent", () => {
   });
 });
 
-describe("matchesEvent — macOS exact modifiers (PT-38)", () => {
+describe("matchesEvent — macOS exact modifiers ", () => {
   it("matches ctrl only on the Ctrl key", () => {
     expect(matchesEvent("ctrl+o", evt("o", { ctrlKey: true }), "macos")).toBe(true);
     expect(matchesEvent("ctrl+o", evt("o", { metaKey: true }), "macos")).toBe(false);
@@ -275,13 +275,13 @@ describe("bindingFromEvent", () => {
   });
 });
 
-describe("bindingFromEvent — macOS distinct modifiers (PT-38)", () => {
+describe("bindingFromEvent — macOS distinct modifiers ", () => {
   it("records Cmd as meta and Ctrl as ctrl", () => {
     expect(bindingFromEvent(evt("o", { metaKey: true }), "macos")).toBe("meta+o");
     expect(bindingFromEvent(evt("o", { ctrlKey: true }), "macos")).toBe("ctrl+o");
   });
 
-  it("records Cmd+Ctrl+A as ctrl+meta+a — the reported bug (PT-38)", () => {
+  it("records Cmd+Ctrl+A as ctrl+meta+a — the reported bug ", () => {
     expect(bindingFromEvent(evt("a", { ctrlKey: true, metaKey: true }), "macos")).toBe("ctrl+meta+a");
   });
 
@@ -318,7 +318,7 @@ describe("defaultShortcuts / defaultBindingsFor", () => {
     expect(defaultBindingsFor("quit")).toEqual(["ctrl+q"]);
   });
 
-  it("applies the macOS defaults — Cmd, not Ctrl (PT-38)", () => {
+  it("applies the macOS defaults — Cmd, not Ctrl ", () => {
     expect(defaultBindingsFor("openImport", "macos")).toEqual(["meta+o"]);
     expect(defaultBindingsFor("openImportFolder", "macos")).toEqual(["meta+shift+o"]);
     expect(defaultBindingsFor("settings", "macos")).toEqual(["meta+comma"]);
@@ -335,7 +335,7 @@ describe("defaultShortcuts / defaultBindingsFor", () => {
   });
 });
 
-describe("platformDefaultBindings (PT-38)", () => {
+describe("platformDefaultBindings ", () => {
   it("rewrites the ctrl token to meta on macOS only", () => {
     expect(platformDefaultBindings(["ctrl+o", "f"], "macos")).toEqual(["meta+o", "f"]);
     expect(platformDefaultBindings(["ctrl+shift+o"], "macos")).toEqual(["meta+shift+o"]);
@@ -388,15 +388,15 @@ describe("mergeShortcuts", () => {
     expect(merged.prev).toEqual(["arrowleft", "arrowup"]);
   });
 
-  it("fills missing commands with platform defaults (PT-38)", () => {
+  it("fills missing commands with platform defaults ", () => {
     const merged = mergeShortcuts({}, "macos");
     expect(merged.openImport).toEqual(["meta+o"]);
     expect(merged.prev).toEqual(["arrowleft", "arrowup"]);
     expect(mergeShortcuts({}, "linux").openImport).toEqual(["ctrl+o"]);
   });
 
-  it("keeps saved bindings literally on macOS — no migration (PT-38, N1)", () => {
-    // A v0.2.0-saved "ctrl+o" means physical Ctrl+O on macOS after PT-38;
+  it("keeps saved bindings literally on macOS — no migration (N1)", () => {
+    // A v0.2.0-saved "ctrl+o" means physical Ctrl+O on macOS after the modifier rework;
     // the recovery path is "Reset all to defaults" (platform defaults).
     const merged = mergeShortcuts({ openImport: ["ctrl+o"] }, "macos");
     expect(merged.openImport).toEqual(["ctrl+o"]);
@@ -419,7 +419,7 @@ describe("findCommand", () => {
     expect(findCommand(bindings, evt("o", { metaKey: true }))).toBe("openImport");
   });
 
-  it("matches the macOS defaults on Cmd only (PT-38)", () => {
+  it("matches the macOS defaults on Cmd only ", () => {
     const bindings = mergeShortcuts({}, "macos");
     expect(findCommand(bindings, evt("o", { metaKey: true }), "macos")).toBe("openImport");
     expect(findCommand(bindings, evt("o", { ctrlKey: true }), "macos")).toBeNull();
@@ -476,7 +476,7 @@ describe("findConflicts", () => {
     expect(findConflicts(bindings)).toEqual([]);
   });
 
-  it("detects conflicts between meta bindings like any other (PT-38)", () => {
+  it("detects conflicts between meta bindings like any other ", () => {
     const bindings = mergeShortcuts({ prev: ["meta+p"], toggleFullscreen: ["meta+p"] }, "macos");
     const conflicts = findConflicts(bindings);
     expect(conflicts).toHaveLength(1);
@@ -508,7 +508,7 @@ describe("reset-to-defaults", () => {
     expect(reset.next).toEqual(["arrowright", "arrowdown"]);
   });
 
-  it("resets to platform defaults (PT-38)", () => {
+  it("resets to platform defaults ", () => {
     expect(resetAllToDefaults("macos").openImport).toEqual(["meta+o"]);
     expect(resetAllToDefaults("linux").openImport).toEqual(["ctrl+o"]);
     const bindings = mergeShortcuts({ openImport: ["ctrl+j"] }, "macos");
@@ -589,7 +589,7 @@ describe("physical codes (event.code) — top row vs numpad", () => {
   });
 });
 
-describe("letter identity — produced character, not the US code letter (PT-53)", () => {
+describe("letter identity — produced character, not the US code letter ", () => {
   // QWERTZ (German/Swiss): the Y/Z positions are swapped vs the US layout
   // naming — the key labeled "Z" has code KeyY, the key labeled "Y" has code
   // KeyZ. event.code names the physical position; event.key is what the
@@ -735,7 +735,7 @@ describe("capture behavior changes (symbols record no shift state)", () => {
   });
 });
 
-describe("legacy fallback (missing event.code — D2 robustness net)", () => {
+describe("legacy fallback (missing event.code — robustness net)", () => {
   it("captures via the produced character when code is missing", () => {
     expect(bindingFromEvent(evt("f", { code: "" }))).toBe("f");
     expect(bindingFromEvent(evt("1", { code: "" }))).toBe("1");

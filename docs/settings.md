@@ -24,7 +24,7 @@ moves through the three themes and persists the choice immediately.
 | `mouseWheelFunction` | string | `"next-previous"` | `"next-previous"`, `"zoom"` | What the mouse wheel does while viewing |
 | `mouseWheelModifier` | string | `"ctrl"` | `"ctrl"`, `"shift"`, `"alt"` | Modifier key held to temporarily switch the wheel function to its opposite (see below) |
 | `zoomAnchor` | string | `"mouse"` | `"mouse"`, `"center"` | Where zoom operations are anchored (see below) |
-| `holdNavigation` | string | `"load"` | `"load"`, `"skip"` | What happens when a navigation key is held (PT-26): `"load"` drops key repeats while an image is loading — navigation advances at the load rate and no image is skipped; `"skip"` navigates on every repeat (the legacy behavior — images are skipped until the key is released; the chrome shows during the hold and hides on release) |
+| `holdNavigation` | string | `"load"` | `"load"`, `"skip"` | What happens when a navigation key is held: `"load"` drops key repeats while an image is loading — navigation advances at the load rate and no image is skipped; `"skip"` navigates on every repeat (the legacy behavior — images are skipped until the key is released; the chrome shows during the hold and hides on release) |
 | `panStepSmall` | number (px, whole pixels) | `250` | integer 10–2000; invalid values fall back to the default; must be smaller than `panStepLarge` | Small keyboard-pan step (Ctrl+Arrows) |
 | `panStepLarge` | number (px, whole pixels) | `500` | integer 10–2000; invalid values fall back to the default; must be larger than `panStepSmall` | Large keyboard-pan step (Shift+Arrows) |
 | `restoreWindowSizePosition` | boolean | `true` | — | Save/restore window size, position & fullscreen state |
@@ -34,10 +34,10 @@ moves through the three themes and persists the choice immediately.
 | `folderHandling` | object | see below | — | Folder handling defaults |
 | `cachePolicy` | object | see below | — | Cache cleanup policy (mode + per-folder age/size limits) |
 | `shortcuts` | object | `{}` | — | Command id → list of bindings (see below) |
-| `updateCheckInterval` | string | `"weekly"` | `"off"`, `"daily"`, `"weekly"` | How often the app checks for updates automatically (PT-5, see Updates below); the manual check always works |
-| `updateChannel` | string | `"stable"` | `"stable"`, `"preRelease"` | Which release channel update checks run on (PT-54): `"stable"` = final releases only; `"preRelease"` = also release candidates (see Updates below) |
+| `updateCheckInterval` | string | `"weekly"` | `"off"`, `"daily"`, `"weekly"` | How often the app checks for updates automatically (see Updates below); the manual check always works |
+| `updateChannel` | string | `"stable"` | `"stable"`, `"preRelease"` | Which release channel update checks run on: `"stable"` = final releases only; `"preRelease"` = also release candidates (see Updates below) |
 | `lastUpdateCheckAt` | number (epoch ms) or null | `null` | positive integer, or null = never | When the last successful update check ran — written by the update service, shown in the Updates tab |
-| `macosUpdatesAcknowledged` | boolean | `false` | — | One-time acknowledgment of the macOS update warning (unsigned builds); macOS updates stay gated until `true` (PT-5) |
+| `macosUpdatesAcknowledged` | boolean | `false` | — | One-time acknowledgment of the macOS update warning (unsigned builds); macOS updates stay gated until `true` |
 
 ### `theme`
 
@@ -74,7 +74,7 @@ the wheel is set to next/previous image, holding Ctrl scrolls through the images
 while held; when set to zoom, holding Ctrl steps through the images. The behavior ends as soon as the key is
 released (it does not toggle), and uses no extra state — the held modifier is read directly off each wheel event.
 
-The values are literal modifier keys (PT-38):
+The values are literal modifier keys:
 
 - `"ctrl"`: the Ctrl key — the default on Linux/Windows.
 - `"meta"`: the Cmd key — offered in the settings UI on macOS only, and the
@@ -171,7 +171,7 @@ visible while hovering it").
 | Field | Type | Default | Valid values | Notes |
 | --- | --- | --- | --- | --- |
 | `interval` | number (seconds) | `5` | `> 0`, floored | Clamped to a minimum of **0.5 s** by the engine. The interval is the time the image is **shown after the transition is done** — the transition duration is excluded from it |
-| `transition` | string | `"simple"` | `"simple"`, `"fade"`, `"slide"` | The slideshow image-swap animation. `"simple"` is the plain switch (no animation); `"fade"` crossfades the image; `"slide"` slides the image in from the side of the navigation direction (the old image slides out). Applied in slideshow mode only — browsing navigation swaps without animation, but in both modes the outgoing image stays on screen until the incoming one has loaded (PT-26), so navigation never blanks the stage. Also changeable in the slideshow pill's upward menu |
+| `transition` | string | `"simple"` | `"simple"`, `"fade"`, `"slide"` | The slideshow image-swap animation. `"simple"` is the plain switch (no animation); `"fade"` crossfades the image; `"slide"` slides the image in from the side of the navigation direction (the old image slides out). Applied in slideshow mode only — browsing navigation swaps without animation, but in both modes the outgoing image stays on screen until the incoming one has loaded, so navigation never blanks the stage. Also changeable in the slideshow pill's upward menu |
 | `transitionDuration` | number (seconds) | `0.5` | `0.1`–`5` | The transition duration in seconds (clamped to the bounds). Excluded from the interval: the next slide fires `interval + transitionDuration` after the previous one. Ignored by the `simple` transition |
 | `order` | string | `"sequential"` | `"sequential"`, `"random"` | Random order uses a Fisher-Yates permutation per cycle, with no immediate repeats |
 | `repeat` | string | `"once"` | `"once"`, `"endless"` | `"once"` stops at the end of the list; `"endless"` wraps around (sequential) or reshuffles (random) |
@@ -227,7 +227,7 @@ content also closes an open settings modal.
 ## `cachePolicy`
 
 The disk caches (thumbnails under `<cache_dir>/pictrain/thumbnails/` and the
-HEIC full-size transcode copies under `<cache_dir>/pictrain/full/`, PT-23)
+HEIC full-size transcode copies under `<cache_dir>/pictrain/full/`)
 are bounded so they can never grow without limit. The policy is stored in camelCase
 JSON as `{ "mode": ..., "thumbnails": {...}, "full": {...} }` — one mode plus
 a per-folder age/size limit.
@@ -236,14 +236,14 @@ a per-folder age/size limit.
 | --- | --- | --- | --- |
 | `mode` | string | `"limited"` | `"limited"` (Fast, default): bounded on-disk cache. `"onExit"` (Secure): the same bounded cache, deleted entirely when the app closes. `"neverCache"` (Very secure): nothing is written to disk — thumbnails and HEIC viewing copies are generated in memory |
 | `thumbnails` | object | see below | Limits (ignored in neverCache mode, but stored and restored). Has `maxAgeHours` (number, hours — null = unlimited) and `maxSizeBytes` (number, bytes — null = unlimited) |
-| `full` | object | see below | Limits for the full-size HEIC transcode cache (PT-23) — same fields. Settings files written before PT-23 lack this field; it falls back to the defaults on load |
+| `full` | object | see below | Limits for the full-size HEIC transcode cache — same fields. Settings files written before the HEIC support lack this field; it falls back to the defaults on load |
 | Default limits | object | `{ "maxAgeHours": 168, "maxSizeBytes": 268435456 }` | Both caches start at **7 days / 256 MiB** — small, generous, and easy to raise in Settings → Cache |
 
 ### Behavior
 
 - **Fast (default)** — the cache folders are bounded by age and size.
 - **Secure** — same boundaries as Fast, plus the cache is deleted on app exit (window close; crashes and forced kills are not hooked — see note below).
-- **Very secure** — nothing is written to disk: `ensure_thumbnail` and `ensure_transcoded_image` (HEIC viewing copies, PT-23) return in-memory JPEG data URIs.
+- **Very secure** — nothing is written to disk: `ensure_thumbnail` and `ensure_transcoded_image` (HEIC viewing copies) return in-memory JPEG data URIs.
 
 The boundaries are applied at startup (before the window is shown — nothing is in use) and after every settings save. In **Secure** mode, the cache folders are also cleared on exit; in **Very secure** mode, leftover files from an earlier Fast/Secure session are removed at startup and nothing is ever written.
 
@@ -287,7 +287,7 @@ Merge rules (`mergeShortcuts` in `src/shortcuts.js`):
   nothing).
 - Conflicts (the same binding on two commands) are flagged in the modal.
 
-## Updates (PT-5)
+## Updates
 
 The **Updates tab** (between Shortcuts and About) and the update service
 (`src/updater.js`) handle in-app updates:
@@ -298,7 +298,7 @@ The **Updates tab** (between Shortcuts and About) and the update service
   available update shows as a red dot on the settings buttons (viewer and
   landing) and a banner in the General tab — never a popup or overlay on
   startup.
-- **Release channel** (PT-54) — `updateChannel` (`stable` / `preRelease`,
+- **Release channel** — `updateChannel` (`stable` / `preRelease`,
   default stable), selectable in the Updates tab. Stable checks the
   stable-release feed (final releases only — GitHub's "latest" excludes
   pre-releases); pre-release discovers the newest published release of any

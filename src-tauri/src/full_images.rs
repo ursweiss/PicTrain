@@ -1,6 +1,6 @@
-//! Full-size HEIC transcode cache (PT-23).
+//! Full-size HEIC transcode cache.
 //!
-//! The webview cannot render HEIC (plan §2), so full-size HEIC viewing
+//! The webview cannot render HEIC, so full-size HEIC viewing
 //! copies are transcoded here: decode → JPEG → atomic disk cache, keyed by
 //! (canonical path, mtime) exactly like the thumbnail cache
 //! (`thumbnails::cache_key`) but in its own folder (`<cache>/pictrain/full/`)
@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-/// JPEG quality for full-size viewing copies (decision D6).
+/// JPEG quality for full-size viewing copies.
 pub const TRANSCODE_QUALITY: u8 = 90;
 
 /// Returns the full-size transcode cache directory inside `cache_dir`.

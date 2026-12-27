@@ -1,10 +1,10 @@
-//! Linux single-instance hand-off (PT-51).
+//! Linux single-instance hand-off.
 //!
-//! Why this exists: PT-51 introduced it together with `app.enableGTKAppId`,
+//! Why this exists: the hand-off was introduced together with `app.enableGTKAppId`,
 //! which was meant to give Wayland compositors a stable app identity. That
 //! flag turned out to be inert on the GTK3 stack — GTK3 never sends
-//! `xdg_toplevel.set_app_id` (verified; see `docs/known-issues.md`, PT-52) —
-//! and was removed again. What PT-51 needed was the single-instance semantics
+//! `xdg_toplevel.set_app_id` (verified; see `docs/known-issues.md`) —
+//! and was removed again. What the hand-off needed was the single-instance semantics
 //! itself: without a mechanism, every launch after the first would be another
 //! independent process (separate window, separate cache sweeps, duplicate
 //! GApplication identities if the flag ever came back). This module provides
@@ -21,8 +21,8 @@
 //!
 //! Degraded modes are safe by design: no `$XDG_RUNTIME_DIR`, a bind conflict
 //! with a *live* primary, or the E2E test build (`TAURI_WEBDRIVER_PORT` set)
-//! simply disables the hand-off — PicTrain then behaves like before PT-51
-//! (independent processes per launch).
+//! simply disables the hand-off — PicTrain then behaves like the pre-hand-off
+//! app (independent processes per launch).
 //!
 //! The pure logic (socket path, message codec, stale-socket decision, the
 //! hand-off decision) is unit-tested; the IO surface (connect/bind/serve)

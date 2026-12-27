@@ -1,7 +1,7 @@
 //! Cache commands: folder statistics and the Clear / Cleanup actions.
 //!
 //! `get_cache_info` reports the current sizes of the cache folders
-//! (thumbnails + full-size transcodes, PT-23). `clear_cache` deletes
+//! (thumbnails + full-size transcodes). `clear_cache` deletes
 //! everything in them — the Clear-cache button in the settings modal uses
 //! it. `cleanup_cache` applies the age/size boundaries (or
 //! a full clear in neverCache mode) — the frontend calls it after persisting
@@ -17,7 +17,7 @@ use std::path::PathBuf;
 pub struct CacheInfo {
     /// Thumbnails folder statistics.
     pub thumbnails: crate::cache_policy::FolderCacheInfo,
-    /// Full-size transcode folder statistics (HEIC viewing copies, PT-23).
+    /// Full-size transcode folder statistics (HEIC viewing copies).
     pub full: crate::cache_policy::FolderCacheInfo,
 }
 

@@ -15,7 +15,7 @@ vanilla-JS frontend — no frameworks, no TypeScript.
 
 > **macOS/Windows downloads are unsigned.** PicTrain's macOS and Windows
 > builds are not code-signed — signing would require paid developer
-> accounts/certificates (decision: PT-16). Gatekeeper and SmartScreen will
+> accounts/certificates. Gatekeeper and SmartScreen will
 > warn on first launch. What to do and why:
 > [First launch — unsigned builds](#first-launch--unsigned-builds). Every
 > release artifact carries a Sigstore build-provenance attestation, though —
@@ -121,7 +121,7 @@ The raw release binary is at `src-tauri/target/release/pictrain`
 
 PicTrain's macOS and Windows builds are **not code-signed** — removing the
 warnings would require paid developer accounts/certificates, so shipping
-unsigned is a deliberate trade-off (decision: PT-16, analyzed in
+unsigned is a deliberate trade-off (analyzed in
 [docs/distribution.md](docs/distribution.md)). This is expected OS behavior —
 not a corrupted download, and not a PicTrain bug — but a downloaded app
 needs one extra step before it will start. Locally built apps
@@ -148,13 +148,13 @@ Apple Silicon (M1); the same steps apply to Intel Macs.
 **More info** → **Run anyway**.
 
 Signing would remove these steps — it costs money, so it is not planned for
-now (the PT-16 decision is documented in
+now (the decision is documented in
 [docs/distribution.md](docs/distribution.md)). App updates themselves are
-signed independently with minisign (PT-5): **Settings → Updates** shows
+signed independently with minisign: **Settings → Updates** shows
 available updates and installs them in place wherever the platform supports
 it (AppImage, deb, rpm, Windows; macOS behind an explicit acknowledgment).
-Every release artifact also carries a build-provenance attestation (Sigstore,
-PT-16): `gh attestation verify <file> -R ursweiss/PicTrain` confirms the
+Every release artifact also carries a build-provenance attestation (Sigstore):
+`gh attestation verify <file> -R ursweiss/PicTrain` confirms the
 download was built by this repo's CI.
 
 ### Run

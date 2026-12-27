@@ -1,4 +1,4 @@
-//! Canonical AppImage filename (PT-55).
+//! Canonical AppImage filename.
 //!
 //! The Tauri updater replaces an AppImage **in place** — it writes the new
 //! bytes over the file the app is running from — so the filename from the

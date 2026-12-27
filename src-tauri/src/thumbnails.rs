@@ -74,7 +74,7 @@ fn encode_jpeg(img: &image::DynamicImage) -> Result<Vec<u8>, String> {
 }
 
 /// Decodes `source` with the format determined by the file's content, not its
-/// extension (PT-50).
+/// extension.
 ///
 /// `image::open` dispatches purely on the extension, so a file saved with a
 /// mismatched extension — real-world case: WebP bytes in a `.jpeg`, from sites
@@ -96,9 +96,9 @@ fn decode_source(source: &Path) -> Result<image::DynamicImage, String> {
 /// returning JPEG bytes. Shared by both disk and in-memory generation paths so
 /// both apply identical rules. Pure: no I/O beyond the source read.
 pub fn generate_thumbnail(source: &Path) -> Result<Vec<u8>, String> {
-    // HEIC family (PT-23): decode through heifer (embedded-`thmb` preference,
+    // HEIC family: decode through heifer (embedded-`thmb` preference,
     // full-decode fallback — `heic::thumbnail_source`); everything else keeps
-    // the `image`-crate path, decoded by content (PT-50 — see `decode_source`).
+    // the `image`-crate path, decoded by content (see `decode_source`).
     let img = if crate::heic::is_heic_family(source) {
         crate::heic::thumbnail_source(source)?
     } else {
@@ -224,7 +224,7 @@ mod tests {
         dir
     }
 
-    /// HEIC fixtures live in `src-tauri/fixtures/` (PT-23).
+    /// HEIC fixtures live in `src-tauri/fixtures/`.
     fn heic_fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("fixtures")
@@ -348,7 +348,7 @@ mod tests {
     }
 
     /// Writes a small valid WebP to `path` — the bytes are WebP whatever the
-    /// extension says (PT-50 fixtures are mislabeled on purpose).
+    /// extension says (fixtures are mislabeled on purpose).
     fn make_webp(path: &Path, w: u32, h: u32) {
         let img = image::DynamicImage::new_rgb8(w, h);
         let mut bytes: Vec<u8> = Vec::new();
@@ -362,9 +362,9 @@ mod tests {
 
     #[test]
     fn generate_thumbnail_decodes_content_over_extension() {
-        // PT-50: WebP bytes in a `.jpeg` file — sites serving WebP at `.jpeg`
+        // WebP bytes in a `.jpeg` file — sites serving WebP at `.jpeg`
         // URLs produce exactly this. The extension says JPEG, the content says
-        // WebP; the content must win (regression: before PT-50 the JPEG decoder
+        // WebP; the content must win (regression: before the content-type fix the JPEG decoder
         // got the WebP bytes and failed with "Illegal start bytes").
         let dir = make_temp_dir("gen-mislabeled");
         let src = dir.join("photo.jpeg");

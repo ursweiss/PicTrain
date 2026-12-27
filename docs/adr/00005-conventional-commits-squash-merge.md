@@ -2,7 +2,7 @@
 
 **Status**: Accepted
 
-*Recorded retrospectively (2026-12-27); message rules enforced since PT-29, squash-merge practice since project start.*
+*Recorded retrospectively (2026-12-27); message rules enforced since their adoption, squash-merge practice since project start.*
 
 ## Context
 

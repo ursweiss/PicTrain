@@ -1,7 +1,7 @@
-//! Thin wrappers for the update surface (PT-5 + PT-54). The installation
+//! Thin wrappers for the update surface. The installation
 //! classification lives in `crate::update_support`; this file gathers the
 //! facts (env vars, executable path, os-release, target OS), owns the Tauri
-//! surface, and — since PT-54 — runs update checks for the selected release
+//! surface, and — since the channel rework — runs update checks for the selected release
 //! channel (the channel logic is the pure, unit-tested part below).
 
 use serde::Serialize;
@@ -63,7 +63,7 @@ pub fn update_installation_info() -> Result<UpdateSupportInfo, String> {
     })
 }
 
-// --- Release channels (PT-54) -------------------------------------------------
+// --- Release channels -------------------------------------------------
 //
 // The plugin's JS `check()` cannot override the manifest endpoint (it is
 // build-time config; multiple endpoints are a fallback list, not channels),
@@ -144,7 +144,7 @@ fn feed_url(channel: &str, tag: Option<&str>) -> Result<String, String> {
 /// Update metadata in the exact shape the plugin's `check` command returns
 /// (tauri-plugin-updater 2.14.1, `commands.rs` `Metadata` — camelCase serde).
 /// The frontend's `Update` class reads exactly these fields; a plugin upgrade
-/// must re-verify the shape (plan PT-54, coupling note).
+/// must re-verify the shape (coupling note).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateMetadata {
@@ -156,7 +156,7 @@ pub struct UpdateMetadata {
     raw_json: serde_json::Value,
 }
 
-/// Checks the selected release channel (PT-54) and returns the update in the
+/// Checks the selected release channel and returns the update in the
 /// plugin's own metadata shape — `null` when the channel has nothing newer.
 /// The install path is unchanged: the frontend hands the `rid` to the
 /// plugin's `download_and_install`, which downloads through the manifest URL

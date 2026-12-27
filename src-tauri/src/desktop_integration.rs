@@ -1,4 +1,4 @@
-//! Linux desktop integration for the AppImage artifact (PT-7).
+//! Linux desktop integration for the AppImage artifact.
 //!
 //! An AppImage registers nothing with the OS on its own: for PicTrain to
 //! appear in the desktop menu and in "Open with" for image files, a
@@ -25,13 +25,13 @@ pub const ENTRY_FILE_NAME: &str = "com.pictrain.viewer.desktop";
 /// Icon file name installed under `icons/hicolor/512x512/apps/`.
 pub const ICON_FILE_NAME: &str = "com.pictrain.viewer.png";
 
-/// Pre-rename registration files (identifier was `com.pictrain.app`, PT-7).
+/// Pre-rename registration files (identifier was `com.pictrain.app`).
 /// Removed on launch so the rename cannot leave duplicate menu entries.
 const LEGACY_ENTRY_FILE_NAME: &str = "com.pictrain.app.desktop";
 const LEGACY_ICON_FILE_NAME: &str = "com.pictrain.app.png";
 
 /// The image MIME types PicTrain opens — one per format in
-/// `image_list::SUPPORTED_FORMATS` plus the HEIC family (PT-23: `image/heic`
+/// `image_list::SUPPORTED_FORMATS` plus the HEIC family (`image/heic`
 /// and `image/heif` cover `.heic`/`.heif`/`.hif`; the tests below guard the
 /// sync).
 pub const MIME_TYPES: &str = "image/jpeg;image/png;image/tiff;image/gif;image/webp;image/bmp;image/vnd.microsoft.icon;image/heic;image/heif";
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn mime_types_cover_the_supported_formats_and_the_heic_family() {
         // Sync guard with image_list::SUPPORTED_FORMATS (Jpeg, Png, Tiff,
-        // Gif, WebP, Bmp, Ico) + the HEIC family (PT-23: image/heic and
+        // Gif, WebP, Bmp, Ico) + the HEIC family (image/heic and
         // image/heif).
         assert_eq!(MIME_TYPES.split(';').count(), 9);
     }

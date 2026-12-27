@@ -2,7 +2,7 @@
 
 **Status**: Accepted
 
-*Recorded retrospectively (2026-12-27); the decision has been in effect since PT-23.*
+*Recorded retrospectively (2026-12-27); the decision has been in effect since the HEIC support landed.*
 
 ## Context
 

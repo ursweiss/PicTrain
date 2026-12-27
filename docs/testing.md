@@ -85,7 +85,7 @@ verify the chrome, the landing screen and the viewer end-to-end on this
 platform (pure Wayland, KDE Plasma 6.8.3, no X11). See the "GUI testing"
 section of AGENTS.md for how it works (hidden window, embedded server,
 fixture generator). The fixture folder mixes generated PNGs with one
-committed HEIC binary (`fixtures/heic/photo4.heic`, PT-23 — pure Node cannot
+committed HEIC binary (`fixtures/heic/photo4.heic` — pure Node cannot
 synthesize HEIC), copied by the generator on every run. It cannot drive
 native dialogs or OS-level drag & drop —
 those are covered by the mocked vitest integration suite (`src/main.test.js`).

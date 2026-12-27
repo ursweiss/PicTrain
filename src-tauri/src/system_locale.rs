@@ -1,4 +1,4 @@
-//! The user's region-format locale tag (PT-40).
+//! The user's region-format locale tag.
 //!
 //! Date/time display must follow the region format configured in the OS, not
 //! the webview's default locale — which differs per platform and per engine:

@@ -1,12 +1,11 @@
-//! HEIC/HEIF support (PT-23): decoder init, format detection and decode
+//! HEIC/HEIF support: decoder init, format detection and decode
 //! helpers.
 //!
 //! Decoding runs on the pure-Rust `heifer` crate (MIT OR Apache-2.0, no C
-//! dependencies — see `plans/20261218T132352Z_PLAN.md` for the decision
-//! record). heifer applies the file's geometric transforms (`irot`/`imir`/
+//! dependencies — see ADR-00007 for the decision record). heifer applies the file's geometric transforms (`irot`/`imir`/
 //! `clap`) during decode, so decoded pixels are already upright and EXIF
-//! orientation needs no app-side handling (Phase-0 finding, plan §8). The
-//! transcode drops EXIF entirely (D4) — the JPEG viewing copy carries no
+//! orientation needs no app-side handling (Phase-0 finding). The
+//! transcode drops EXIF entirely — the JPEG viewing copy carries no
 //! metadata, GPS included.
 //!
 //! Two decode paths live here:
@@ -14,8 +13,8 @@
 //! - [`thumbnail_source`]: prefers the file's embedded `thmb` item (Apple
 //!   writes ~320×240 previews; Phase 0 measured them 10–30× faster than a
 //!   full decode) and falls back to the full primary image when absent.
-//! - [`transcode_jpeg`]: full-size 8-bit sRGB decode (ICC/nclx converted —
-//!   D5) encoded as JPEG at the given quality (D6).
+//! - [`transcode_jpeg`]: full-size 8-bit sRGB decode (ICC/nclx converted),
+//!   encoded as JPEG at the given quality.
 //!
 //! [`init`] registers heifer's `image`-crate decoding hooks as a safety net
 //! (any `image::open` on a HEIC file works even if a caller forgets to
@@ -25,7 +24,7 @@
 use std::path::Path;
 use std::sync::Once;
 
-/// HEIF-family extensions (decision D1), matched case-insensitively.
+/// HEIF-family extensions, matched case-insensitively.
 const HEIC_FAMILY_EXTENSIONS: [&str; 3] = ["heic", "heif", "hif"];
 
 /// Pixel guardrail: refuse to decode anything larger than this (200-MP-class
@@ -81,7 +80,7 @@ fn dynamic_from_rgba8(img: heifer::Image<u8>) -> Result<image::DynamicImage, Str
 /// else the full primary image. The caller applies the existing thumbnail
 /// rules (resize to `THUMB_HEIGHT`, never upscale).
 ///
-/// Phase 2 (PT-23) wires this into `thumbnails::generate_thumbnail` together
+/// Phase 2 wires this into `thumbnails::generate_thumbnail` together
 /// with HEIC detection; the dead-code allow mirrors the `slideshow` module
 /// pattern until then.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -100,8 +99,8 @@ pub fn thumbnail_source(source: &Path) -> Result<image::DynamicImage, String> {
 }
 
 /// Decodes a HEIC file to 8-bit sRGB and encodes JPEG — the full-size
-/// viewing copy (decisions D5 + D6). `quality` is the JPEG quality (0–100).
-/// Transforms are applied by heifer; EXIF/ICC are dropped (D4).
+/// viewing copy. `quality` is the JPEG quality (0–100).
+/// Transforms are applied by heifer; EXIF/ICC are dropped.
 pub fn transcode_jpeg(source: &Path, quality: u8) -> Result<Vec<u8>, String> {
     let bytes =
         std::fs::read(source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
@@ -156,7 +155,7 @@ mod tests {
     fn thumbnail_source_decodes_the_fixture_without_an_embedded_thumb() {
         // The generated fixtures carry no `thmb` item, so this exercises the
         // full-decode fallback. The `thmb`-preferred path was validated on
-        // the real iPhone corpus in Phase 0 (plan §8.3).
+        // the real iPhone corpus in Phase 0.
         let img = thumbnail_source(&fixture("fixture-64x48.heic")).expect("decode should succeed");
         assert_eq!((img.width(), img.height()), (64, 48));
     }

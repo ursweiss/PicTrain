@@ -1,7 +1,7 @@
-//! Full-size transcode command (PT-23).
+//! Full-size transcode command.
 //!
 //! `ensure_transcoded_image` produces the JPEG viewing copy a HEIC file is
-//! displayed through (the webview cannot render HEIC — plan §2/§3) and
+//! displayed through (the webview cannot render HEIC) and
 //! grants asset-protocol scope for the full-cache directory so the frontend
 //! can render it via `convertFileSrc`. The heavy decode runs via
 //! `spawn_blocking` (HEVC decoding is CPU-bound; the viewer loads one image

@@ -1,5 +1,5 @@
 // Generates valid RGBA PNGs for the E2E fixture folder and copies the
-// committed HEIC fixtures into it (PT-23).
+// committed HEIC fixtures into it.
 //
 // The app is launched with this folder as a CLI argument (see wdio.conf.js)
 // and the spec asserts on the rendered viewer. Generating the PNG fixtures at
@@ -99,7 +99,7 @@ for (const { name, rgb, width, height } of FIXTURES) {
   writeFileSync(file, makePng(width, height, rgb));
 }
 
-// HEIC fixtures (PT-23): committed binaries in fixtures/heic/ — pure Node
+// HEIC fixtures: committed binaries in fixtures/heic/ — pure Node
 // cannot synthesize HEIC. Copied on every run because the folder was wiped.
 const HEIC_DIR = join(__dirname, "heic");
 const heicFiles = readdirSync(HEIC_DIR).filter((f) => f.endsWith(".heic"));

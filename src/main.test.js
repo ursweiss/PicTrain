@@ -23,7 +23,7 @@ vi.mock("@tauri-apps/api/core", () => {
       if (name === "get_settings") return settingsRaw;
       if (name === "get_startup_paths") return [];
       if (name === "save_settings") return undefined;
-      // Slideshow sleep inhibition (PT-33) — the command is fire-and-forget.
+      // Slideshow sleep inhibition — the command is fire-and-forget.
       if (name === "set_slideshow_inhibit") return undefined;
       if (name === "open_images") {
         if (args && args.paths && args.paths.includes("/missing")) {
@@ -36,7 +36,7 @@ vi.mock("@tauri-apps/api/core", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     }),
@@ -59,7 +59,7 @@ vi.mock("@tauri-apps/api/webview", () => {
 vi.mock("@tauri-apps/api/event", () => {
   const handlers = {};
   // Ordered record of listen/emit calls — lets tests assert the ordering the
-  // PT-51 hand-off relies on (file-opened listener wired before window-ready).
+  //  hand-off relies on (file-opened listener wired before window-ready).
   const calls = [];
   return {
     listen: async (event, h) => {
@@ -85,8 +85,8 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 
 // The window API is mocked with a fake that records calls, so tests can
-// assert what the fullscreen buttons, the quit shortcut and the PT-48
-// cursor seed do. `__getFakeWindow` exposes the raw fakes for one-shot
+// assert what the fullscreen buttons, the quit shortcut and the cursor
+// seed do. `__getFakeWindow` exposes the raw fakes for one-shot
 // behaviors (e.g. a rejected seed).
 vi.mock("@tauri-apps/api/window", () => {
   const calls = {
@@ -182,7 +182,7 @@ describe("bootstrap", () => {
     expect(document.querySelector(".landing-drop")).toBeTruthy();
   });
 
-  it("announces window-ready only after the file-opened listener is wired (PT-51)", async () => {
+  it("announces window-ready only after the file-opened listener is wired ", async () => {
     __resetEventCalls();
     __resetFileOpenWired();
     await bootstrap();
@@ -250,7 +250,7 @@ describe("bootstrap", () => {
     expect(viewer.classList.contains("overlay-visible")).toBe(false);
   });
 
-  // PT-26: held-key behavior per the holdNavigation setting. ---------------
+  // Held-key behavior per the holdNavigation setting. ---------------
 
   it("load mode (default): held-key repeats advance at the load rate", async () => {
     await bootstrap();
@@ -289,7 +289,7 @@ describe("bootstrap", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("1 / 3");
   });
 
-  it("a repeat burst collapses to a single advance (rate window, PT-26)", async () => {
+  it("a repeat burst collapses to a single advance (rate window)", async () => {
     await bootstrap();
     document.querySelector(".landing-open").click();
     await tick();
@@ -304,7 +304,7 @@ describe("bootstrap", () => {
     expect(document.querySelector(".viewer-counter").textContent).toBe("2 / 3");
   });
 
-  it("a keyup cancels a deferred repeat navigation — the release wins (PT-26)", async () => {
+  it("a keyup cancels a deferred repeat navigation — the release wins ", async () => {
     await bootstrap();
     document.querySelector(".landing-open").click();
     await tick();
@@ -513,7 +513,7 @@ describe("Fullscreen buttons", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
@@ -599,7 +599,7 @@ describe("Fullscreen buttons", () => {
   });
 });
 
-describe("Cursor seed on viewer open (PT-48)", () => {
+describe("Cursor seed on viewer open ", () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="app"></div>';
     open.mockClear();
@@ -621,7 +621,7 @@ describe("Cursor seed on viewer open (PT-48)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, files: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, files: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
@@ -705,7 +705,7 @@ describe("Unload images", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
@@ -813,7 +813,7 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       if (name === "open_images") {
         if (args && args.paths && args.paths.includes("/missing")) {
@@ -1087,7 +1087,7 @@ describe("Phase 2: append / wheel / settings / shortcuts", () => {
     expect(document.querySelector(".settings-modal")).toBeNull();
   });
 
-  it("opens About-tab links through the opener plugin (PT-22)", async () => {
+  it("opens About-tab links through the opener plugin ", async () => {
     setSettingsMock({});
     await bootstrap();
 
@@ -1468,7 +1468,7 @@ describe("Phase 3: slideshow mode", () => {
     exitSlideshowViaPill();
   });
 
-  // PT-8: the settings modal path must propagate the transition to the live
+  // The settings modal path must propagate the transition to the live
   // viewer (and the running engine) like the pill menu does — otherwise a
   // modal change only takes effect after the viewer is rebuilt.
   it("applies the transition and duration from the settings modal to the viewer", async () => {
@@ -1571,11 +1571,11 @@ describe("Phase 3: slideshow mode", () => {
   });
 });
 
-// PT-33: the frontend drives the OS sleep/lock/screensaver inhibition through
+// The frontend drives the OS sleep/lock/screensaver inhibition through
 // the idempotent `set_slideshow_inhibit` command — acquire on play/resume,
 // release on pause/stop/end-of-list/list-change. The backend command itself
 // is covered by the cargo tests + the E2E run; here we assert the wiring.
-describe("PT-33: slideshow sleep inhibition", () => {
+describe("Slideshow sleep inhibition", () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="app"></div>';
     open.mockClear();
@@ -1620,7 +1620,7 @@ describe("PT-33: slideshow sleep inhibition", () => {
     await tick();
     const playBtn = document.querySelector(".viewer-slideshow-pill-play");
 
-    playBtn.click(); // pause — the hold goes away (plan D6)
+    playBtn.click(); // pause — the hold goes away
     await tick();
     expect(lastInhibit()).toEqual({ active: false });
 
@@ -1878,7 +1878,7 @@ describe("Custom title bar (frameless chrome)", () => {
   });
 });
 
-describe("PT-14: single-image folder expansion", () => {
+describe("Single-image folder expansion", () => {
   // The backend expand results for a "/photos" folder: 3 images (the opened
   // one at a position the tests control), a recursive variant with a
   // sub-folder image, and a folder that holds only the opened image.
@@ -1983,7 +1983,7 @@ describe("PT-14: single-image folder expansion", () => {
       'The folder "photos" contains 3 images. Open all of them?',
     );
     // No sub-folder images (the scans return the same list) — the recursive
-    // option would duplicate "Yes", so it is not offered (D7).
+    // option would duplicate "Yes", so it is not offered.
     const choices = [...dialog.querySelectorAll("[data-choice]")].map((b) => b.dataset.choice);
     expect(choices).toEqual(["no", "yes"]);
     dialog.querySelector('[data-choice="no"]').click();
@@ -1992,7 +1992,7 @@ describe("PT-14: single-image folder expansion", () => {
     expect(document.querySelector(".expand-dialog-backdrop")).toBeNull();
     expect(counter()).toBe("1 / 1");
     expect(nameShown()).toBe("b.jpg");
-    // Both scans run up front (D7); the plain open then handled the path.
+    // Both scans run up front; the plain open then handled the path.
     expect(expandCalls()).toHaveLength(2);
   });
 
@@ -2030,7 +2030,7 @@ describe("PT-14: single-image folder expansion", () => {
     expect(counter()).toBe("2 / 4");
   });
 
-  it("ask mode: the default dialog shows the sub-folder count (D7)", async () => {
+  it("ask mode: the default dialog shows the sub-folder count", async () => {
     setMocks(
       { folderHandling: { expandMode: "ask", replace: true } },
       {
@@ -2055,7 +2055,7 @@ describe("PT-14: single-image folder expansion", () => {
     await tick();
   });
 
-  it("ask mode: a failing recursive scan still offers the folder expansion (D7)", async () => {
+  it("ask mode: a failing recursive scan still offers the folder expansion", async () => {
     setMocks(
       { folderHandling: { expandMode: "ask", replace: true } },
       {
@@ -2096,14 +2096,14 @@ describe("PT-14: single-image folder expansion", () => {
     expect(document.querySelector(".expand-dialog-backdrop")).toBeNull();
     expect(counter()).toBe("1 / 1");
     expect(nameShown()).toBe("b.jpg");
-    // Nothing in the same folder → the sub-folders are checked too (D6):
+    // Nothing in the same folder → the sub-folders are checked too:
     // detection runs the cheap scan first, then the recursive one.
     expect(expandCalls()).toHaveLength(2);
     expect(expandCalls()[0][1].recursive).toBe(false);
     expect(expandCalls()[1][1].recursive).toBe(true);
   });
 
-  it("ask mode: images only in sub-folders trigger the two-choice variant (D6)", async () => {
+  it("ask mode: images only in sub-folders trigger the two-choice variant", async () => {
     const subfolderItems = [
       { path: "/photos/b.jpg", name: "b.jpg" },
       { path: "/photos/sub/d.png", name: "d.png" },
@@ -2322,7 +2322,7 @@ describe("PT-14: single-image folder expansion", () => {
   });
 });
 
-describe("OS file-open events (PT-7)", () => {
+describe("OS file-open events ", () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="app"></div>';
     open.mockClear();
@@ -2347,7 +2347,7 @@ describe("OS file-open events (PT-7)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
@@ -2385,7 +2385,7 @@ describe("OS file-open events (PT-7)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
@@ -2411,7 +2411,7 @@ describe("OS file-open events (PT-7)", () => {
   });
 });
 
-describe("HEIC transcode flow (PT-23)", () => {
+describe("HEIC transcode flow ", () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="app"></div>';
     open.mockClear();
@@ -2431,7 +2431,7 @@ describe("HEIC transcode flow (PT-23)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, full: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });
@@ -2465,7 +2465,7 @@ describe("HEIC transcode flow (PT-23)", () => {
       if (name === "get_cache_info") return { thumbnails: { bytes: 0, files: 0 }, full: { bytes: 0, files: 0 } };
       if (name === "clear_cache") return { removedBytes: 0, removedFiles: 0 };
       if (name === "cleanup_cache") return { removedBytes: 0, removedFiles: 0 };
-      // About-tab external links (PT-22) — the opener plugin command.
+      // About-tab external links — the opener plugin command.
       if (name === "plugin:opener|open_url") return undefined;
       throw new Error(`unexpected command ${name}`);
     });

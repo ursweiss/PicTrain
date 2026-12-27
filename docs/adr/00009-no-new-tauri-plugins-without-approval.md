@@ -2,7 +2,7 @@
 
 **Status**: Accepted
 
-*Recorded retrospectively (2026-12-27); scope reflects the current approved set (updater/process added by PT-54).*
+*Recorded retrospectively (2026-12-27); scope reflects the current approved set (updater/process added by).*
 
 ## Context
 
@@ -20,7 +20,7 @@ No new Tauri plugin without plan approval. The approved production set:
 - **opener** — external links; capability-scoped to the exact hosts the
   About tab links to (GitHub, Ko-fi).
 - **updater** — update delivery; every update bundle verified against the
-  minisign public key in `tauri.conf.json` (PT-54).
+  minisign public key in `tauri.conf.json`.
 - **process** — restart only (`process:allow-restart`).
 
 `tauri-plugin-wdio-webdriver` is **test-only**: gated behind the `wdio`

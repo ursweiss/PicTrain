@@ -1,4 +1,4 @@
-//! OS family detection (PT-38): the frontend needs to know which OS it runs
+//! OS family detection: the frontend needs to know which OS it runs
 //! on to present the correct modifier-key names and defaults (Cmd on macOS,
 //! Ctrl elsewhere). Pure compile-time mapping — `std::env::consts::OS` is a
 //! constant of the compilation target — so there is no I/O and no platform

@@ -1,6 +1,6 @@
 # PicTrain PR title lint — the PR title becomes the squash-merge
 # commit on main, which is the changelog entry (git-cliff). Enforce
-# Conventional Commits on it pre-merge (PT-30).
+# Conventional Commits on it pre-merge.
 #
 # Advisory check — NOT a required status check: Dependabot's PR title
 # is fixed ("Bump …") and can never be conventional. The recommended
@@ -51,7 +51,7 @@ jobs:
         run: npm ci
 
       # commitlint reads the message from stdin and exits 1 on problems
-      # (verified locally 2026-12-19, PT-30 §3.7 — pinned commitlint
+      # (verified locally 2026-12-19 — pinned commitlint
       # 21.3.0). printf '%s\n' — the title is data via env, never
       # script text.
       - name: Lint the PR title

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// bump-version — set the app version in all files at once (PT-29, D6).
+// bump-version — set the app version in all files at once.
 //
 // Usage: npm run release:version -- <version>   (e.g. 1.0.0-rc.1, 1.0.0)
 //
@@ -13,7 +13,7 @@
 //   5. Re-runs check-versions and prints a summary + `git diff --stat`.
 //
 // It never commits, tags or pushes — those are separate, approved steps
-// (PT-29 D11). After the bump: review, commit as `chore(release): vX.Y.Z`,
+//. After the bump: review, commit as `chore(release): vX.Y.Z`,
 // tag vX.Y.Z.
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -142,7 +142,7 @@ function main() {
   const diff = spawnSync("git", ["diff", "--stat"], { cwd: root, encoding: "utf8" });
   if (diff.stdout) console.log(diff.stdout.trimEnd());
   console.log(
-    `\nNext (PT-29 runbook): review, commit as "chore(release): v${target}", tag v${target}.`,
+    `\nNext (runbook): review, commit as "chore(release): v${target}", tag v${target}.`,
   );
 }
 

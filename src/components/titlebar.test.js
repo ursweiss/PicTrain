@@ -35,7 +35,7 @@ describe("titlebarMarkup", () => {
     expect(bar.querySelector(".titlebar-maximize").innerHTML).toContain('data-icon="window-maximize"');
   });
 
-  it("names the primary modifier in the close tooltip per platform (PT-38)", () => {
+  it("names the primary modifier in the close tooltip per platform ", () => {
     document.body.innerHTML = SHELL;
     const bar = document.querySelector(".titlebar");
     // Default (no platform): the non-macOS naming — Ctrl.

@@ -15,7 +15,7 @@ pub(crate) mod settings;
 // module is intentionally not wired into any Tauri command yet — suppress
 // the dead-code warnings only for non-test builds where it is unused.
 pub(crate) mod cache_policy;
-// Canonical AppImage filename (PT-55): the app renames its own AppImage to
+// Canonical AppImage filename: the app renames its own AppImage to
 // `PicTrain-<arch>.AppImage` at startup and relaunches from the new path, so
 // the versioned name from the initial download can never go stale across
 // in-app updates. Linux-only, like desktop_integration.
@@ -23,29 +23,29 @@ pub(crate) mod cache_policy;
 mod appimage_naming;
 #[cfg(target_os = "linux")]
 mod desktop_integration;
-// Linux single-instance hand-off (PT-51, re-scoped by PT-52): a second launch
+// Linux single-instance hand-off: a second launch
 // forwards its startup paths to the running instance over a runtime-dir unix
 // socket and exits — proper single-instance semantics plus the
 // "open a folder/file in a new window" UX, independent of any GTK/app-id
-// mechanism (the app-id flag PT-51 tried was inert on GTK3 and is gone).
+// mechanism (the app-id flag tried was inert on GTK3 and is gone).
 #[cfg(target_os = "linux")]
 mod single_instance;
-// HEIC support (PT-23): decoder init/helpers + the full-size transcode cache.
+// HEIC support: decoder init/helpers + the full-size transcode cache.
 pub(crate) mod full_images;
 pub(crate) mod heic;
 #[cfg(test)]
 mod large_profile;
-// OS family detection for modifier-key naming and defaults (PT-38): pure
+// OS family detection for modifier-key naming and defaults: pure
 // compile-time mapping behind the get_platform command.
 pub(crate) mod platform;
-// Sleep/lock/screensaver inhibition while the slideshow plays (PT-33): pure
+// Sleep/lock/screensaver inhibition while the slideshow plays: pure
 // hold/release state machine + cfg-gated platform implementations
 // (D-Bus on Linux, SetThreadExecutionState on Windows, IOKit assertions on
 // macOS). Driven by the set_slideshow_inhibit command.
 mod power;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) mod slideshow;
-// OS region-format locale tag for date/time formatting (PT-40): POSIX locale
+// OS region-format locale tag for date/time formatting: POSIX locale
 // env vars (LC_TIME first — the category the desktop region format controls)
 // on Unix, the user's "Standards and Formats" locale on Windows, and `None`
 // on macOS (WebKit's default already follows AppleLocale). Normalized to a
@@ -53,10 +53,10 @@ pub(crate) mod slideshow;
 pub(crate) mod system_locale;
 pub(crate) mod thumb_worker;
 pub(crate) mod thumbnails;
-// Installation-type detection for in-app updates (PT-5): pure classification
+// Installation-type detection for in-app updates: pure classification
 // of what the running PicTrain is, so the frontend can gate the update UI.
 pub(crate) mod update_support;
-// WebKitGTK rendering workaround (Linux only, PT-49): disables the 2.54
+// WebKitGTK rendering workaround (Linux only): disables the 2.54
 // damaged-region compositing — on a transparent window it could skip the
 // full-frame paint, leaving the app as an invisible, click-swallowing window
 // after launch (julyx10/lap#554, rayburst#650/#705).
@@ -113,7 +113,7 @@ fn wire_pointer_leave(window: &tauri::WebviewWindow) {
     };
 
     // Per-window events: an app-wide `emit` would broadcast the pointer
-    // movement to every open window (PT-51 multi-window).
+    // movement to every open window (multi-window).
     let leave_label = window.label().to_string();
     let app_handle = window.app_handle().clone();
     gtk_window.connect_leave_notify_event(move |_, _| {
@@ -142,7 +142,7 @@ pub fn next_webview_label(existing: &[String]) -> String {
     }
 }
 
-/// Opens an extra window for a single-instance hand-off (PT-51): a second
+/// Opens an extra window for a single-instance hand-off: a second
 /// launch handed its startup paths to this process over the unix socket; the
 /// new window opens them through the frontend's existing `file-opened` path.
 ///
@@ -194,7 +194,7 @@ fn spawn_handoff_window(app: &tauri::AppHandle, paths: Vec<String>) {
 }
 
 /// Binds the single-instance listener and wires incoming hand-offs to new
-/// windows (PT-51). Linux only; called from setup after the main window
+/// windows. Linux only; called from setup after the main window
 /// exists. A bind failure degrades to "no hand-off" (today's multi-process
 /// behavior) and is logged.
 #[cfg(target_os = "linux")]
@@ -329,7 +329,7 @@ fn apply_cache_policy_on_startup() {
         &settings.cache_policy.thumbnails,
         &[],
     );
-    // The full-size transcode cache (HEIC viewing copies, PT-23) sweeps under
+    // The full-size transcode cache (HEIC viewing copies) sweeps under
     // its own folder policy.
     let full = crate::full_images::full_dir(&cache_dir);
     let _ = crate::cache_policy::apply_policy(
@@ -397,7 +397,7 @@ fn save_window_state_on_close(window: &tauri::Window) {
     );
 }
 
-/// Releases the slideshow sleep inhibition on window close (PT-33). On macOS
+/// Releases the slideshow sleep inhibition on window close. On macOS
 /// the app can outlive the window, and the slideshow engine dies with the
 /// webview — the hold must not survive the window. Best effort: the close
 /// handler is synchronous, so it `try_lock`s — if an inhibit command is
@@ -411,7 +411,7 @@ fn release_inhibit_on_close(window: &tauri::Window) {
     if let Ok(mut holds) = locked {
         // Dropping the handle releases the OS resource. Per window label:
         // closing one window must not release another window's hold
-        // (PT-51 multi-window).
+        // (multi-window).
         holds.remove(window.label());
     }
 }
@@ -445,7 +445,7 @@ fn handle_opened_urls(app: &tauri::AppHandle, urls: Vec<tauri::Url>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Canonical AppImage name (PT-55): an AppImage whose file is not named
+    // Canonical AppImage name: an AppImage whose file is not named
     // `PicTrain-<arch>.AppImage` is renamed and relaunched from the new path
     // — this process is disposable and exits. Before everything else, the
     // single-instance hand-off included: the disposable process must not
@@ -456,7 +456,7 @@ pub fn run() {
         return;
     }
 
-    // Linux single instance (PT-51, re-scoped by PT-52): when another instance
+    // Linux single instance: when another instance
     // is already running, hand this launch's startup paths to it and exit —
     // before GTK/Tauri init, so the second process never becomes a second full
     // app instance. No-op elsewhere and in E2E test builds.
@@ -465,7 +465,7 @@ pub fn run() {
         return;
     }
 
-    // HEIC decoding (PT-23): register the heifer hooks with the `image` crate
+    // HEIC decoding: register the heifer hooks with the `image` crate
     // before anything can decode — idempotent, called once here.
     heic::init();
 
@@ -480,10 +480,10 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
-        // External links (About tab — PT-22). The capability scopes the
+        // External links (About tab). The capability scopes the
         // plugin to the GitHub / Ko-fi hosts; anything else is denied.
         .plugin(tauri_plugin_opener::init())
-        // In-app updates (PT-5): check/download/install + relaunch. The
+        // In-app updates: check/download/install + relaunch. The
         // endpoint and the minisign public key live in tauri.conf.json
         // (plugins.updater); every bundle is signature-verified — that
         // cannot be disabled. The frontend gates the update UI on
@@ -493,8 +493,8 @@ pub fn run() {
         // Paths opened via OS file-open events (macOS `RunEvent::Opened`)
         // until the frontend reads them — see `get_startup_paths`.
         .manage(std::sync::Mutex::new(Vec::<String>::new()))
-        // Slideshow sleep inhibition holds (PT-33), one slot per window label
-        // (PT-51 multi-window): None when not held. tokio mutex: the command
+        // Slideshow sleep inhibition holds, one slot per window label
+        // (multi-window): None when not held. tokio mutex: the command
         // holds its guard across the async acquire.
         .manage(tokio::sync::Mutex::new(std::collections::HashMap::<
             String,
@@ -512,7 +512,7 @@ pub fn run() {
             desktop_integration::register_if_appimage();
             // Grant asset-protocol access to the thumbnail cache directory so
             // the frontend can render generated thumbnails, and to the
-            // full-size transcode cache (HEIC viewing copies, PT-23). Best
+            // full-size transcode cache (HEIC viewing copies). Best
             // effort — ensure_thumbnail / ensure_transcoded_image re-grant it
             // on first use as well.
             if let Some(cache_dir) = dirs::cache_dir() {
@@ -535,7 +535,7 @@ pub fn run() {
             // creates directly (the `create` flag, e.g. the E2E background mode).
             if let Some(window) = app.get_webview_window("main") {
                 set_app_icon(&window);
-                // PT-49: disable WebKitGTK's damaged-region compositing before
+                // Disable WebKitGTK's damaged-region compositing before
                 // the page paints — see the module docs. Best effort: the
                 // dispatch is queued on the event loop and logs its own
                 // outcome to <data_dir>/pictrain/webkit.log.
@@ -550,7 +550,7 @@ pub fn run() {
                 #[cfg(target_os = "linux")]
                 wire_pointer_leave(&window);
             }
-            // Linux: single-instance hand-off listener (PT-51) — a second
+            // Linux: single-instance hand-off listener — a second
             // launch forwards its startup paths here and exits; this instance
             // opens the window for them.
             #[cfg(target_os = "linux")]
@@ -578,11 +578,11 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 // The saved window state belongs to the main window; extra
-                // hand-off windows (PT-51) must not overwrite it.
+                // hand-off windows must not overwrite it.
                 if window.label() == "main" {
                     save_window_state_on_close(window);
                 }
-                // PT-51 multi-window: while any window lives the cache is in
+                //  multi-window: while any window lives the cache is in
                 // use — only the last close clears it (onExit mode).
                 if window.app_handle().webview_windows().len() <= 1 {
                     clear_cache_on_exit();

@@ -49,7 +49,7 @@ pub enum ZoomAnchor {
 }
 
 /// Modifier key held while scrolling to switch the wheel function to its opposite.
-/// The values are literal modifier keys (PT-38): `ctrl` matches the Ctrl key
+/// The values are literal modifier keys: `ctrl` matches the Ctrl key
 /// only, `meta` the Cmd key (macOS — the Super/Win key elsewhere, though the
 /// option is only offered on macOS in the UI).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,7 +59,7 @@ pub enum MouseWheelModifier {
     Shift,
     /// Hold Alt while scrolling to switch the wheel function. Unknown values fall back to Ctrl (the catch-all).
     Alt,
-    /// Hold Cmd (macOS) / the Super key while scrolling to switch the wheel function (PT-38).
+    /// Hold Cmd (macOS) / the Super key while scrolling to switch the wheel function.
     /// Only offered on macOS; elsewhere it is reachable only via a settings
     /// file copied from a Mac.
     Meta,
@@ -71,8 +71,8 @@ pub enum MouseWheelModifier {
     Ctrl,
 }
 
-/// The default wheel modifier for a missing field (PT-38): Cmd on macOS —
-/// where the pre-PT-38 folded "primary modifier" made Cmd the effective
+/// The default wheel modifier for a missing field: Cmd on macOS —
+/// where the old folded "primary modifier" made Cmd the effective
 /// default — and Ctrl everywhere else.
 fn default_mouse_wheel_modifier() -> MouseWheelModifier {
     if cfg!(target_os = "macos") {
@@ -99,7 +99,7 @@ pub enum HoldNavigation {
     Load,
 }
 
-/// Automatic update-check cadence (`updateCheckInterval`, PT-5). The frontend
+/// Automatic update-check cadence (`updateCheckInterval`). The frontend
 /// owns the timer and the manual check; the backend only stores the choice.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -114,7 +114,7 @@ pub enum UpdateCheckInterval {
     Weekly,
 }
 
-/// Update release channel (`updateChannel`, PT-54). The frontend owns the
+/// Update release channel (`updateChannel`). The frontend owns the
 /// check behavior (the pre-release channel discovers the newest published
 /// release via the GitHub releases API); the backend only stores the choice.
 /// camelCase renames — the wire values are the frontend's settings values
@@ -188,7 +188,7 @@ impl Default for SlideshowSettings {
 }
 
 /// What to open around a single image — and whether folder scans include
-/// subfolders (`folderHandling.expandMode`, PT-14).
+/// subfolders (`folderHandling.expandMode`).
 ///
 /// Replaces the former `folderHandling.recursive` boolean; the legacy field is
 /// simply dropped when old settings files load (serde ignores unknown keys —
@@ -284,9 +284,9 @@ pub struct CachePolicy {
     pub mode: CachePolicyMode,
     /// Thumbnail cache limits. Ignored in neverCache mode (still stored).
     pub thumbnails: FolderCachePolicy,
-    /// Full-size transcode cache limits (HEIC viewing copies, PT-23).
+    /// Full-size transcode cache limits (HEIC viewing copies).
     /// Ignored in neverCache mode (still stored). Settings files written
-    /// before PT-23 lack this field — serde's struct-level `default`
+    /// before the HEIC support lack this field — serde's struct-level `default`
     /// fills it in from `FolderCachePolicy::default()`.
     pub full: FolderCachePolicy,
 }
@@ -363,7 +363,7 @@ pub struct Settings {
     pub pan_step_large: u32,
     /// Modifier key held while scrolling to switch the wheel function to its opposite.
     /// The frontend owns validation; the backend only guarantees structural validity. A missing
-    /// field falls back to the platform default (`Meta` on macOS, `Ctrl` elsewhere — PT-38);
+    /// field falls back to the platform default (`Meta` on macOS, `Ctrl` elsewhere);
     /// unknown values fall back to `Ctrl` via the enum's `#[serde(other)]` catch-all.
     #[serde(default = "default_mouse_wheel_modifier")]
     pub mouse_wheel_modifier: MouseWheelModifier,
@@ -385,7 +385,7 @@ pub struct Settings {
     /// guarantees structural validity. Unknown/invalid values fall back to the
     /// default via serde's struct-level `default`.
     pub hold_overlay_while_hovered: bool,
-    /// What happens when a navigation key is held (PT-26): "load" (default —
+    /// What happens when a navigation key is held: "load" (default —
     /// repeat events are dropped while an image loads, so navigation advances
     /// at the load rate and no image is skipped) or "skip" (repeats always
     /// navigate — the legacy behavior). The frontend owns validation; the
@@ -405,22 +405,21 @@ pub struct Settings {
     /// command ids are kept for forward compatibility; the frontend is the
     /// authority on known commands and default bindings.
     pub shortcuts: HashMap<String, Vec<String>>,
-    /// Automatic update-check cadence (PT-5). The frontend owns the timer;
+    /// Automatic update-check cadence. The frontend owns the timer;
     /// the backend only stores the choice. Unknown values fall back to
     /// `weekly` via serde's struct-level `default`.
     pub update_check_interval: UpdateCheckInterval,
-    /// Update release channel (PT-54): `stable` (final releases only — the
+    /// Update release channel: `stable` (final releases only — the
     /// default) or `preRelease` (also release candidates). The frontend owns
     /// the check behavior; the backend only stores the choice. Unknown values
     /// fall back to `stable` via serde's struct-level `default`.
     pub update_channel: UpdateChannel,
-    /// Epoch milliseconds of the last *successful* update check (PT-5) — the
+    /// Epoch milliseconds of the last *successful* update check — the
     /// frontend scheduler's input; `None` means never checked successfully.
     /// The frontend owns validation; the backend only guarantees structural
     /// validity.
     pub last_update_check_at: Option<u64>,
-    /// Whether the user acknowledged the macOS update warning (PT-5, plan
-    /// decision D2): macOS in-place updates stay gated until this is true —
+    /// Whether the user acknowledged the macOS update warning: macOS in-place updates stay gated until this is true —
     /// the frontend enforces the gate in the update service, the backend
     /// only persists the flag.
     pub macos_updates_acknowledged: bool,
@@ -591,7 +590,7 @@ mod tests {
 
     #[test]
     fn legacy_recursive_field_is_ignored_without_migration() {
-        // Older versions stored `folderHandling.recursive`; PT-14 replaced it
+        // Older versions stored `folderHandling.recursive` replaced it
         // with `expandMode`. There is deliberately no migration (F6): serde
         // drops the unknown legacy key and the new field starts at its
         // default — the unrelated sibling field still merges normally.
@@ -705,7 +704,7 @@ mod tests {
         let dir = make_temp_dir("wheel-modifier-meta");
         let path = dir.join("settings.json");
 
-        // "meta" (Cmd — PT-38) parses from a settings file…
+        // "meta" (Cmd) parses from a settings file…
         fs::write(&path, r#"{"mouseWheelModifier":"meta"}"#).expect("write");
         let loaded = load_settings(&path);
         assert!(matches!(
@@ -734,7 +733,7 @@ mod tests {
         let path = dir.join("settings.json");
 
         // A settings file without the field gets the platform default: Cmd on
-        // macOS (the pre-PT-38 effective default, via the folded primary
+        // macOS (the old effective default, via the folded primary
         // modifier), Ctrl everywhere else.
         fs::write(&path, r#"{"theme":"dark"}"#).expect("write");
         let loaded = load_settings(&path);
@@ -890,7 +889,7 @@ mod tests {
         let folder = &s.cache_policy.thumbnails;
         assert_eq!(folder.max_age_hours, Some(168));
         assert_eq!(folder.max_size_bytes, Some(256 * 1024 * 1024));
-        // The full-size transcode cache (PT-23) defaults the same way.
+        // The full-size transcode cache defaults the same way.
         assert_eq!(s.cache_policy.full, FolderCachePolicy::default());
     }
 
@@ -948,7 +947,7 @@ mod tests {
         assert_eq!(loaded.cache_policy.mode, CachePolicyMode::Limited);
         assert_eq!(loaded.cache_policy.thumbnails.max_age_hours, Some(24));
         assert!(loaded.cache_policy.thumbnails.has_limit());
-        // A settings file without the PT-23 `full` field loads with the default.
+        // A settings file without the `full` field loads with the default.
         assert_eq!(loaded.cache_policy.full, FolderCachePolicy::default());
 
         fs::remove_dir_all(&dir).ok();
@@ -1203,7 +1202,7 @@ mod tests {
 
     #[test]
     fn update_fields_old_file_without_them_keeps_defaults() {
-        // Settings written before PT-5 lack the update fields — the struct
+        // Settings written before the updater landed lack the update fields — the struct
         // level serde `default` fills them in; unrelated fields still merge.
         let dir = make_temp_dir("update-missing");
         let path = dir.join("settings.json");

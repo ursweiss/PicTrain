@@ -36,15 +36,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   cachePolicy: Object.freeze({
     mode: "limited",
     thumbnails: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
-    // Full-size HEIC transcode cache (PT-23) — same default limits.
+    // Full-size HEIC transcode cache — same default limits.
     full: Object.freeze({ maxAgeHours: 168, maxSizeBytes: 256 * 1024 * 1024 }),
   }),
   shortcuts: Object.freeze(defaultShortcuts()),
-  // Update service (PT-5): automatic check cadence (the backend stores it,
+  // Update service: automatic check cadence (the backend stores it,
   // the frontend owns the timer), the last *successful* check (epoch ms,
-  // null = never), and the macOS update acknowledgment gate (plan D2 —
-  // macOS in-place updates stay gated until acknowledged). PT-54 adds the
-  // release channel: `stable` (final releases only, the default) or
+  // null = never), and the macOS update acknowledgment gate (in-place
+  // updates stay gated until acknowledged); the release channel offers
+  // `stable` (final releases only, the default) or
   // `preRelease` (also release candidates — discovered via the GitHub
   // releases API at check time).
   updateCheckInterval: "weekly",
@@ -72,7 +72,7 @@ export const SLIDESHOW_TRANSITIONS = Object.freeze([
 const SLIDESHOW_TRANSITION_VALUES = SLIDESHOW_TRANSITIONS.map((t) => t.value);
 
 /**
- * The selectable folder-expansion modes, in radio order (PT-14). `never` is
+ * The selectable folder-expansion modes, in radio order. `never` is
  * the default: a single image opens alone and folders scan non-recursively.
  * `always` expands a single image to its folder; `always-recursive` includes
  * sub-folders (and makes folder opens scan sub-folders too); `ask` prompts
@@ -92,7 +92,7 @@ const FOLDER_EXPAND_MODE_VALUES = FOLDER_EXPAND_MODES.map((m) => m.value);
 export const ZOOM_ANCHOR_MODES = Object.freeze(["mouse", "center"]);
 
 /**
- * What happens when a navigation key is held (PT-26): `load` (default) drops
+ * What happens when a navigation key is held: `load` (default) drops
  * repeat events while an image is loading — navigation advances at the load
  * rate and every image actually displays; `skip` lets repeats navigate
  * instantly (the legacy behavior — images are skipped until the key is
@@ -101,14 +101,14 @@ export const ZOOM_ANCHOR_MODES = Object.freeze(["mouse", "center"]);
 export const HOLD_NAVIGATION_MODES = Object.freeze(["load", "skip"]);
 
 /** Modifier keys that can switch the wheel function to its opposite while held.
- *  The values are literal modifier keys (PT-38): `meta` is the Cmd key on
+ * The values are literal modifier keys: `meta` is the Cmd key on
  *  macOS (Super/Win elsewhere) — the settings UI offers it on macOS only, so
  *  off macOS it is reachable only via a settings file copied from a Mac. */
 export const MOUSE_WHEEL_MODIFIERS = Object.freeze(["ctrl", "meta", "shift", "alt"]);
 
 /**
- * The selectable automatic update-check intervals, in radio order (PT-5).
- * `weekly` is the default (plan D5). `off` disables automatic checks — the
+ * The selectable automatic update-check intervals, in radio order.
+ * `weekly` is the default. `off` disables automatic checks — the
  * manual "Check for updates" button always works. The update service
  * (src/updater.js) maps these values to scheduling intervals.
  */
@@ -121,7 +121,7 @@ export const UPDATE_CHECK_INTERVALS = Object.freeze([
 const UPDATE_CHECK_INTERVAL_VALUES = UPDATE_CHECK_INTERVALS.map((i) => i.value);
 
 /**
- * The selectable update release channels, in radio order (PT-54). `stable`
+ * The selectable update release channels, in radio order. `stable`
  * is the default: final releases only (GitHub's "latest" — the channel's
  * unchanged endpoint). `preRelease` also receives release candidates (RCs):
  * the update service discovers the newest published release of any kind via
@@ -212,7 +212,7 @@ function asHideOverlayAfterSeconds(value, fallback) {
 }
 
 /**
- * Last update-check timestamp (epoch ms, PT-5): positive integers pass
+ * Last update-check timestamp (epoch ms): positive integers pass
  * through, an explicit null/absent value keeps the fallback, and anything
  * invalid becomes null ("never checked") so the scheduler simply retries —
  * a corrupt timestamp must never block update checks.
@@ -352,7 +352,7 @@ export function themeButtonLabel(theme) {
  * that is individually valid but violates small < large is repaired (the small
  * step is clamped below the kept large value).
  *
- * `platform` (PT-38: "macos" | "linux" | "windows", from the backend
+ * `platform` ("macos" | "linux" | "windows", from the backend
  * `get_platform` command) makes the shortcut defaults platform-aware — on
  * macOS missing commands get the Cmd-form defaults, elsewhere the Ctrl-form
  * ones. Omit it (or pass anything else) for the non-macOS behavior.
