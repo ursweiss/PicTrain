@@ -528,6 +528,8 @@ The report is automatic, the change never is (PT-29 D7; ADR-00002):
 
 Rules of thumb:
 
+- **Tier tie-break**: when a change matches more than one tier, use the
+  highest one that applies.
 - **Never** run the E2E suites for Tier 0/1 changes — they build the release
   binary (~25–40s) and take ~4.5 min (viewer) / ~2 min (landing).
 - Run `npm run check:clean` at Tier 2+ and before phase gates — warnings are
@@ -568,7 +570,8 @@ workflow by hand (the Skills section lists what each skill does):
 | Archive a finished change | `openspec-archive-change` |
 | Status / routing / "where do I stand?" | `openspec` |
 
-The change flow:
+The change flow (condensed view — the canonical 10-step numbering,
+approval points and failure paths live in docs/development.md):
 
 1. **Worktree + branch, before any edit** —
    `git worktree add ../PicTrain-<topic> -b <branch>` + `npm ci`
@@ -578,7 +581,8 @@ The change flow:
    the app from it). Tier 0/1 skips planning and the worktree — only
    on an explicit maintainer instruction.
 2. **Plan as an OpenSpec change, in the worktree** —
-   `openspec-propose`: proposal, spec deltas, design, tasks. **The plan
+   `openspec-propose`: proposal, spec deltas, design, tasks. A change
+   may carry spec deltas for more than one capability. **The plan
    review is an approval point**: the maintainer approves before any
    implementation. The design consults the ADRs
    (`docs/adr/README.md`) and states whether a new or superseding ADR
