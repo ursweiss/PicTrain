@@ -80,6 +80,14 @@ headers say it); dependency updates are `chore(deps): …`.
 4. Exact pins (`=`) change only with a dedicated instruction +
    re-validation (e.g. heifer fixture + corpus tests). Nothing updates
    automatically; Dependabot stays GitHub-Actions-only.
+5. Stack-upgrade revalidation — when a reviewed update touches tauri, the
+   wdio stack, or GTK, re-validate the documented upgrade-sensitive
+   mechanisms: (a) the hidden-window E2E override (`TAURI_CONFIG`
+   `visible: false` — a visible-but-unfocused window failed on KDE),
+   (b) the single-instance socket hand-off (socket naming, stale-socket
+   healing, debug/release separation), (c) the E2E command-latency
+   assumption (~5 s focus-hook stalls). Red → stop the release; fix or
+   document first (AGENTS.md "GUI testing"; ADR-00004, ADR-00008).
 
 ## The runbook
 

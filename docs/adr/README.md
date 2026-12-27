@@ -62,3 +62,4 @@ An ADR **may** name the chosen technology; it **must not** name versions — ver
 | [00008](00008-single-instance-unix-socket.md) | Single-instance hand-off over unix socket | Accepted | Second launch forwards argv via a `$XDG_RUNTIME_DIR` socket (Linux) |
 | [00009](00009-no-new-tauri-plugins-without-approval.md) | No new Tauri plugins without approval | Accepted | Minimal, capability-scoped plugin surface |
 | [00010](00010-main-only-branch-tag-driven-releases.md) | main-only branch, tag-driven releases | Accepted | `main` releasable at any time; releases tag-driven; git writes need approval |
+| [00011](00011-planning-is-openspec.md) | Planning is OpenSpec | Accepted | Spec-driven planning: changes via OpenSpec, decisions in ADRs, `plans/` retired |

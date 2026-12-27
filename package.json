@@ -34,6 +34,7 @@
     "test:e2e:foreground": "E2E_FOREGROUND=1 npm run test:e2e"
   },
   "dependencies": {
+    "@fission-ai/openspec": "2.4.2",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "@tauri-apps/plugin-process": "2.4.0",
