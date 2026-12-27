@@ -1,0 +1,38 @@
+schema: spec-driven
+
+# Project context — constraints every OpenSpec artifact must respect.
+# The binding rules live in AGENTS.md; this block makes them travel with
+# generated proposals, designs and tasks. Keep it to what an agent cannot
+# infer from reading the code.
+context: |
+  PicTrain: cross-platform image/slideshow viewer (Linux, macOS, Windows).
+  Rust + Tauri v2 backend; vanilla JS + Vite frontend — no framework, no
+  TypeScript (ADR-00001). Exact-pinned dependencies, updates only on
+  explicit instruction (ADR-00002). Pure-logic modules stay free of
+  Tauri/DOM/IO so logic is unit-testable without a webview (ADR-00003).
+  Durable architectural decisions live in docs/adr/ (index:
+  docs/adr/README.md) — read the index before designing; an ADR records a
+  decision that outlives a single change and never names versions.
+  Testing tiers 0–4 (AGENTS.md "Testing tiers"): CI runs the Fast tier
+  only; E2E is a local obligation. Conventional Commits, squash-merge-only
+  (ADR-00005). Archive happens on the feature branch, before the PR.
+
+# Per-artifact rules — shape every generated artifact.
+rules:
+  proposal:
+    - State ADR impact explicitly — new, modified or superseded ADRs, or none.
+  design:
+    - Read docs/adr/README.md before deciding; respect every Accepted ADR.
+    - State whether the change requires a new or superseding ADR; if yes, write it in the same change (docs/adr/NNNNN-*.md + index update).
+  tasks:
+    - Reference the testing tier that matches the change size (AGENTS.md "Testing tiers").
+
+# Per-operation guidance — how apply and archive are conducted.
+operations:
+  apply:
+    guidance:
+      - Verify per the testing tier; tests passing is necessary but not sufficient — the maintainer approves each phase.
+  archive:
+    guidance:
+      - Archive on the feature branch before the PR — never after merge.
+      - If the change added or superseded an ADR, docs/adr/README.md is updated in the same commit.
