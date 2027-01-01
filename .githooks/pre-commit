@@ -7,6 +7,8 @@
 #   - Missing EOF newline (all text files)
 #
 # Blocks (fails the commit):
+#   - merge-conflict markers in staged files
+#   - staged private-key / secret files (*.pem, *.p12, *.pfx, id_rsa*, .env)
 #   - `debugger` statements (any file)
 #   - `console.log` in app source (`src/`, excluding test files)
 #   - font glyphs for icons in src/ (use ICONS from src/icons.js instead —
@@ -48,6 +50,8 @@ fi
 # --- 2. Trailing whitespace + missing EOF newline (text files) ------------------
 for f in $files; do
   [ -f "$f" ] || continue
+  # Skip symlinks and binaries — only regular text files get the auto-fixes.
+  [ -L "$f" ] && continue
   mime=$(file --mime-type -b "$f" 2>/dev/null || echo "")
   # Skip binaries — only text files get the auto-fixes.
   case "$mime" in
@@ -65,6 +69,29 @@ done
 
 # --- 3. Block bad code -----------------------------------------------------------
 errors=0
+
+# Merge-conflict markers — never commit these.
+for f in $blocking_files; do
+  [ -f "$f" ] || continue
+  if grep -n -E '^(<{7}( |$)|>{7} )' "$f" > /dev/null 2>&1; then
+    echo "[pre-commit] ✗ merge-conflict marker in: $f"
+    errors=1
+  fi
+done
+
+# Private keys / secret files — block by name pattern. Extend as needed.
+secret_patterns='\.pem$|\.p12$|\.pfx$|^id_rsa|^id_ed25519|(^|/)\.env($|\.)'
+for f in $blocking_files; do
+  # .env.example and friends are allowed (documented, no secrets).
+  case "$f" in
+    *.example|*.sample|*.template|*.dist) continue ;;
+  esac
+  base=$(basename "$f")
+  if echo "$f" | grep -q -E "$secret_patterns" || echo "$base" | grep -q -E "$secret_patterns"; then
+    echo "[pre-commit] ✗ possible secret file staged: $f (use a secret manager or an ignored .env.local)"
+    errors=1
+  fi
+done
 
 # debugger — never (code files only, not prose/docs).
 for f in $blocking_files; do

@@ -17,21 +17,24 @@ context: |
   only; E2E is a local obligation. Conventional Commits, squash-merge-only
   (ADR-00005). Archive happens on the feature branch, before the PR.
 
-# Per-artifact rules — shape every generated artifact.
+# Per-artifact rules — universal, shape every generated artifact.
 rules:
   proposal:
     - State ADR impact explicitly — new, modified or superseded ADRs, or none.
+    - State what is out of scope.
   design:
     - Read docs/adr/README.md before deciding; respect every Accepted ADR.
     - State whether the change requires a new or superseding ADR; if yes, write it in the same change (docs/adr/NNNNN-*.md + index update).
   tasks:
     - Reference the testing tier that matches the change size — when more than one tier applies, use the highest (AGENTS.md "Testing tiers").
 
-# Per-operation guidance — how apply and archive are conducted.
+# Per-operation guidance — universal, how apply and archive are conducted.
 operations:
   apply:
     guidance:
-      - Verify per the testing tier; tests passing is necessary but not sufficient — the maintainer approves each phase.
+      # Quote any entry containing ": " — unquoted, YAML parses it as a
+      # mapping key, not a string.
+      - "Verify per the testing tier; tests passing is necessary but not sufficient — pause at each `## N.` phase of tasks.md, post a gate report, and wait for the maintainer's approval before the next phase (mechanics: docs/development.md step 3)."
   archive:
     guidance:
       - Archive on the feature branch before the PR — never after merge.

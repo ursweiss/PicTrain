@@ -1,0 +1,15 @@
+# Managed by repo-setup-from-template / repo-template-update — do not hand-edit.
+# Baseline note: PicTrain predates the template (reverse derivation — the
+# template was bootstrapped from PicTrain in Dec 2026); this lock records the
+# first synced released version. Future syncs walk template commits from
+# `commit` below.
+# Tag-collision note: the template's v1.0.0 tag collides in name with
+# PicTrain's own v1.0.0 release tag (a773e1d) — `git fetch template --tags`
+# refuses to clobber it. Fetch template tags with a namespaced refspec, e.g.
+#   git fetch template '+refs/tags/v1.0.0:refs/tags/template/v1.0.0'
+# or reference the template commit by SHA (as recorded below).
+template: AI-Git-Repository-Template
+remote: git@github.com:ursweiss/AI-Git-Repository-Template.git
+version: v1.0.0
+commit: 3265ed7ddf49d0c8ab4886c812face136b426e95
+synced: 2027-01-01

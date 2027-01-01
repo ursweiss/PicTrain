@@ -384,6 +384,9 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
 - **Testing**: every code change ships with tests. Which tests to run is
   **tiered by change size** (see below) — the full suite is not required for
   every tweak. Tests must pass before a phase is declared done.
+- **Docs hygiene**: never write private hosts or URLs into any document
+  (README, `docs/`, this file, `openspec/`); use `example.com`-style
+  placeholders. Server addresses are user configuration, not documentation.
 - **Spec drift**: any commit that changes behavior — including Tier 0/1
   direct-to-main commits — updates the affected capability spec
   (`openspec/specs/`) in the same commit. Specs must not lag the code.
@@ -451,15 +454,21 @@ working tree):
 
 - **Auto-fixes** (and re-stages): `cargo fmt` for Rust files, trailing
   whitespace and missing EOF newlines for text files.
-- **Blocks** (fails the commit): `debugger` statements anywhere;
-  `console.log` in app source (`src/`, excluding test files) — use
-  `console.error`/`console.warn` instead.
+- **Blocks** (fails the commit): merge-conflict markers in staged files;
+  staged private-key / secret files (`*.pem`, `*.p12`, `*.pfx`, `id_rsa*`,
+  `.env` — `*.example`/`*.sample`/`*.template`/`*.dist` are allowed);
+  `debugger` statements anywhere; `console.log` in app source (`src/`,
+  excluding test files) — use `console.error`/`console.warn` instead;
+  the font-glyph check above (see *Icons*).
 
-If you clone the repo fresh, re-enable the hook once:
+If you clone the repo fresh, enable the hooks once:
 
 ```bash
-git config core.hooksPath .githooks
+scripts/setup-hooks.sh
 ```
+
+(equivalent to `git config core.hooksPath .githooks` + making the hooks
+executable).
 
 `npm run check` prints the same output and exits non-zero on failure. It
 does not run the tests — formatting/hygiene only; the testing tiers below
@@ -552,9 +561,9 @@ Rules of thumb:
 
 **Tuff is PicTrain's internal task tracker** (ADR-00012). Work that is
 decided-but-not-now, postponed or "someday" becomes a Tuff task (Backlog
-list) when the decision is made — not a note in chat or a side doc.
-GitHub issues are not the tracker; a future sync will import them into
-Tuff.
+list) when the decision is made — not a note in chat or a side doc. Do
+not create tasks for trivia. GitHub issues are not the tracker; a future
+sync will import them into Tuff.
 
 - **Identifiers**: instance `whity.mooo.com:8787`, workspace `dev`,
   project **PicTrain** (id `01a2b831-563b-732f-a06a-7d144e12eaf0`), task
@@ -572,10 +581,61 @@ Tuff.
 - **When planning a change** (workflow step 2), check Tuff for related
   open tasks and cite the handles found in the proposal — never
   duplicate a Backlog item.
-- **Keep status where the work lives**: a task you start moves to In
-  Progress; comment what you changed, how you checked it and the PR
-  link, then move it to In Review. Create tasks for decided or
-  postponed work — not for trivia.
+
+### Working a task (agent lifecycle)
+
+The agent lifecycle below is universal (it works with any tracker that
+has tasks, lists and comments); OpenSpec changes remain the planning
+record either way. It applies when Tuff is available (the availability
+rule above governs when it is not).
+
+When asked to work on a task (e.g. "work on `PIC-12`"):
+
+1. **Read it first** — the task's description is the scope contract (what
+   it is for, what it needs, how to know it is done) plus its comments. If
+   the description is stale or the scope shifted, update it before
+   starting — the contract lives in the description, never only in a
+   comment.
+2. **Refine a brief-marked task before touching anything** — a brief
+   marks a user-written task whose description is not yet a scope
+   contract. Take the task — assign yourself per step 3's rule — then
+   work out what it is for, what it needs and how to know it is done,
+   asking the maintainer when unclear, and get the refined description
+   approved by the maintainer. **Until it is approved, change no files** —
+   no worktree, no code, no OpenSpec artifacts; reading and asking is all
+   that is allowed — and the task stays where it is (usually Backlog or
+   Todo): never move it to In Progress unrefined. After approval: write
+   the refined description, remove the brief marker, and only then pick
+   the task up.
+3. **Pick it up** — when work starts (a brief-marked task: only after its
+   refinement was approved), move it to **In Progress** and ensure the
+   assignee is the working agent (a bot/user account; ids from the
+   tracker's people listing). A brief-marked task is already assigned at
+   refine-start (step 2); any other task is assigned here. Add the agent
+   beside whoever is already assigned — never remove a person. The task
+   carries the work across worktrees and sessions.
+4. **Comment at milestones, not at every step** — one comment each for:
+   plan approved (name the OpenSpec change), implementation done,
+   verification results, PR opened, and blockers (what is blocked and what
+   unblocks it). Never paste credentials or private URLs into a comment.
+5. **Cite the handle** — commit subjects, PR titles and the OpenSpec
+   proposal reference `PIC-<n>` (this is what ties the Git record to the
+   tracker record).
+6. **Deliver, review, close** — when the PR is opened, move the task to
+   **In Review**. When the PR is merged (or the maintainer declares the
+   task done) — including when the session itself performs the merge —
+   post a short delivery comment (what shipped, where — PR and/or commit —
+   what remains) and move the task to **Done**. If Tuff was unreachable
+   during the work, reconcile as soon as it is reachable again: post the
+   missed comments and status updates.
+
+**Whoever sees a merge closes the task — lists drift when sessions end.**
+A task can sit in In Progress or In Review after its PR is merged: the
+session that merged may have stopped before closing, or a human merged on
+the forge — then the human moves the task, and this rule is the safety
+net, not the expectation. Reconcile a task's list with the forge's reality
+whenever you read it — PR open → In Review, PR merged → Done with the
+delivery comment — and fix the drift instead of continuing past it.
 
 ## Workflow
 
@@ -601,54 +661,111 @@ workflow by hand (the Skills section lists what each skill does):
 | Archive a finished change | `openspec-archive-change` |
 | Status / routing / "where do I stand?" | `openspec` |
 
-The change flow (condensed view — the canonical 10-step numbering,
-approval points and failure paths live in docs/development.md):
+The change flow (condensed view — the canonical runbook with approval
+points, failure paths and cleanup lives in docs/development.md):
 
-1. **Worktree + branch, before any edit** —
-   `git worktree add ../PicTrain-<topic> -b <branch>` + `npm ci`
-   inside. Branch naming: `feat/<topic>`, `fix/<topic>`,
-   `agent/<ticket-slug>`. One worktree = one branch = one unit of
-   work. The main checkout stays on clean `main` (the maintainer runs
-   the app from it). Tier 0/1 skips planning and the worktree — only
-   on an explicit maintainer instruction.
-2. **Plan as an OpenSpec change, in the worktree** —
-   `openspec-propose`: proposal, spec deltas, design, tasks. A change
-   may carry spec deltas for more than one capability. While planning,
-   check Tuff for related open tasks and cite the handles found in the
-   proposal — skip when Tuff is unavailable ("Task management (Tuff)"
-   above). **The plan review is an approval point**: the maintainer
-   approves before any implementation. The design consults the ADRs
-   (`docs/adr/README.md`) and states whether a new or superseding ADR
-   is needed. Changes are committed artifacts that travel with the
-   branch — nothing vanishes at worktree cleanup (the reason the old
-   gitignored `plans/` flow had to plan on `main` first no longer
-   applies).
-3. **Implement** (`openspec-apply-change`) per the change's tasks and
-   the conventions above — verify per the testing tier (CI runs the
-   Fast tier only — E2E/coverage stay local obligations).
+1. **Worktree + branch before any edit** — one worktree = one branch =
+   one unit of work. **`main` must be up to date before anything
+   starts**: fetch the remote and fast-forward the main checkout first —
+   never branch from a stale `main`; a main that will not fast-forward
+   (local commits, divergence) is a stop-and-report situation. Then
+   create the worktree with Orca as an explicit **child of the main
+   checkout** (`orca worktree create --parent-worktree active`; exact
+   commands and flags in docs/development.md step 1) so the work is
+   visible in Orca; other worktree mechanisms only where Orca's are not
+   usable. Branch naming: `feat/<topic>`, `fix/<topic>`,
+   `agent/<ticket-slug>`. Trivial changes (Tier 0/1) may go straight to
+   an up-to-date `main` on explicit maintainer instruction.
+2. **Plan as an OpenSpec change** — in a **fresh proposal session** in
+   the worktree (session model below), via `openspec-propose`: proposal,
+   spec deltas, design, tasks. A change may carry spec deltas for more
+   than one capability. While planning, check Tuff for related open
+   tasks and cite the handles found in the proposal — skip when Tuff is
+   unavailable ("Task management (Tuff)" above). The design consults the
+   ADRs (`docs/adr/README.md`) and states whether a new or superseding
+   ADR is needed. **The plan review is an approval point** — the
+   maintainer approves before any implementation. Changes are committed
+   artifacts that travel with the branch.
+3. **Implement** — in a **fresh implementation session** in the same
+   worktree (`openspec-apply-change`), per the change's tasks and the
+   conventions above; verify per the testing tier (CI runs the Fast tier
+   only — E2E/coverage stay local obligations). `tasks.md` groups tasks
+   into phases; each phase end is a quality gate (development.md
+   step 3).
 4. **Verify + archive on the branch** — check the code against the
    change (`openspec validate <change>`; no verify skill is installed,
    so this is the manual step), then `openspec-archive-change`: spec
    deltas merge into `openspec/specs/`, the change moves to
    `openspec/changes/archive/`. ADRs the change introduced or
    superseded are written/updated (index included) in the same commit.
-5. **Agents never push to `main`.** The admin direct-push bypass is
-   the maintainer's Tier 0/1 fast path — never agent work. A trivial
-   change goes straight to `main` only on an explicit maintainer
-   instruction.
-6. Commit (conventional message with the ticket, hooks on — never
-   `--no-verify`), push, open the PR with a **conventional title** —
-   it becomes the squash-merge commit = the changelog entry, and its
-   CI lint is advisory, so get it right at creation.
-7. Wait for the Fast tier green (`gh pr checks <n> --watch`), then
-   propose the merge: `gh pr merge --squash --delete-branch`
-   (squash-only; the remote branch auto-deletes).
-8. Clean up: `git worktree remove`, `git fetch --prune`,
-   `git branch -D` (a squash-merge makes `-d` refuse).
+   **Before the PR — never after merge.**
+5. **Commit, push, PR** — conventional commit messages with the ticket
+   (hooks on — never `--no-verify`), PR with a **conventional title** —
+   it becomes the squash-merge commit = the changelog entry, and its CI
+   lint is advisory, so get it right at creation.
+6. **Merge + cleanup** — wait for the Fast tier green
+   (`gh pr checks <n> --watch`), then `gh pr merge --squash
+   --delete-branch` (squash-only; the remote branch auto-deletes); then
+   remove the worktree, `git fetch --prune`, `git branch -D` (a
+   squash-merge makes `-d` refuse) — only `main` remains. Agents never
+   push to `main`: the admin direct-push bypass is the maintainer's
+   Tier 0/1 fast path — never agent work.
 
 Commit / push / PR / merge / cleanup are approval points: propose and
 wait, unless the instruction pre-authorizes the runbook (the same
 propose-and-approve rule as the release process).
+
+### Session model — fresh sessions are mandatory
+
+Sessions are disposable. The worktree (files on disk) and the Tuff task
+are the only handoff media — never a session's conversation history.
+
+**Every change gets a fresh proposal session and a fresh implementation
+session, in its worktree — no exceptions.** The requirement is
+unconditional: it never depends on the context budget, and it holds even
+when the design context is already in the current session. Its single
+exception is **trivial changes (Tier 0/1)** — committed straight to
+`main` on explicit maintainer instruction, no worktree, no OpenSpec
+change; everything else goes through the session model. Each step is
+exclusive to its session:
+
+- The **proposal session** (fresh, in the change worktree) is the only
+  author of the OpenSpec change artifacts — proposal, spec deltas,
+  design, tasks — and iterates with the maintainer until the plan is
+  approved. Launching the implementation session follows the same launch
+  rule: pass the brief's path in the prompt, never its content
+  (docs/development.md "Launch rule").
+- The **implementation session** (fresh, in the same worktree) is the
+  only writer of code. It bootstraps from AGENTS.md + the change folder
+  only — never from the proposal conversation — and keeps `tasks.md`
+  current as it goes; that file is the resume point.
+- The **coordinator** (main checkout) never authors change artifacts and
+  never writes code outside the Tier 0/1 exception above — "writing the
+  proposal myself" **is** the violation, even when it would be quicker —
+  and never moves its session into a worktree. On "work on `PIC-<n>`"
+  the coordinator's actions are exactly: read the task and move it per
+  the tracker lifecycle ("Task management (Tuff)" above — refine a
+  brief-marked task before anything else), bring `main` up to date with
+  the remote (fetch, fast-forward), create the Orca worktree as a child
+  of main, launch the proposal session with Orca's tools (`orca worktree
+  create --agent --prompt` in the same command that creates the
+  worktree; `orca agent launch --worktree` starts a later session in an
+  existing worktree — per the orca-cli skill, the prompt passes paths,
+  not content), relay the maintainer's decisions at the approval points,
+  update the task, and drive the commit/PR/merge steps. Where Tuff is
+  unavailable, the same actions minus the task read/move/update.
+
+Before the first write in any session, check the role: which one am I,
+and may this session write the file I am about to write?
+
+When a session approaches the context budget (≈500K by default) or
+visibly struggles, it stops at a task boundary, writes a handoff note
+(done / tried and failed / next) into `tasks.md` — plus a Tuff comment —
+and a fresh session continues; a task that fails verification twice hands
+off instead of retry-looping, and tasks flagged risky in `tasks.md` may
+get their own fresh session. Restart from disk beats compaction — a
+summary of a bloated session is lossy; code, artifacts and the tracker
+record survive. Full lifecycle: docs/development.md "Session model".
 
 ## Forbidden patterns
 
@@ -666,3 +783,17 @@ propose-and-approve rule as the release process).
   as part of the codebase.
 - No ignoring `Cargo.lock` (this is a binary app — commit the lockfile;
   ADR-00002).
+- Never author OpenSpec change artifacts or implementation code in the
+  coordinator session, and never move the coordinator's session into a
+  worktree: "writing the proposal myself" is the violation, even when the
+  design context is already in-session. Every change is authored in its
+  fresh proposal / implementation session (Session model in
+  docs/development.md); the only exception is Tier 0 trivial changes on
+  explicit maintainer instruction.
+- Never `--no-verify` (skip hooks) and never bypass the plan-review
+  approval point.
+- Never hand-edit `CHANGELOG.md` or the Status/Decision sections of an
+  accepted ADR.
+- Never treat `openspec/specs/` as aspirational — it records what the
+  system does **today**; proposed behavior lives in
+  `openspec/changes/<name>/`.
