@@ -89,11 +89,11 @@ read the ADR index (`docs/adr/README.md`) — every Accepted ADR binds.
 
 ## 1. Worktree + branch, before any edit
 
-**A brief-marked task is refined before this step** (where a task tracker
-is configured — AGENTS.md "Task management"). If the task carries the
-project's brief marker (e.g. an `Incomplete` label), stop: refine its
-description and get the maintainer's approval first, changing no files
-until then (AGENTS.md "Task management" lifecycle step 2). Only an
+**A brief-marked task is refined before this step** (AGENTS.md "Task
+management (Tuff)" — lifecycle step 2). A brief-marked task is one whose
+description is not yet a scope contract (PicTrain's Tuff has no standard
+brief-marker label yet — see the lifecycle). Stop: refine its description,
+get the maintainer's approval, and change no files until then. Only an
 approved task reaches the steps below.
 
 **`main` must be up to date before anything starts.** Fetch and
@@ -129,7 +129,7 @@ orca worktree create --name <topic> --parent-worktree active   # add --agent/--p
   plain git — the work then lives outside Orca's view; say so in the task's
   comments:
   `git worktree add ../PicTrain-<topic> -b feat/<topic>`.
-- Trivial changes (Tier 0: docs, copy, formatting, one-liners) skip the
+- Trivial changes (Tier 0/1: docs, copy, formatting, one-liners) skip the
   worktree and the planning steps — direct to `main` only on explicit
   maintainer instruction, hooks on, and update the affected spec in the
   same commit if behavior changes.
