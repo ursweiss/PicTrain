@@ -384,6 +384,9 @@ npm run test:e2e:foreground     # foreground (visible window) — for debugging
 - **Testing**: every code change ships with tests. Which tests to run is
   **tiered by change size** (see below) — the full suite is not required for
   every tweak. Tests must pass before a phase is declared done.
+- **Docs hygiene**: never write private hosts or URLs into any document
+  (README, `docs/`, this file, `openspec/`); use `example.com`-style
+  placeholders. Server addresses are user configuration, not documentation.
 - **Spec drift**: any commit that changes behavior — including Tier 0/1
   direct-to-main commits — updates the affected capability spec
   (`openspec/specs/`) in the same commit. Specs must not lag the code.
@@ -666,3 +669,17 @@ propose-and-approve rule as the release process).
   as part of the codebase.
 - No ignoring `Cargo.lock` (this is a binary app — commit the lockfile;
   ADR-00002).
+- Never author OpenSpec change artifacts or implementation code in the
+  coordinator session, and never move the coordinator's session into a
+  worktree: "writing the proposal myself" is the violation, even when the
+  design context is already in-session. Every change is authored in its
+  fresh proposal / implementation session (Session model in
+  docs/development.md); the only exception is Tier 0 trivial changes on
+  explicit maintainer instruction.
+- Never `--no-verify` (skip hooks) and never bypass the plan-review
+  approval point.
+- Never hand-edit `CHANGELOG.md` or the Status/Decision sections of an
+  accepted ADR.
+- Never treat `openspec/specs/` as aspirational — it records what the
+  system does **today**; proposed behavior lives in
+  `openspec/changes/<name>/`.
